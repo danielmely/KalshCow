@@ -58,10 +58,11 @@ svg{width:100%;height:auto;display:block}.panel{background:var(--card);border:1p
 </div>
 
 <div id="v-d" style="display:none">
+<div id="dload" style="position:sticky;top:0;z-index:6;background:var(--bg);padding:max(6px,env(safe-area-inset-top,0px)) 0 6px"></div>
 <div class="note"><b>Day trading.</b> Choose a market, a time frame and at least one strategy. Nothing is downloaded or tested until all three are chosen. Each strategy is backtested on real recent candles for that market (costs included), then ranked by how it did in the kind of market the symbol is in right now. Short samples: a screen, not a promise. Not financial advice.</div>
 <div id="dsteps"></div>
 <div class="row bar" id="dbar" style="display:none"><div><label>Position size ($)</label><br><input id="damt" type="number" inputmode="decimal" value="1000" min="1"></div><div id="dsorts" class="row scroll" style="margin:0"></div></div>
-<div id="dres"></div>
+<div id="dres" style="scroll-margin-top:70px"></div>
 </div>
 <script>
 let CATS=["Politics","Elections","Economics","Financials","Crypto","Sports","Entertainment","Climate and Weather","Science and Technology","Companies"];
@@ -205,7 +206,7 @@ function view(v){$('v-m').style.display=v==='m'?'':'none';$('v-d').style.display
 async function loadOpts(){if(D.opts){drawD();return}try{D.opts=await (await fetch('/api/daytrade/options')).json()}catch(e){D.oerr='Could not reach the server.'}drawD()}
 function kick(){const ok=D.cls&&D.sym&&D.tf&&D.sel.size,key=ok?[D.cls,D.sym,D.tf].join('|'):null;if(key===D.key)return;D.key=key;D.an=null;D.tok++;clearTimeout(D.timer);if(key)poll(D.tok)}
 async function poll(tok){let j;try{const r=await fetch('/api/daytrade/analyze?sym='+encodeURIComponent(D.sym)+'&cls='+D.cls+'&tf='+D.tf);j=await r.json()}catch(e){j={status:'error',error:'Network error. Check your connection.'}}
- if(tok!==D.tok)return;D.an=j;drawRes();if(j.status==='loading')D.timer=setTimeout(()=>poll(tok),700);else if(j.status==='ready')D.timer=setTimeout(()=>{dview?poll(tok):D.timer=setTimeout(()=>poll(tok),3000)},15000)}
+ if(tok!==D.tok)return;const was=D.an&&D.an.status==='loading';D.an=j;drawRes();if(was&&j.status==='ready')$('dres').scrollIntoView({behavior:'smooth'});if(j.status==='loading')D.timer=setTimeout(()=>poll(tok),700);else if(j.status==='ready')D.timer=setTimeout(()=>{dview?poll(tok):D.timer=setTimeout(()=>poll(tok),3000)},15000)}
 function setCls(c){D.cls=c;D.sym=null;D.cust='';kick();drawD()}
 function setSym(s){D.sym=s;kick();drawD()}
 function goCust(){const v=($('dcust')||{}).value||'';if(!v.trim()||!D.cls)return;D.sym=v.trim();D.cust='';kick();drawD()}
@@ -223,37 +224,40 @@ function drawSteps(){
   +'<div class="row" style="margin-top:4px"><input id="dcust" placeholder="Or type any '+(D.cls==='crypto'?'coin (LINK)':'ticker (COIN)')+'" autocapitalize="characters" autocomplete="off" style="flex:1;min-width:0" onkeydown="if(event.key===\'Enter\')goCust()"><span class="chip" onclick="goCust()">Use</span></div>';
   if(D.sym&&!o.symbols[D.cls].includes(D.sym))h1+='<div style="font-size:13px;margin-top:6px">Using <b>'+esc(D.sym)+'</b></div>'}
  const tfs=h(2,'Time frame',D.tf)+'<div style="'+w+'">'+o.tfs.map(t=>chip(D.tf===t.id,"setTf('"+t.id+"')",t.id)).join('')+'</div>';
- const g=(k,t)=>{const l=o.strategies.filter(s=>s.group===k);return '<div style="font-size:13px;margin-top:6px"><b>'+t+'</b> <span style="color:var(--mut)">('+l.filter(s=>D.sel.has(s.id)).length+'/'+l.length+')</span> <u style="cursor:pointer;color:var(--b)" onclick="grp(\''+k+'\',true)">All</u> · <u style="cursor:pointer;color:var(--b)" onclick="grp(\''+k+'\',false)">None</u></div><div style="'+w+'">'+l.map(s=>chip(D.sel.has(s.id),"tgSt('"+s.id+"')",esc(s.name))).join('')+'</div>'};
+ const g=(k,t)=>{const l=o.strategies.filter(s=>s.group===k);return '<div class="top" style="align-items:center;margin-top:10px"><span style="font-size:13px"><b>'+t+'</b> <span style="color:var(--mut)">('+l.filter(s=>D.sel.has(s.id)).length+'/'+l.length+')</span></span><span style="display:flex;gap:8px">'+chip(false,"grp('"+k+"',true)",'All')+chip(false,"grp('"+k+"',false)",'None')+'</span></div><div style="'+w+'">'+l.map(s=>chip(D.sel.has(s.id),"tgSt('"+s.id+"')",esc(s.name))).join('')+'</div>'};
  $('dsteps').innerHTML='<div class="panel">'+h1+tfs+h(3,'Strategies',D.sel.size>0)+g('candle','Candlestick patterns')+g('indicator','Indicator strategies')+'</div>';
  if(D.cust&&$('dcust'))$('dcust').value=D.cust;
 }
 function pbar(done,total,label,unit){const p=total?Math.min(100,Math.round(done/total*100)):0;return '<div class="s" style="cursor:default"><div class="top"><b>'+label+'</b><span style="white-space:nowrap">'+p+'%</span></div><div class="pbar"><i style="width:'+p+'%"></i></div><div style="font-size:12px;color:var(--mut)">'+done+' of '+total+' '+unit+'</div></div>'}
 function drawRes(){
- const bar=$('dbar'),R=$('dres');
+ const bar=$('dbar'),R=$('dres'),LD=$('dload');LD.innerHTML='';
  if(!D.opts){bar.style.display='none';R.innerHTML='';return}
  const miss=[];if(!(D.cls&&D.sym))miss.push('a market');if(!D.tf)miss.push('a time frame');if(!D.sel.size)miss.push('at least one strategy');
  if(miss.length){bar.style.display='none';R.innerHTML='<div class="s" style="cursor:default;color:var(--mut)">Still needed: <b>'+miss.join(', ')+'</b>. Results load once all three are chosen.</div>';return}
  const a=D.an;
- if(!a){bar.style.display='none';R.innerHTML=pbar(0,1,'Starting…','');return}
- if(a.status==='loading'){bar.style.display='none';R.innerHTML=a.step==='backtest'?pbar(a.done,a.total,'Backtesting strategies on '+esc(a.sym)+' '+esc(a.tf),'strategies'):pbar(a.done,a.total,'Downloading '+esc(a.sym)+' '+esc(a.tf)+' candles','requests');return}
+ if(!a){bar.style.display='none';R.innerHTML='';LD.innerHTML=pbar(0,1,'Starting…','');return}
+ if(a.status==='loading'){bar.style.display='none';R.innerHTML='';LD.innerHTML=a.step==='backtest'?pbar(a.done,a.total,'Backtesting strategies on '+esc(a.sym)+' '+esc(a.tf),'strategies'):pbar(a.done,a.total,'Downloading '+esc(a.sym)+' '+esc(a.tf)+' candles','requests');return}
  if(a.status==='error'){bar.style.display='none';R.innerHTML='<div class="s err" style="cursor:default"><b>Could not load '+esc(a.sym||D.sym)+'</b><div style="margin-top:4px;font-size:13px">'+esc(a.error||'Unknown error')+'</div></div>';return}
  const L=a.live;if(L.error){bar.style.display='none';R.innerHTML='<div class="s err" style="cursor:default">'+esc(L.error)+'</div>';return}
  bar.style.display='';const bet=Math.max(1,parseFloat($('damt').value)||0);
  $('dsorts').innerHTML=[['lb','Best chances'],['wr','Highest win rate'],['ex','Best expectancy']].map(([k,l])=>chip(D.sort===k,"setSort('"+k+"')",l)).join('');
  const meta=Object.fromEntries(D.opts.strategies.map(s=>[s.id,s])),money=v=>(v>=0?'+':'−')+'$'+Math.abs(v).toFixed(2);
  const rk0=L.ranked.filter(x=>D.sel.has(x.id)),rk=[...rk0].sort((x,y)=>D.sort==='wr'?y.winRate-x.winRate:D.sort==='ex'?y.expectancy-x.expectancy:y.lb-x.lb);
+ const tfm=(D.opts.tfs.find(t=>t.id===D.tf)||{min:15}).min;
+ const fts=(t)=>{const d=new Date(t*1000),e=new Date((t+tfm*60)*1000),tm=q=>q.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});return (d.toDateString()===new Date().toDateString()?'':d.toLocaleDateString([],{month:'short',day:'numeric'})+' ')+tm(d)+'–'+tm(e)};
  const b=rk0[0],sig=rk0.filter(x=>x.signal&&x.edge),rg=L.regime==='trend'?'Trending '+(L.bias==='up'?'up':'down'):L.regime==='range'?'Ranging':'Unclear';
- const badge=L.stale?'<span class="tilt ne">● market closed or data stale ('+ago(L.age)+')</span>':sig.length?'<span class="tilt '+(sig[0].signal>0?'up':'dn')+'">'+(sig[0].signal>0?'▲ LONG':'▼ SHORT')+' signal now: '+esc(sig[0].name)+'</span>':'<span class="tilt ne">● no fresh signal on the last '+esc(a.tf)+' bar</span>';
+ const badge=L.stale?'<span class="tilt ne">● market closed or data stale ('+ago(L.age)+')</span>':sig.length?'<span class="tilt '+(sig[0].signal>0?'up':'dn')+'">'+(sig[0].signal>0?'▲ LONG':'▼ SHORT')+' signal now: '+esc(sig[0].name)+(sig[0].last?' · '+fts(sig[0].last.t)+' candle':'')+'</span>':'<span class="tilt ne">● no fresh signal on the last '+esc(a.tf)+' bar</span>';
  const card='<div class="s" style="cursor:default"><div class="top"><span class="nm">'+esc(a.sym)+' · '+esc(a.tf)+' · $'+(L.price>=100?L.price.toFixed(2):L.price.toPrecision(4))+'</span><span style="font-size:12px;color:var(--mut)">'+rg+' · ADX '+L.adx.toFixed(0)+'</span></div>'
   +(b&&b.edge?'<div class="m"><span>Best fit now <b>'+esc(b.name)+'</b></span></div><div class="m"><span>Win rate <b>'+pc(b.winRate,0)+'</b></span><span>Trades <b>'+b.n+'</b></span><span>Expected <b class="'+(b.expectancy>=0?'up':'dn')+'">'+money(bet*b.expectancy)+'</b> on $'+bet.toFixed(0)+'</span></div>':'<div class="m"><span><b>No clear edge right now</b> among your selected strategies.</span></div>')
   +'<div style="margin-top:4px">'+badge+'</div></div>';
+ const lastTxt=x=>x.last?(meta[x.id].group==='candle'?'Pattern completed':'Last signal')+': <b class="'+(x.last.dir>0?'up':'dn')+'">'+(x.last.dir>0?'LONG':'SHORT')+'</b> on the <b>'+fts(x.last.t)+'</b> candle ('+(x.last.ago===0?'latest bar':x.last.ago+(x.last.ago===1?' bar ago':' bars ago'))+')':'No signal in the loaded history';
  const rows=rk.map((x,k)=>{const sg=x.signal?'<span class="tilt '+(x.signal>0?'up':'dn')+'">'+(x.signal>0?'▲ LONG':'▼ SHORT')+' fired on the latest bar</span>':'';
   return '<div style="border-top:1px solid var(--bd);padding:8px 0;font-size:13px"><div class="top"><span class="nm">'+(k+1)+'. '+esc(x.name)+'</span><span class="tilt '+(x.edge?'up':'ne')+'">'+(x.edge?'▲ edge':'● no clear edge')+'</span></div>'
   +'<div class="m"><span>Win rate <b>'+pc(x.winRate,0)+'</b></span><span>Trades <b>'+x.n+'</b></span><span>Avg trade <b class="'+(x.expectancy>=0?'up':'dn')+'">'+(x.expectancy>=0?'+':'')+pc(x.expectancy,2)+'</b></span><span>'+money(bet*x.expectancy)+'</span></div>'
-  +'<div style="color:var(--mut)">'+esc(x.status)+'</div><div style="color:var(--mut);font-size:12px">Based on '+esc(x.basis)+' trades</div>'+sg
+  +'<div style="color:var(--mut)">'+esc(x.status)+'</div><div style="margin-top:2px">'+lastTxt(x)+'</div><div style="color:var(--mut);font-size:12px">Based on '+esc(x.basis)+' trades</div>'+sg
   +'<details data-id="'+x.id+'" '+(D.open[x.id]?'open':'')+' ontoggle="D.open[this.dataset.id]=this.open" style="margin-top:4px"><summary style="color:var(--b);cursor:pointer;font-size:12px">How it works</summary><div style="color:var(--mut);margin-top:4px">'+esc((meta[x.id]||{}).desc||'')+'</div></details></div>'}).join('');
  const S=a.samples||{},days=S.from?Math.max(1,Math.round((S.to-S.from)/86400)):0,fmt=t=>new Date(t*1000).toLocaleDateString();
- const warn=(D.tf==='1m'||D.tf==='3m')?' The free feeds only keep about 5 days of 1- and 3-minute candles, so these results rest on very little history.':'';
+ const warn=(D.tf==='3m')?' The free feeds only keep about 5 days of 1-minute candles, which 3-minute bars are built from, so these results rest on very little history.':'';
  const foot='<div class="foot">Data: '+(a.cls==='crypto'?'Coinbase':'Yahoo Finance (can lag a few minutes; stocks only trade US market hours)')+', '+(S.bars||0)+' '+esc(a.tf)+' candles, '+(S.from?fmt(S.from)+' to '+fmt(S.to)+' ('+days+' days)':'')+'. Costs charged: '+(a.cost*100).toFixed(2)+'% per side. Long and short, flat by day end (stocks: US session; crypto: UTC day). A signal means the rule fired on the last closed bar; the backtest enters at the next bar\'s open. Regime-specific numbers can rest on few trades, so check the trade count.'+warn+' Updated '+ago(a.serverNow-(a.liveAt/1000))+(a.refreshError?' (refresh failed: '+esc(a.refreshError)+')':'')+'. Past results do not predict future ones. Not financial advice.</div>';
  R.innerHTML=card+'<div class="panel"><div class="nm">Strategies ranked for '+(L.regime==='trend'?'a trending':L.regime==='range'?'a ranging':'the current')+' market</div>'+(rows||'<div style="color:var(--mut)">Nothing selected.</div>')+'</div>'+foot;
 }

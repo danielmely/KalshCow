@@ -12,7 +12,6 @@ export const COST = { crypto: 0.001, stocks: 0.0002 }; // per side, as a fractio
 // Each time frame is built from the finest candles the free feeds offer (1/5/15/60 min) and merged up when needed.
 // History depth shrinks for fast frames because the feeds only keep a few days of 1-minute bars.
 export const TFS = [
-  { id: "1m", min: 1, src: 1, k: 1, days: { crypto: 5, stocks: 5 } },
   { id: "3m", min: 3, src: 1, k: 3, days: { crypto: 5, stocks: 5 } },
   { id: "5m", min: 5, src: 5, k: 1, days: { crypto: 14, stocks: 30 } },
   { id: "10m", min: 10, src: 5, k: 2, days: { crypto: 14, stocks: 30 } },
@@ -470,9 +469,13 @@ export function liveFor(e, nowSec = Date.now() / 1000) {
   for (const s of STRATEGIES) {
     const R = e.res?.[s.id]; if (!R) continue;
     const own = R[regime], useReg = own && own.n >= MIN_REGIME_N, st = useReg ? own : R.all;
-    let signal = 0; try { signal = s.prepare(ctx).entry(li) || 0; } catch { signal = 0; }
+    let signal = 0, last = null;
+    try {
+      const ent = s.prepare(ctx).entry; signal = ent(li) || 0;
+      for (let i = li; i >= Math.max(1, li - 800); i--) { const d = i === li ? signal : ent(i); if (d) { last = { dir: d, t: bars[i].t, ago: li - i }; break; } }
+    } catch { signal = 0; }
     const lb = (st.n ? st.expectancy : 0) - Z * (st.se || 0);
-    ranked.push({ id: s.id, name: s.name, group: s.group, signal, status: statusText(s.id, ctx, li), basis: useReg ? regime + " market" : "all conditions", n: st.n, winRate: st.winRate || 0, expectancy: st.expectancy || 0, avgWin: st.avgWin || 0, avgLoss: st.avgLoss || 0, lb, edge: lb > 0 && st.n >= 10 });
+    ranked.push({ id: s.id, name: s.name, group: s.group, signal, last, status: statusText(s.id, ctx, li), basis: useReg ? regime + " market" : "all conditions", n: st.n, winRate: st.winRate || 0, expectancy: st.expectancy || 0, avgWin: st.avgWin || 0, avgLoss: st.avgLoss || 0, lb, edge: lb > 0 && st.n >= 10 });
   }
   ranked.sort((x, y) => y.lb - x.lb);
   return { price: bars[li].c, barEnd: bars[li].t + e.tf.min * 60, regime, adx: a.adx[li], bias: a.pdi[li] > a.mdi[li] ? "up" : "down", ranked };
