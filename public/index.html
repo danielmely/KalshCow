@@ -93,8 +93,29 @@ function drawLive(){
  <div class="grid3"><div><div class="l">Target (must finish at or above)</div><div class="n">${m.target?'$'+m.target.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):'…'}</div></div>
  <div><div class="l">Bitcoin now (Coinbase)</div><div class="n">${j.spot?'$'+j.spot.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):'…'}</div></div></div>
  ${gap!==null?`<div class="gap ${above?'up':'dn'}">${above?'▲':'▼'} $${Math.abs(gap).toFixed(2)} ${above?'above':'below'} target</div>`:''}
+ ${chart(j,m,left)}
  <div class="prices"><span class="buy yes">YES ${m.yes}¢</span><span class="buy no">NO ${m.no}¢</span>${m.fairYes!==null?`<span class="small">Coinbase model: YES worth about ${m.fairYes}¢</span>`:''}</div>
  <div class="hint">Settles on the average Bitcoin price over the final 60 seconds. ${esc(m.ticker)}</div></div>`}
+
+function chart(j,m,left){
+ const W=340,H1=150,H2=64,pl=4,pr=58,pt=8,pb=16,open=j.openMs,close=Date.parse(m.close),T=[open,close];
+ let pts=(j.trace||[]).filter(p=>p[1]);const nowT=Date.now()+S.off;
+ if(!pts.length||!open)return '<div class="hint">Chart starts filling in a few seconds…</div>';
+ if(j.spot&&nowT-pts[pts.length-1][0]>1500)pts=pts.concat([[nowT,j.spot,null]]);
+ const vals=pts.map(p=>p[1]).concat(m.target?[m.target]:[]);let lo=Math.min(...vals),hi=Math.max(...vals);const pad=Math.max((hi-lo)*.15,5);lo-=pad;hi+=pad;
+ const X=t=>pl+(t-T[0])/(T[1]-T[0])*(W-pl-pr),Y=v=>pt+(hi-v)/(hi-lo)*(H1-pt-pb);
+ const line=pts.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join('');
+ const last=pts[pts.length-1],above=m.target?last[1]>=m.target:true,col=above?'#0f7b43':'#b3261e';
+ const ticks=[0,5,10,15].map(k=>`<text x="${X(open+k*60000).toFixed(1)}" y="${H1-3}" font-size="9" fill="#6b6b64" text-anchor="${k==0?'start':k==15?'end':'middle'}">${k==15?'close':k+'m'}</text>`).join('');
+ const tg=m.target?`<line x1="${pl}" x2="${W-pr}" y1="${Y(m.target)}" y2="${Y(m.target)}" stroke="#6b6b64" stroke-dasharray="4 3"/><text x="${W-pr+3}" y="${Y(m.target)+3}" font-size="9" fill="#6b6b64">target</text>`:'';
+ const yp=pts.filter(p=>p[2]!=null),Y2=v=>4+(100-v)/100*(H2-8);
+ const yl=yp.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+' '+Y2(p[2]).toFixed(1)).join('');
+ return `<svg viewBox="0 0 ${W} ${H1}" width="100%" style="display:block;margin-top:10px" role="img" aria-label="Bitcoin price this window">
+ <rect x="${pl}" y="${pt}" width="${W-pl-pr}" height="${H1-pt-pb}" fill="${above?'#e8f5ee':'#fdeceb'}" opacity=".35"/>${tg}
+ <path d="${line}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round"/><circle cx="${X(last[0]).toFixed(1)}" cy="${Y(last[1]).toFixed(1)}" r="3.5" fill="${col}"/>
+ <text x="${W-pr+3}" y="${Math.min(H1-pb,Math.max(pt+8,Y(last[1])+3))}" font-size="10" font-weight="700" fill="${col}">$${Math.round(last[1]).toLocaleString()}</text>
+ <text x="${W-pr+3}" y="${pt+8}" font-size="9" fill="#6b6b64">$${Math.round(hi).toLocaleString()}</text><text x="${W-pr+3}" y="${H1-pb}" font-size="9" fill="#6b6b64">$${Math.round(lo).toLocaleString()}</text>${ticks}</svg>
+ ${yp.length>1?`<div class="small" style="margin-top:6px">YES price (¢), 0 to 100</div><svg viewBox="0 0 ${W} ${H2}" width="100%" style="display:block"><line x1="${pl}" x2="${W-pr}" y1="${Y2(50)}" y2="${Y2(50)}" stroke="#e6e5de"/><path d="${yl}" fill="none" stroke="#2457d6" stroke-width="2" stroke-linejoin="round"/><text x="${W-pr+3}" y="${Y2(yp[yp.length-1][2])+3}" font-size="10" font-weight="700" fill="#2457d6">${yp[yp.length-1][2]}¢</text></svg>`:''}`}
 setInterval(drawLive,1000);
 
 function bar(done,total,label,sub){const p=total?Math.min(100,Math.round(done/total*100)):0;return `<div class="card learn"><b>${label}</b><div class="bar"><i style="width:${p}%"></i></div><div class="small">${sub}</div></div>`}

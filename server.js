@@ -50,6 +50,17 @@ async function crawlLoop() {
   }
 }
 
+// Rolling record (about 30 min) of Bitcoin price and the open market's YES price, for the live chart.
+export const trace = [];
+const pushTrace = (t, spot, yes) => { trace.push({ t, spot, yes }); if (trace.length > 700) trace.splice(0, trace.length - 700); };
+async function seedTrace() {
+  try { // backfill spot from Coinbase 1-minute candles so the chart isn't empty after a restart
+    const c = await getJson("https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60");
+    const rows = c.map((x) => ({ t: (x[0] + 60) * 1000, spot: x[4], yes: null })).sort((a, b) => a.t - b.t).filter((r) => r.t > Date.now() - 25 * 60000);
+    const first = trace.length ? trace[0].t : Infinity;
+    trace.unshift(...rows.filter((r) => r.t < first));
+  } catch {}
+}
 // Fast refresh (3s) of just the open 15-minute Bitcoin markets, so the live panel prices stay fresh.
 async function btcMarketLoop() {
   for (;;) {
@@ -57,6 +68,8 @@ async function btcMarketLoop() {
       const j = await getJson(BASE + "/markets?series_ticker=KXBTC15M&status=open&limit=5");
       const fresh = flatten([{ category: hist.CATEGORY, title: "BTC 15 min", markets: j.markets || [] }]);
       live = { ...live, markets: live.markets.filter((m) => !/^KXBTC15M/.test(m.ticker)).concat(fresh), ts: Date.now(), err: null };
+      const cur = live.markets.filter((m) => /^KXBTC15M/.test(m.ticker) && Date.parse(m.close) > Date.now()).sort((a, b) => Date.parse(a.close) - Date.parse(b.close))[0];
+      if (btc.spot) pushTrace(Date.now(), btc.spot, cur ? cur.yes : null);
     } catch (e) { live.err = String(e.message || e); }
     await new Promise((r) => setTimeout(r, 3000));
   }
@@ -104,7 +117,7 @@ function progress() {
   return { status: s.status, used: s.used, sampled: s.sampled, seriesDone: s.seriesDone, seriesTotal: s.seriesTotal, total: hist.getSamples().length, finished: s.finished, error: s.error, warn: s.warn, liveMarkets: live.markets.length, liveTs: live.ts, liveDone: live.done, btc: btc.spot ? { spot: btc.spot, vol: btc.vol, volSource: btc.volSource } : null };
 }
 // The currently open 15-minute Bitcoin market: target, time left, prices, and Coinbase's view of it.
-export function liveBtc({ markets = live.markets, btcInfo = btc, now = Date.now() } = {}) {
+export function liveBtc({ markets = live.markets, btcInfo = btc, now = Date.now(), points = trace } = {}) {
   const cands = markets.filter((m) => /^KXBTC15M/.test(m.ticker) && m.close && Date.parse(m.close) > now).sort((a, b) => Date.parse(a.close) - Date.parse(b.close));
   const m = cands[0] || null;
   let market = null;
@@ -114,7 +127,9 @@ export function liveBtc({ markets = live.markets, btcInfo = btc, now = Date.now(
     if (btcInfo.spot) { const fy = strat.fairYes(btcInfo.spot, btcInfo.vol, left / 3600, m); if (fy !== null) fair = Math.round(fy * 100); }
     market = { ticker: m.ticker, title: m.title, target: m.floor, yes: m.yes, no: m.no, vol24: m.vol24, close: m.close, secondsLeft: Math.round(left), fairYes: fair };
   }
-  return { now, spot: btcInfo.spot, spotTs: btcInfo.ts, vol: btcInfo.vol, market, liveTs: live.ts, err: live.err };
+  const openMs = m ? Date.parse(m.close) - 15 * 60000 : null;
+  const pts = m ? points.filter((p) => p.t >= openMs - 60000 && p.t <= now).map((p) => [p.t, p.spot, p.yes]) : [];
+  return { now, openMs, trace: pts, spot: btcInfo.spot, spotTs: btcInfo.ts, vol: btcInfo.vol, market, liveTs: live.ts, err: live.err };
 }
 app.get("/api/live", (_req, res) => res.json(liveBtc()));
 app.get("/api/status", (_req, res) => res.json({ ...progress() }));
@@ -130,5 +145,5 @@ if (process.argv[1]?.endsWith("server.js")) {
   const stale = !hist.state.finished || Date.now() - hist.state.finished > 12 * 3600 * 1000;
   if (stale) setTimeout(() => hist.run(), 3000);
   setInterval(() => hist.run(), 12 * 3600 * 1000);
-  crawlLoop(); btcLoop(); btcMarketLoop();
+  crawlLoop(); btcLoop(); btcMarketLoop(); seedTrace();
 }
