@@ -154,7 +154,8 @@ async function btcLoop() {
         const c = (await getJson("https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60")).map((x) => x[4]).reverse();
         const rets = []; for (let i = 1; i < c.length; i++) rets.push(Math.log(c[i] / c[i - 1]));
         const mean = rets.reduce((a, b) => a + b, 0) / rets.length, sd = Math.sqrt(rets.reduce((a, b) => a + (b - mean) ** 2, 0) / (rets.length - 1)), ann = sd * Math.sqrt(60 * 24 * 365);
-        if (ann > 0.05 && ann < 5) { btc = { ...btc, vol: ann, volSource: "Coinbase, last " + rets.length + " minutes" }; lastVol = Date.now(); }
+        const r30 = rets.slice(-30), m30 = r30.reduce((a, b) => a + b, 0) / r30.length, v30 = Math.sqrt(r30.reduce((a, b) => a + (b - m30) ** 2, 0) / (r30.length - 1)) * Math.sqrt(60 * 24 * 365); // same 30-minute window the history uses
+        if (ann > 0.05 && ann < 5) { btc = { ...btc, vol: ann, vol30: v30 > 0.05 && v30 < 5 ? v30 : ann, volSource: "Coinbase, last " + rets.length + " minutes" }; lastVol = Date.now(); }
       } catch {}
     }
     await new Promise((r) => setTimeout(r, 3000));
@@ -171,7 +172,7 @@ export const bot = botmod.createBot({
 const botResults = {}, botAsked = {};
 export function currentBtcMarket(now = Date.now(), markets = live.markets) {
   const m = markets.filter((x) => /^KXBTC15M/.test(x.ticker) && x.close && Date.parse(x.close) > now).sort((a, b) => Date.parse(a.close) - Date.parse(b.close))[0];
-  return m ? { ticker: m.ticker, close: Date.parse(m.close), yesAsk: m.yes, noAsk: m.no } : null;
+  return m ? { ticker: m.ticker, close: Date.parse(m.close), yesAsk: m.yes, noAsk: m.no, target: m.floor, spot: btc.spot, vol: btc.vol30 || btc.vol } : null;
 }
 async function botLoop() {
   for (;;) {
@@ -266,7 +267,7 @@ if (process.argv[1]?.endsWith("server.js")) {
   app.listen(PORT, () => console.log("KalshCow on " + PORT));
   const loaded = hist.load();
   console.log("history from disk:", loaded);
-  const stale = !hist.state.finished || Date.now() - hist.state.finished > 12 * 3600 * 1000;
+  const stale = !hist.state.finished || Date.now() - hist.state.finished > 12 * 3600 * 1000 || !hist.getSamples().some((s) => s.b); // also refetch once to add the Bitcoin prices the new strategies need
   if (stale) setTimeout(() => hist.run(), 3000);
   setInterval(() => hist.run(), 12 * 3600 * 1000);
   startFeed(); startBrti(); botLoop(); pastLoop(); crawlLoop(); btcLoop(); btcMarketLoop(); seedTrace();

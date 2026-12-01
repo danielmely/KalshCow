@@ -24,3 +24,11 @@ For every time-left with a strategy, `strategy.js` also tests splitting the stak
 
 ## Paper trading bot (stage 1, no real money)
 Toggle it on the main screen. Each 15-minute Bitcoin market it picks the best time-left strategy, buys in the planned parts at the live ask, sells at the bid when the target is hit, and settles using Kalshi's published result. Fees are counted. A daily loss limit stops new entries. State is saved to `DATA_DIR/bot.json` (set `DATA_DIR` to a Railway volume to keep it across deploys); it always restarts switched off. `bot.js` has no order-placing code; real trading would be a separate, explicit later stage.
+
+## Bitcoin-distance strategies
+Besides the plain price-band strategies, the engine also tests two entry filters that use Bitcoin's price against the market's target
+(the thing that actually settles these markets): **far** (bet the side Bitcoin is already on, only if it is ≥1 or ≥2 typical moves from the
+target) and **gap** (bet only when a fair-value model says the contract is worth ≥8¢ or ≥15¢ more than its price). History now stores
+Coinbase 1-minute Bitcoin prices for every market; the first refresh after this update refetches history to add them. Same honesty
+rules as before: chosen on older markets, confirmed on the newest 30%, fees and slippage included. The paper bot checks the live
+condition before each purchase.

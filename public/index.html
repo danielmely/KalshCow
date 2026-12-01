@@ -320,6 +320,7 @@ function draw(j){
   <div class="big">Put in ${usd(j.stake)}</div><div class="pct">${(rec.fraction*100).toFixed(rec.fraction<0.1?1:0).replace(/\.0$/,'')}% of your ${usd(j.money)} balance, in one bet. Never more.</div>
   <ol class="steps">
    <li>Find a market${scope} closing in about <b>${hrs}</b> (Bitcoin and other 15-minute crypto).</li>
+   ${rec.filterText?`<li><b>Only if</b> ${esc(rec.filterText)}. (Checked live below.)</li>`:''}
    <li>Buy <b>${sideTxt}</b> when it costs <b>${lo}¢ to ${hi===100?99:hi-1}¢</b> per contract. (A ${mid}¢ contract pays $1 if you're right.)</li>
    <li>${cash}</li>
    <li>If it goes against you, take the loss. Don't add more to try to win it back.</li></ol>
@@ -331,7 +332,7 @@ function draw(j){
  $('out').innerHTML=h;
  const pk=j.picks||[];
  if(rec.tier==='none'){$('picks').innerHTML=''}
- else $('picks').innerHTML=`<div class="card"><h2>Bets that fit right now</h2>${pk.length?pk.map(pick).join(''):`<div class="small">${liveWhen(j.minutes)}</div>`}</div>`;
+ else $('picks').innerHTML=`<div class="card"><h2>Bets that fit right now</h2>${pk.length?pk.map(pick).join(''):`<div class="small">${rec.filterText?'Waiting for the Bitcoin condition: '+esc(rec.filterText)+'. ':''}${liveWhen(j.minutes)}</div>`}</div>`;
  how(j);
 }
 function liveWhen(N){const m=S.live&&S.live.market;if(!m)return 'No open 15-minute market right now. The next one opens shortly.';

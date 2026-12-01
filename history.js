@@ -9,10 +9,11 @@ const BASE = "https://external-api.kalshi.com/trade-api/v2";
 const HEADERS = { "User-Agent": "KalshCow/1.0", Accept: "application/json" };
 export const MAX_H = 15, MISSING = 255, MAX_AGE_H = 3; // MAX_H = minutes of path kept, MAX_AGE_H = minutes a price may be carried forward
 export const CATEGORY = "Crypto", FREQS = new Set(["fifteen_min"]);
+export const B_LEN = 31; // Bitcoin prices kept per market: slot k = BTC price k minutes before close (0 = unknown)
 const FILE = path.join(process.env.DATA_DIR || "./data", "history.json");
 
 export const state = { status: "idle", sampled: 0, used: 0, skipped: 0, seriesDone: 0, seriesTotal: 0, started: 0, finished: 0, error: null, warn: null };
-let samples = []; // { cat, close (sec), won (bool), p: Uint8Array(MAX_H+1) }
+let samples = []; // { cat, close (sec), won (bool), p: Uint8Array(MAX_H+1), tg (target price), b: Float32Array(B_LEN) }
 export const getSamples = () => samples;
 export const setSamples = (s) => { samples = s; };
 
@@ -46,6 +47,23 @@ export function buildPath(candles, closeSec) {
   return { path: out, valid };
 }
 
+// Bitcoin 1-minute closes from Coinbase (public), used to measure how far BTC was from the target.
+export async function fetchBtcMinutes(fromSec, toSec) {
+  const map = new Map(); // candle start (sec) -> close
+  for (let a = Math.floor(fromSec / 60) * 60; a < toSec; a += 290 * 60) {
+    const b = Math.min(a + 290 * 60, Math.ceil(toSec / 60) * 60);
+    const u = "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60&start=" + new Date(a * 1000).toISOString() + "&end=" + new Date(b * 1000).toISOString();
+    try { const rows = await feeds.getJson(u); for (const r of rows) if (Array.isArray(r) && r[4] > 0) map.set(Number(r[0]), Number(r[4])); } catch (e) { state.warn = "Bitcoin history: " + String(e.message || e).slice(0, 120); }
+    await sleep(150);
+  }
+  return map;
+}
+export function buildBtc(map, closeSec) {
+  const b = new Float32Array(B_LEN); let n = 0;
+  for (let k = 0; k < B_LEN; k++) { const v = map.get(closeSec - k * 60 - 60); if (v > 0) { b[k] = v; n++; } }
+  return n >= 20 && b[1] > 0 && b[2] > 0 ? b : null;
+}
+
 async function getJson(url) {
   let last;
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -65,14 +83,14 @@ export const feeds = { getJson }; // overridable in tests
 export function save() {
   try {
     fs.mkdirSync(path.dirname(FILE), { recursive: true });
-    fs.writeFileSync(FILE, JSON.stringify({ v: 3, at: Date.now(), s: samples.map((x) => [x.cat, x.close, x.won ? 1 : 0, Buffer.from(x.p).toString("base64"), x.ev || null]) }));
+    fs.writeFileSync(FILE, JSON.stringify({ v: 4, at: Date.now(), s: samples.map((x) => [x.cat, x.close, x.won ? 1 : 0, Buffer.from(x.p).toString("base64"), x.ev || null, x.tg ?? null, x.b ? Buffer.from(x.b.buffer, x.b.byteOffset, x.b.byteLength).toString("base64") : null]) }));
   } catch {}
 }
 export function load() {
   try {
     const j = JSON.parse(fs.readFileSync(FILE, "utf8"));
-    if (j.v !== 3 || !Array.isArray(j.s)) return 0;
-    samples = j.s.map(([cat, close, won, b64, ev]) => ({ cat, close, won: !!won, ev, p: new Uint8Array(Buffer.from(b64, "base64")) })).filter((x) => x.p.length === MAX_H + 1 && x.cat === CATEGORY);
+    if ((j.v !== 3 && j.v !== 4) || !Array.isArray(j.s)) return 0;
+    samples = j.s.map(([cat, close, won, b64, ev, tg, bb]) => { let b = null; if (bb) { const u = Buffer.from(bb, "base64"); const f = new Float32Array(u.length / 4); for (let i = 0; i < f.length; i++) f[i] = u.readFloatLE(i * 4); if (f.length === B_LEN) b = f; } return { cat, close, won: !!won, ev, tg: tg ?? null, b, p: new Uint8Array(Buffer.from(b64, "base64")) }; }).filter((x) => x.p.length === MAX_H + 1 && x.cat === CATEGORY);
     state.used = samples.length; state.finished = j.at; state.status = samples.length ? "done" : "idle";
     return samples.length;
   } catch { return 0; }
@@ -102,7 +120,7 @@ export async function run({ target = 6000, perSeries = 150, perEvent = 8, budget
           u.searchParams.set("period_interval", "1");
           const j = await feeds.getJson(u.toString());
           const { path: p, valid } = buildPath(j.candlesticks || [], m.close);
-          if (valid >= 1) { next.push({ cat: m.cat, close: m.close, won: m.won, ev: m.ev, p }); state.used++; } else state.skipped++;
+          if (valid >= 1) { next.push({ cat: m.cat, close: m.close, won: m.won, ev: m.ev, tg: m.tg, b: null, p }); state.used++; } else state.skipped++;
         } catch (e) { state.skipped++; state.warn = String(e.message || e).slice(0, 200); }
         await sleep(100);
       }
@@ -129,7 +147,7 @@ export async function run({ target = 6000, perSeries = 150, perEvent = 8, budget
           ms.sort((x, y) => (num(y.volume_fp) || 0) - (num(x.volume_fp) || 0));
           for (const m of ms.slice(0, perEvent)) {
             if (n >= perSeries) break;
-            queue.push({ ticker: m.ticker, won: m.result === "yes", close: Date.parse(m.close_time) / 1000, cat, ev }); n++; state.sampled++;
+            queue.push({ ticker: m.ticker, won: m.result === "yes", close: Date.parse(m.close_time) / 1000, cat, ev, tg: num(m.floor_strike) }); n++; state.sampled++;
           }
         }
       } catch (e) {
@@ -139,7 +157,14 @@ export async function run({ target = 6000, perSeries = 150, perEvent = 8, budget
       state.seriesDone++; await sleep(80);
     }
     producing = false; await Promise.all(workers);
-    if (!fresh) { if (next.length) samples = next; }
+    // attach Bitcoin prices so the distance-to-target strategies can be tested
+    if (next.length) {
+      const lo = Math.min(...next.map((s) => s.close)) - B_LEN * 60 - 120, hi = Math.max(...next.map((s) => s.close)) + 60;
+      const map = await fetchBtcMinutes(lo, hi);
+      for (const s of next) if (s.tg > 0) s.b = buildBtc(map, s.close);
+      state.btcMarkets = next.filter((s) => s.b).length;
+    }
+    if (!fresh) { if (next.length) samples = next; } else samples = next.slice(); // new array so cached strategies are recomputed with the Bitcoin data
     state.status = "done"; state.finished = Date.now();
     if (samples.length) save();
   } catch (e) {

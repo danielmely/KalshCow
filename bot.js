@@ -3,7 +3,7 @@
 // Everything is logged so the profit and loss shows whether the strategy's edge survives real trading.
 import fs from "fs";
 import path from "path";
-import { feeC, SLIP } from "./strategy.js";
+import { feeC, SLIP, ctxOf, passes, filterText } from "./strategy.js";
 
 const FILE = () => path.join(process.env.DATA_DIR || "./data", "bot.json");
 const WINDOW = 25;           // seconds after a minute mark during which that part may still be bought
@@ -45,7 +45,7 @@ export function createBot({ recFor, onChange = () => {}, state = newState() }) {
     }
     if (!best) return { skip: true, reason: "no strategy fits the time left" };
     const { N, r } = best, st = r.stack;
-    return { skip: false, minutes: N, tier: r.tier, side: r.side, lo: r.band[0], hi: r.band[1], rule: r.rule, fraction: r.fraction, parts: st ? st.parts : 1, exit: st ? st.exit : "rule", expected: r.test ? r.test.avgReturn : 0, done: [], partsEff: null, stake: null, decidedAt: now };
+    return { skip: false, minutes: N, filter: r.filter || { id: "any" }, tier: r.tier, side: r.side, lo: r.band[0], hi: r.band[1], rule: r.rule, fraction: r.fraction, parts: st ? st.parts : 1, exit: st ? st.exit : "rule", expected: r.test ? r.test.avgReturn : 0, done: [], partsEff: null, stake: null, decidedAt: now };
   }
 
   function tryPart(now, mkt, plan, j) {
@@ -58,6 +58,10 @@ export function createBot({ recFor, onChange = () => {}, state = newState() }) {
       if (plan.stake < unit) { plan.skip = true; plan.reason = "stake smaller than one contract"; return note(now, `Skipped ${mkt.ticker}: $${plan.stake.toFixed(2)} is less than one contract.`); }
     }
     if (j >= plan.partsEff) return;
+    if (plan.filter && plan.filter.id !== "any") {
+      const c = ctxOf(mkt.spot, mkt.target, mkt.vol, plan.minutes - j);
+      if (!passes(plan.filter, plan.side, c, sp)) return note(now, `Part ${j + 1} skipped: the Bitcoin condition (${filterText(plan.filter)}) is not met.`);
+    }
     if (!(sp >= plan.lo && sp < plan.hi)) return note(now, `Part ${j + 1} skipped: ${plan.side.toUpperCase()} at ${ask}¢ is outside ${plan.lo}-${plan.hi - 1}¢.`);
     const contracts = Math.floor(plan.stake / plan.partsEff / unit);
     if (contracts < 1) return note(now, `Part ${j + 1} skipped: too small for one contract.`);

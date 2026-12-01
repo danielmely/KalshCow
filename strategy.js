@@ -7,11 +7,44 @@
 //    recommended if it also made money on markets it never saw while being chosen.
 //  * Selection uses a conservative statistical lower bound, because thousands of combinations are compared.
 //  * Position size is a quarter of the Kelly bet, using the lower bound of the edge, capped at 10%.
-import { MISSING } from "./history.js";
+import { MISSING, B_LEN } from "./history.js";
 
 export const FEE = 0.07, SLIP = 1, Z_SEL = 2.0, Z_SIZE = 1.645, MIN_TRAIN = 40, MIN_CLUSTERS = 15, MIN_TEST = 20, TOP_K = 8, Z_TEST = 1.28, KELLY_FRACTION = 0.25, MAX_FRACTION = 0.10, LEAN_FRACTION = 0.02;
 export const BANDS = [[1, 10], [10, 20], [20, 30], [30, 40], [40, 50], [50, 60], [60, 70], [70, 80], [80, 90], [90, 100]];
 export const RULES = [{ id: "hold" }, { id: "tp", x: 3 }, { id: "tp", x: 6 }, { id: "tp", x: 10 }, { id: "tp", x: 20 }];
+// Entry filters. "any" = no Bitcoin check (the original strategy). "far" = bet the side Bitcoin is already on, only when it is
+// at least z volatility-units from the target. "gap" = bet only when a fair-value model of Bitcoin's distance says the contract is
+// worth at least g cents more than its price. All three use Bitcoin's price relative to the target, which is what settles these markets.
+export const FILTERS = [{ id: "any" }, { id: "far", z: 1 }, { id: "far", z: 2 }, { id: "gap", g: 8 }, { id: "gap", g: 15 }];
+const MIN_YEAR = 525600, erfx = (x) => { const t = 1 / (1 + 0.3275911 * Math.abs(x)), y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x >= 0 ? y : -y; };
+const PhiN = (x) => 0.5 * (1 + erfx(x / Math.SQRT2));
+// annualized volatility from the 30 minutes of 1-minute Bitcoin prices before a market closed (b[i] = price i minutes before close)
+export function volFromB(b, k) {
+  const r = []; for (let i = k; i < B_LEN - 1; i++) if (b[i] > 0 && b[i + 1] > 0) r.push(Math.log(b[i] / b[i + 1]));
+  if (r.length < 8) return null;
+  const m = r.reduce((x, y) => x + y, 0) / r.length, sd = Math.sqrt(r.reduce((x, y) => x + (y - m) ** 2, 0) / (r.length - 1));
+  return Math.min(5, Math.max(0.05, sd * Math.sqrt(MIN_YEAR)));
+}
+// d = distance from target in volatility units; fair = model value of YES in cents
+export function ctxOf(spot, target, vol, minutes) {
+  if (!(spot > 0 && target > 0 && vol > 0 && minutes > 0)) return null;
+  const sd = vol * Math.sqrt(minutes / MIN_YEAR), d = Math.log(spot / target) / sd;
+  return { d, fair: 100 * PhiN(d - 0.5 * sd) };
+}
+// sp = the price (cents) of the side being bought, before slippage
+export function passes(f, side, ctx, sp) {
+  if (!f || f.id === "any") return true;
+  if (!ctx) return false;
+  if (f.id === "far") return side === "yes" ? ctx.d >= f.z : ctx.d <= -f.z;
+  if (f.id === "gap") return (side === "yes" ? ctx.fair : 100 - ctx.fair) - sp >= f.g;
+  return false;
+}
+export function filterText(f, side) {
+  if (!f || f.id === "any") return "";
+  if (f.id === "far") return "Bitcoin must already be on the " + (side === "no" ? "NO (below-target)" : side === "yes" ? "YES (above-target)" : "winning") + " side by at least " + f.z + (f.z === 1 ? " typical move" : " typical moves") + " of its recent size";
+  return "a Bitcoin fair-value model must say the contract is worth at least " + f.g + "¢ more than its price";
+}
+const ctxAt = (s, k) => { if (!s.b || !(s.tg > 0) || !(s.b[k] > 0)) return null; const v = volFromB(s.b, k); return v ? ctxOf(s.b[k], s.tg, v, k) : null; };
 export const feeC = (c) => (FEE * c * (100 - c)) / 100; // cents per contract
 
 const bandOf = (sp) => BANDS.findIndex(([lo, hi]) => sp >= lo && sp < hi);
@@ -80,14 +113,22 @@ function compute(samples, minutes, cat) {
   const scopes = cat !== "ALL" ? [cat] : ["ALL", ...Object.keys(counts).filter((c) => counts[c] >= 150)];
   if (sorted.length < 150) return { ok: false, learning: true, reason: "Still learning from Kalshi history (" + sorted.length + " past markets so far).", total: sorted.length };
   const combos = new Map();
-  const slot = (scope, side, bi, ri) => { const key = scope + "|" + side + "|" + bi + "|" + ri; let e = combos.get(key); if (!e) { e = { scope, side, bi, ri, train: [], test: [], all: [], hits: 0 }; combos.set(key, e); } return e; };
+  const slot = (scope, side, bi, ri, fi) => { const key = scope + "|" + side + "|" + bi + "|" + ri + "|" + fi; let e = combos.get(key); if (!e) { e = { scope, side, bi, ri, fi, train: [], test: [], all: [], hits: 0 }; combos.set(key, e); } return e; };
   sorted.forEach((s, idx) => {
     const isTest = idx >= split;
+    const cx = ctxAt(s, minutes);
     for (const scope of scopes) {
       if (scope !== "ALL" && s.cat !== scope) continue;
-      for (const side of ["yes", "no"]) for (let ri = 0; ri < RULES.length; ri++) {
+      for (let fi = 0; fi < FILTERS.length; fi++) {
+        if (fi > 0 && !cx) continue;
+        for (const side of ["yes", "no"]) {
+          if (s.p[minutes] === MISSING) continue;
+          if (!passes(FILTERS[fi], side, cx, side === "yes" ? s.p[minutes] : 100 - s.p[minutes])) continue;
+          for (let ri = 0; ri < RULES.length; ri++) {
         const o = simulate(s, minutes, side, RULES[ri]); if (!o) continue;
-        const e = slot(scope, side, o.bi, ri); const it = { r: o.r, c: s.ev || s.close }; (isTest ? e.test : e.train).push(it); e.all.push(it); if (o.hit) e.hits++;
+        const e = slot(scope, side, o.bi, ri, fi); const it = { r: o.r, c: s.ev || s.close }; (isTest ? e.test : e.train).push(it); e.all.push(it); if (o.hit) e.hits++;
+          }
+        }
       }
     }
   });
@@ -102,7 +143,7 @@ function compute(samples, minutes, cat) {
   const gate = (c) => { const te = meanSeCluster(c.e.test), a = meanSeCluster(c.e.all); return c.score > 0 && te.n >= MIN_TEST && te.mean - Z_TEST * te.se > 0 && a.mean - Z_SIZE * a.se > 0; };
   const top = cands.slice(0, TOP_K), winner = top.find(gate), best = winner || cands[0];
   const { e } = best, a = meanSeCluster(e.all), te = meanSeCluster(e.test), lb = a.mean - Z_SIZE * a.se;
-  const rule = RULES[e.ri], band = BANDS[e.bi];
+  const rule = RULES[e.ri], band = BANDS[e.bi], filter = FILTERS[e.fi];
   const profitable = e.all.filter((x) => x.r > 0).length / e.all.length;
   const proven = !!winner;
   // "leaning": positive on both old and newest markets but not statistically safe -> only a small trial size
@@ -111,9 +152,9 @@ function compute(samples, minutes, cat) {
   const kelly = proven ? kellyFraction(e.all.map((x) => x.r), Number.isFinite(lb) ? a.mean - lb : a.mean) : 0;
   const fraction = proven ? Math.min(KELLY_FRACTION * kelly, MAX_FRACTION) : leaning ? LEAN_FRACTION : 0;
   const why = proven ? null : leaning ? "Positive on old and new markets, but not strongly enough to be sure it is more than luck." : best.score <= 0 ? "No pattern beat the fees by a safe margin." : te.n < MIN_TEST ? "Too few recent markets to double-check the best pattern." : "The best-looking patterns lost money on the newest markets.";
-  const stack = tier === "none" ? null : buildStack(sorted, split, minutes, { scope: e.scope, side: e.side, bi: e.bi, ri: e.ri }, fraction);
+  const stack = tier === "none" ? null : buildStack(sorted, split, minutes, { scope: e.scope, side: e.side, bi: e.bi, ri: e.ri, fi: e.fi }, fraction);
   return {
-    ok: true, proven, tier, minutes, stack, scope: e.scope, side: e.side, band, rule: { id: rule.id, x: rule.x || null }, why,
+    ok: true, proven, tier, minutes, stack, scope: e.scope, side: e.side, band, filter, filterText: filterText(filter, e.side), rule: { id: rule.id, x: rule.x || null }, why,
     n: a.n, events: a.g, profitable, hitRate: rule.id === "tp" ? e.hits / e.all.length : null, avgReturn: a.mean, lowReturn: lb,
     test: { n: te.n, avgReturn: te.mean, se: te.se, events: te.g }, train: { n: best.train.n, avgReturn: best.train.mean },
     kelly, fraction, total: sorted.length, from: sorted[0].close, to: sorted[sorted.length - 1].close
@@ -133,6 +174,7 @@ export function buildStack(sorted, split, minutes, st, fraction) {
   for (let T = 1; T <= maxT; T++) for (const mode of (rule.id === "tp" ? ["rule", "half"] : ["rule"])) plans.push({ T, mode, train: [], test: [], all: [], filled: 0 });
   const part = (s, k, mode) => {
     const o = simulate(s, k, st.side, rule); if (!o || o.bi !== st.bi) return null;
+    if (st.fi > 0 && !passes(FILTERS[st.fi], st.side, ctxAt(s, k), st.side === "yes" ? s.p[k] : 100 - s.p[k])) return null;
     if (mode === "half") { const h = simulate(s, k, st.side, RULES[0]); if (!h) return null; return (o.r + h.r) / 2; }
     return o.r;
   };
@@ -198,6 +240,10 @@ export function matchLive(markets, rec, { stake, btc, now = Date.now() }) {
     if (rec.scope !== "ALL" && m.category !== rec.scope) continue;
     const ask = rec.side === "yes" ? m.yes : m.no, sp = ask - SLIP;
     if (!(sp >= lo && sp < hi) || m.vol24 < 20) continue;
+    if (rec.filter && rec.filter.id !== "any") { // needs live Bitcoin vs this market's target
+      const c = btc && btc.spot && m.floor > 0 ? ctxOf(btc.spot, m.floor, btc.vol30 || btc.vol, left) : null;
+      if (!passes(rec.filter, rec.side, c, sp)) continue;
+    }
     const unit = (ask + feeC(ask)) / 100, contracts = Math.floor(stake / unit);
     const target = rec.rule.id === "tp" && ask + rec.rule.x <= 99 ? ask + rec.rule.x : null;
     let model = null;
