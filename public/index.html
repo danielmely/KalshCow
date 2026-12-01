@@ -58,7 +58,7 @@ svg{width:100%;height:auto;display:block}.panel{background:var(--card);border:1p
 </div>
 
 <div id="v-d" style="display:none">
-<div class="note"><b>Read this first.</b> Each strategy is backtested on the last ~60 days of real 15-minute candles: signals fire on a bar's close and trade at the next bar's open, stops and targets use each bar's high and low, and every position is closed by the end of the day. Costs are included. Parameters are the standard textbook ones, not tuned. Sixty days is a short, single-regime sample, so treat results as a screen, not a promise. Nothing here is financial advice.</div>
+<div class="note"><b>Live view.</b> Every market is scored on its latest 15-minute candle. Strategies are ranked by how they performed in the last ~60 days of real candles (costs included) <i>in the same kind of market the symbol is in right now</i>. Short sample, so treat it as a screen, not a promise. Not financial advice.</div>
 <div class="row scroll" id="dmodes"></div>
 <div class="row scroll" id="dcls"></div>
 <div class="panel" id="dpick" style="display:none"><div style="font-size:13px;margin-bottom:6px"><b>Choose your markets.</b> Tap to show or hide. Add any coin (BTC, LINK, AVAX) or stock ticker (COIN, META, SPY). It gets its own 60-day backtest, about 10 seconds.</div><div id="dchips" class="row" style="flex-wrap:wrap"></div><div class="row" style="margin-top:8px"><input id="dnew" placeholder="Add symbol" autocapitalize="characters" autocomplete="off" style="flex:1;min-width:0"><span class="chip on" id="dadd" onclick="addMk()">Add</span></div><div id="dperr" style="font-size:12px;color:var(--r);margin-top:4px"></div></div>
@@ -204,7 +204,7 @@ function buildS(){
 
 const LS=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}},SV=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
 let HID=new Set(LS('kc_hid',[])),ADD=LS('kc_add',[]),PICK=false,ADDING=false,SYNCED=false;
-let DT={state:null,results:null,strategies:[],cost:{}},dcls='crypto',dsort='wr',dsel=null,dmode='bt',LV=null,lsym=null,lsort='lb',dview=false,DERR=false;
+let DT={state:null,results:null,strategies:[],cost:{}},dcls='crypto',dsort='wr',dsel=null,dmode='now',LV=null,lsym=null,lsort='lb',dview=false,DERR=false;
 function view(v){$('v-m').style.display=v==='m'?'':'none';$('v-d').style.display=v==='d'?'':'none';$('tab-m').classList.toggle('on',v==='m');$('tab-d').classList.toggle('on',v==='d');dview=v==='d';window.scrollTo(0,0);if(dview){pullDT()}}
 async function syncAdds(){SYNCED=true;for(const a of ADD){try{await fetch('/api/daytrade/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(a)})}catch(e){}}}
 async function addMk(){if(ADDING)return;const v=$('dnew').value.trim();if(!v)return;ADDING=true;$('dadd').textContent='Adding…';$('dperr').textContent='';
@@ -219,8 +219,8 @@ const pc=(x,d=1)=>(x*100).toFixed(d)+'%';
 function pbar(done,total,label){const p=total?Math.min(100,Math.round(done/total*100)):0;return '<div class="s" style="cursor:default"><div class="top"><b>'+label+'</b><span style="white-space:nowrap">'+p+'%</span></div><div class="pbar"><i style="width:'+p+'%"></i></div><div style="font-size:12px;color:var(--mut)">'+done+' of '+total+' symbols</div></div>'}
 function drawD(){
  const bet=Math.max(1,parseFloat($('damt').value)||0);
- $('dmodes').innerHTML=[['bt','Backtest'],['now','Right now']].map(([k,l])=>'<span class="chip '+(dmode===k?'on':'')+'" onclick="dmode=\''+k+'\';pullDT()">'+l+'</span>').join('')+(dmode==='now'?'<span class="chip '+(PICK?'on':'')+'" onclick="PICK=!PICK;drawD()">Markets'+(HID.size?' · '+HID.size+' hidden':'')+'</span>':'');
- $('dpick').style.display=dmode==='now'&&PICK?'':'none';
+ $('dmodes').innerHTML='<span class="chip '+(PICK?'on':'')+'" onclick="PICK=!PICK;drawD()">Markets'+(HID.size?' · '+HID.size+' hidden':'')+'</span>';
+ $('dpick').style.display=PICK?'':'none';
  if(dmode==='now'){drawNow(bet);return}
  $('dcls').innerHTML=[['crypto','Crypto (5 coins)'],['stocks','Stocks (8 tickers)']].map(([k,l])=>'<span class="chip '+(dcls===k?'on':'')+'" onclick="dcls=\''+k+'\';dsel=null;drawD()">'+l+'</span>').join('');
  $('dsorts').innerHTML=[['wr','Highest win rate'],['aw','Highest avg win'],['ex','Best expectancy']].map(([k,l])=>'<span class="chip '+(dsort===k?'on':'')+'" onclick="dsort=\''+k+'\';drawD()">'+l+'</span>').join('');
@@ -266,7 +266,7 @@ function drawNow(bet){
  if(bs.status==='running'||!bs.status||bs.status==='idle')sh=pbar(bs.done||0,bs.total||13,'Step 1 of 2: backtesting history');
  else if(!LV||!LV.updated)sh=pbar(LV&&LV.running?LV.done:0,(LV&&LV.total)||13,'Step 2 of 2: loading the latest candles');
  else if(LV.running)sh=pbar(LV.done,LV.total,'Refreshing latest candles');
- if(LV&&LV.updated&&!(bs.status==='running'))sh+='<div class="s" style="cursor:default;font-size:13px">Scored on the latest closed 15-minute bar, refreshed every minute (updated '+ago((Date.now()-LV.updated)/1000)+'). Each strategy is ranked by its backtested result <b>in the market regime the symbol is in right now</b> (trending = ADX 25 or higher, ranging = below), using the conservative low end of its expected trade, not the average.</div>';
+ if(LV&&LV.updated&&!(bs.status==='running'))sh+='<div class="s" style="cursor:default;font-size:12px;color:var(--mut)">Updated '+ago((Date.now()-LV.updated)/1000)+' · refreshes every minute · ranked by the low end of each strategy\'s average trade</div>';
  if(errs.length)sh+='<div class="s err" style="cursor:default;font-size:12px">No live data for: '+errs.map(([k,v])=>esc(k)+' ('+esc(v.slice(0,40))+')').join(', ')+'</div>';
  $('dstatus').innerHTML=sh;
  if(!syms.length){$('dlist').innerHTML='';$('dfoot').innerHTML='';return}
