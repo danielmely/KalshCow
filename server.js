@@ -1,4 +1,6 @@
 import express from "express";
+import crypto from "crypto";
+import WS from "ws";
 import * as hist from "./history.js";
 import * as strat from "./strategy.js";
 
@@ -76,8 +78,42 @@ async function btcMarketLoop() {
 }
 
 // ---- Bitcoin spot + volatility from Coinbase, an independent check on crypto bets ----
-let btc = { spot: null, vol: 0.5, volSource: "assumed 50%", ts: 0 };
+let btc = { src: "Coinbase", spot: null, vol: 0.5, volSource: "assumed 50%", ts: 0 };
 async function getJson(url) { const r = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(10000) }); if (!r.ok) throw new Error(url + " " + r.status); return r.json(); }
+// ---- Kalshi's CF Benchmarks feed: the actual BRTI index that Kalshi settles on (needs your Kalshi API key) ----
+// Set on Railway (never in code): KALSHI_KEY_ID and KALSHI_PRIVATE_KEY (the PEM text; \n escapes are fine).
+const brti = { on: false, ts: 0, err: null, msgs: 0 };
+const brtiFresh = () => Date.now() - brti.ts < 3000;
+export function signKalshi(pem, text) {
+  const key = crypto.createPrivateKey(pem), msg = Buffer.from(text, "utf8");
+  const sig = key.asymmetricKeyType === "ed25519" ? crypto.sign(null, msg, key)
+    : crypto.sign("sha256", msg, { key, padding: crypto.constants.RSA_PKCS1_PSS_PADDING, saltLength: crypto.constants.RSA_PSS_SALTLEN_DIGEST });
+  return sig.toString("base64");
+}
+export function parseBrti(raw) {
+  try { const d = JSON.parse(raw); if (d.type === "cfbenchmarks_value_5hz" && d.msg && d.msg.index_id === "BRTI") { const v = Number(d.msg.value_usd); if (v > 0) return v; } if (d.type === "error") return { error: JSON.stringify(d.msg || d).slice(0, 200) }; } catch {}
+  return null;
+}
+export function _startBrti() { return startBrti(); }
+function startBrti() {
+  const id = process.env.KALSHI_KEY_ID, pemRaw = process.env.KALSHI_PRIVATE_KEY;
+  if (!id || !pemRaw) { brti.err = "no Kalshi key set"; return; }
+  const pem = pemRaw.replace(/\\n/g, "\n"), url = process.env.KALSHI_WS_URL || "wss://external-api-ws.kalshi.com/trade-api/ws/v2";
+  let ws;
+  try {
+    const ts = String(Date.now()), path = new URL(url).pathname;
+    ws = new WS(url, { headers: { "KALSHI-ACCESS-KEY": id, "KALSHI-ACCESS-SIGNATURE": signKalshi(pem, ts + "GET" + path), "KALSHI-ACCESS-TIMESTAMP": ts } });
+  } catch (e) { brti.err = "key problem: " + String(e.message).slice(0, 120); return; }
+  ws.on("open", () => { brti.on = true; brti.err = null; ws.send(JSON.stringify({ id: 1, cmd: "subscribe", params: { channels: ["cfbenchmarks_value_5hz"], index_ids: ["BRTI"] } })); });
+  ws.on("message", (raw) => {
+    const v = parseBrti(String(raw));
+    if (typeof v === "number") { brti.ts = Date.now(); brti.msgs++; btc = { ...btc, spot: v, ts: brti.ts, src: "Kalshi index (BRTI)" }; }
+    else if (v && v.error) brti.err = v.error;
+  });
+  const again = () => { brti.on = false; setTimeout(startBrti, brti.err && /401|403|key/i.test(brti.err) ? 60000 : 3000); };
+  ws.on("close", again); ws.on("error", (e) => { brti.err = String(e.message || e).slice(0, 160); try { ws.close(); } catch {} });
+}
+
 // Real-time Coinbase ticker over WebSocket (many updates per second). The REST poll below is only a fallback.
 let feedAlive = false;
 function startFeed() {
@@ -86,7 +122,7 @@ function startFeed() {
   try { ws = new WebSocket("wss://ws-feed.exchange.coinbase.com"); } catch { return setTimeout(startFeed, 5000); }
   ws.onopen = () => ws.send(JSON.stringify({ type: "subscribe", product_ids: ["BTC-USD"], channels: ["ticker"] }));
   ws.onmessage = (ev) => {
-    try { const d = JSON.parse(ev.data); const p = Number(d.price); if (d.type === "ticker" && p > 0) { btc = { ...btc, spot: p, ts: Date.now(), tick: (btc.tick || 0) + 1 }; feedAlive = true; } } catch {}
+    try { const d = JSON.parse(ev.data); const p = Number(d.price); if (d.type === "ticker" && p > 0) { feedAlive = true; if (!brtiFresh()) btc = { ...btc, spot: p, ts: Date.now(), src: "Coinbase" }; } } catch {}
   };
   const again = () => { feedAlive = false; setTimeout(startFeed, 2000); };
   ws.onclose = again; ws.onerror = () => { try { ws.close(); } catch {} };
@@ -94,7 +130,7 @@ function startFeed() {
 async function btcLoop() {
   let lastVol = 0;
   for (;;) {
-    if (Date.now() - btc.ts > 4000) { try { const s = Number((await getJson("https://api.coinbase.com/v2/prices/BTC-USD/spot")).data.amount); if (s > 0) btc = { ...btc, spot: s, ts: Date.now() }; } catch {} }
+    if (Date.now() - btc.ts > 4000) { try { const s = Number((await getJson("https://api.coinbase.com/v2/prices/BTC-USD/spot")).data.amount); if (s > 0) btc = { ...btc, spot: s, ts: Date.now(), src: "Coinbase" }; } catch {} }
     if (Date.now() - lastVol > 120000) {
       try {
         const c = (await getJson("https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60")).map((x) => x[4]).reverse();
@@ -128,7 +164,7 @@ app.get("/api/strategy", (req, res) => {
 });
 function progress() {
   const s = hist.state;
-  return { status: s.status, used: s.used, sampled: s.sampled, seriesDone: s.seriesDone, seriesTotal: s.seriesTotal, total: hist.getSamples().length, finished: s.finished, error: s.error, warn: s.warn, liveMarkets: live.markets.length, liveTs: live.ts, liveDone: live.done, btc: btc.spot ? { spot: btc.spot, vol: btc.vol, volSource: btc.volSource } : null };
+  return { status: s.status, used: s.used, sampled: s.sampled, seriesDone: s.seriesDone, seriesTotal: s.seriesTotal, total: hist.getSamples().length, finished: s.finished, error: s.error, warn: s.warn, liveMarkets: live.markets.length, liveTs: live.ts, liveDone: live.done, btc: btc.spot ? { spot: btc.spot, vol: btc.vol, volSource: btc.volSource, src: btc.src } : null, brti: { on: brti.on, fresh: brtiFresh(), msgs: brti.msgs, err: brti.err } };
 }
 // The currently open 15-minute Bitcoin market: target, time left, prices, and Coinbase's view of it.
 export function liveBtc({ markets = live.markets, btcInfo = btc, now = Date.now(), points = trace } = {}) {
@@ -143,14 +179,14 @@ export function liveBtc({ markets = live.markets, btcInfo = btc, now = Date.now(
   }
   const openMs = m ? Date.parse(m.close) - 15 * 60000 : null;
   const pts = m ? points.filter((p) => p.t >= openMs - 60000 && p.t <= now).map((p) => [p.t, p.spot, p.yes]) : [];
-  return { now, openMs, trace: pts, spot: btcInfo.spot, spotTs: btcInfo.ts, vol: btcInfo.vol, market, liveTs: live.ts, err: live.err };
+  return { now, src: btcInfo.src, openMs, trace: pts, spot: btcInfo.spot, spotTs: btcInfo.ts, vol: btcInfo.vol, market, liveTs: live.ts, err: live.err };
 }
 // Server-sent events: pushes the newest Bitcoin price up to 4 times a second.
 app.get("/api/stream", (req, res) => {
   res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
   res.flushHeaders?.();
   let lastTs = 0;
-  const send = () => { if (btc.spot && btc.ts !== lastTs) { lastTs = btc.ts; res.write("data: " + JSON.stringify({ spot: btc.spot, ts: btc.ts, now: Date.now() }) + "\n\n"); } };
+  const send = () => { if (btc.spot && btc.ts !== lastTs) { lastTs = btc.ts; res.write("data: " + JSON.stringify({ spot: btc.spot, ts: btc.ts, now: Date.now(), src: btc.src }) + "\n\n"); } };
   const iv = setInterval(send, 250), hb = setInterval(() => res.write(": hb\n\n"), 15000);
   send(); req.on("close", () => { clearInterval(iv); clearInterval(hb); });
 });
@@ -168,5 +204,5 @@ if (process.argv[1]?.endsWith("server.js")) {
   const stale = !hist.state.finished || Date.now() - hist.state.finished > 12 * 3600 * 1000;
   if (stale) setTimeout(() => hist.run(), 3000);
   setInterval(() => hist.run(), 12 * 3600 * 1000);
-  startFeed(); crawlLoop(); btcLoop(); btcMarketLoop(); seedTrace();
+  startFeed(); startBrti(); crawlLoop(); btcLoop(); btcMarketLoop(); seedTrace();
 }

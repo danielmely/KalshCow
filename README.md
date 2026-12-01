@@ -11,3 +11,10 @@ Run: `npm install && npm start`. Optional `DATA_DIR` keeps the history cache bet
 
 ## Scope: 15-minute crypto markets
 History (minute-by-minute prices for the last 15 minutes before close), live markets and strategy use only Kalshi's Crypto `fifteen_min` series. Time options are 1-14 minutes, or "Live", which follows the open Bitcoin market (KXBTC15M). `/api/live` returns its target, time left, YES/NO prices, Coinbase spot and model value (refreshed every 3s). Significance uses event-clustered standard errors. Cache v3.
+
+## Exact index price (optional, recommended)
+Kalshi settles Bitcoin markets on CF Benchmarks' BRTI index. With a Kalshi API key the app streams that index (up to 5 updates/s) instead of Coinbase's price. In Railway > Variables set:
+- `KALSHI_KEY_ID` - your API key ID
+- `KALSHI_PRIVATE_KEY` - the private key PEM text (newlines may be written as `\n`)
+
+Never put the key in the repo or the page. Check `/api/status` -> `brti` (`on`, `fresh`, `err`). Without the key, or if the feed drops, the app falls back to Coinbase and labels the source on screen.

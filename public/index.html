@@ -83,7 +83,7 @@ let deb;$('money').addEventListener('input',()=>{chips();clearTimeout(deb);deb=s
 function connectStream(){
  if(!window.EventSource)return;
  const es=new EventSource('/api/stream');
- es.onmessage=e=>{try{const d=JSON.parse(e.data);S.off=d.now-Date.now();S.lastTick=Date.now();S.ticks.push([d.now,d.spot]);if(S.ticks.length>1200)S.ticks.splice(0,S.ticks.length-1200);if(S.live){S.live.spot=d.spot;S.live.spotTs=d.ts}if(!S.raf){S.raf=requestAnimationFrame(()=>{S.raf=0;drawLive()})}}catch(_){}};
+ es.onmessage=e=>{try{const d=JSON.parse(e.data);S.off=d.now-Date.now();S.lastTick=Date.now();if(d.src)S.src=d.src;S.ticks.push([d.now,d.spot]);if(S.ticks.length>1200)S.ticks.splice(0,S.ticks.length-1200);if(S.live){S.live.spot=d.spot;S.live.spotTs=d.ts}if(!S.raf){S.raf=requestAnimationFrame(()=>{S.raf=0;drawLive()})}}catch(_){}};
  es.onerror=()=>{};
 }
 const erfJ=x=>{const t=1/(1+0.3275911*Math.abs(x)),y=1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-x*x);return x>=0?y:-y};
@@ -101,10 +101,10 @@ function drawLive(){
  let avg='';if(left<=60&&S.ticks.length){const cut=Date.parse(m.close)-60000,ws=S.ticks.filter(t=>t[0]>=cut);if(ws.length){const a=ws.reduce((x,t)=>x+t[1],0)/ws.length;avg=`<div class="gap ${a>=m.target?'up':'dn'}" style="font-size:14px">Final-minute average so far: $${a.toFixed(2)} (${a>=m.target?'+':'−'}$${Math.abs(a-m.target).toFixed(2)} vs target)</div>`}}
  $('live').innerHTML=`<div class="card live"><div class="row"><b>Live Bitcoin 15-minute market</b><span class="clock ${left<=60?'dn':''}">${mm}:${ss}</span></div>
  <div class="grid3"><div><div class="l">Target (must finish at or above)</div><div class="n">${m.target?'$'+m.target.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):'…'}</div></div>
- <div><div class="l">Bitcoin now (Coinbase)</div><div class="n">${j.spot?'$'+j.spot.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):'…'}</div></div></div>
+ <div><div class="l">Bitcoin now (${esc(S.src||j.src||'Coinbase')})</div><div class="n">${j.spot?'$'+j.spot.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):'…'}</div></div></div>
  ${gap!==null?`<div class="gap ${above?'up':'dn'}">${above?'▲':'▼'} $${Math.abs(gap).toFixed(2)} ${above?'above':'below'} target <span class="small" style="font-weight:400">(${(Math.abs(gap)/m.target*100).toFixed(3)}%)</span> <span class="dot ${fresh?'on':''}"></span><span class="small" style="font-weight:400">${fresh?'live':'delayed'}</span></div>`:''}${avg}
  ${chart(j,m,left)}
- <div class="prices"><span class="buy yes">YES ${m.yes}¢</span><span class="buy no">NO ${m.no}¢</span>${fair!==null?`<span class="small">Coinbase model: YES worth about ${fair}¢</span>`:''}</div>
+ <div class="prices"><span class="buy yes">YES ${m.yes}¢</span><span class="buy no">NO ${m.no}¢</span>${fair!==null?`<span class="small">Model: YES worth about ${fair}¢</span>`:''}</div>
  <div class="hint">Settles on the average Bitcoin price over the final 60 seconds. ${esc(m.ticker)}</div></div>`}
 
 function chart(j,m,left){
