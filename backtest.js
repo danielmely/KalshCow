@@ -157,6 +157,58 @@ export function prevLow(cs, n) { const o = NaNs(cs.length); for (let i = n; i < 
 const crossUp = (a, b, i) => i > 0 && a[i - 1] <= b[i - 1] && a[i] > b[i];
 const crossDn = (a, b, i) => i > 0 && a[i - 1] >= b[i - 1] && a[i] < b[i];
 
+
+// ---------------- candlestick patterns ----------------
+const bodyOf = (c) => Math.abs(c.c - c.o), rngOf = (c) => c.h - c.l, upW = (c) => c.h - Math.max(c.o, c.c), loW = (c) => Math.min(c.o, c.c) - c.l;
+// prior move over n bars before bar i, in ATR units (negative = down-trend)
+const prior = (cl, a, i, n = 5) => (i >= n + 1 && Number.isFinite(a[i - 1]) && a[i - 1] > 0 ? (cl[i - 1] - cl[i - 1 - n]) / a[i - 1] : 0);
+export function patHammer(cs, cl, a, i) {
+  const c = cs[i], r = rngOf(c); if (i < 7 || !(r > 0) || !(a[i] > 0) || r < 0.5 * a[i] || bodyOf(c) > 0.35 * r) return 0;
+  const p = prior(cl, a, i);
+  if (loW(c) >= 0.6 * r && upW(c) <= 0.15 * r && p < -1) return 1;   // hammer after a decline
+  if (upW(c) >= 0.6 * r && loW(c) <= 0.15 * r && p > 1) return -1;   // shooting star after a rally
+  return 0;
+}
+export function patDoji(cs, cl, a, i) { // confirmed: doji on the previous bar, this bar closes beyond it in the reversal direction
+  if (i < 8) return 0; const d = cs[i - 1], r = rngOf(d); if (!(r > 0) || !(a[i - 1] > 0) || bodyOf(d) > 0.1 * r || r < 0.5 * a[i - 1]) return 0;
+  const p = prior(cl, a, i - 1), c = cs[i];
+  if (p < -1 && c.c > c.o && c.c > d.h) return 1;
+  if (p > 1 && c.c < c.o && c.c < d.l) return -1;
+  return 0;
+}
+export function patEngulf(cs, cl, a, i) {
+  if (i < 7) return 0; const q = cs[i - 1], c = cs[i], p = prior(cl, a, i);
+  if (q.c < q.o && c.c > c.o && c.o <= q.c && c.c >= q.o && bodyOf(c) > bodyOf(q) && p < -1) return 1;
+  if (q.c > q.o && c.c < c.o && c.o >= q.c && c.c <= q.o && bodyOf(c) > bodyOf(q) && p > 1) return -1;
+  return 0;
+}
+export function patStar(cs, cl, a, i) {
+  if (i < 8) return 0; const x = cs[i - 2], m = cs[i - 1], c = cs[i], p = prior(cl, a, i - 1);
+  if (!(a[i] > 0) || bodyOf(x) < 0.7 * a[i] || bodyOf(x) < 0.5 * rngOf(x) || bodyOf(m) > 0.3 * bodyOf(x)) return 0;
+  if (x.c < x.o && c.c > c.o && c.c > (x.o + x.c) / 2 && p < -1) return 1;   // morning star
+  if (x.c > x.o && c.c < c.o && c.c < (x.o + x.c) / 2 && p > 1) return -1;   // evening star
+  return 0;
+}
+// Fair value gap: 3-bar imbalance (bar k-2 high below bar k low = bullish gap). Trade the first retest that holds.
+export function fvgScan(cs, days, a) {
+  const sig = new Array(cs.length).fill(0); let open = [], cur = null;
+  for (let i = 0; i < cs.length; i++) {
+    if (days[i] !== cur) { cur = days[i]; open = []; }
+    open = open.filter((g) => i - g.k <= 24);
+    for (const g of open) {
+      if (g.used || i <= g.k) continue;
+      if (g.dir > 0) { if (cs[i].c < g.bot) g.used = true; else if (cs[i].l <= g.top && cs[i].c > cs[i].o && cs[i].c >= (g.top + g.bot) / 2) { sig[i] = sig[i] || 1; g.used = true; } }
+      else { if (cs[i].c > g.top) g.used = true; else if (cs[i].h >= g.bot && cs[i].c < cs[i].o && cs[i].c <= (g.top + g.bot) / 2) { sig[i] = sig[i] || -1; g.used = true; } }
+    }
+    if (i >= 2 && a[i] > 0) {
+      if (cs[i].l > cs[i - 2].h && cs[i].l - cs[i - 2].h >= 0.3 * a[i]) open.push({ dir: 1, k: i, bot: cs[i - 2].h, top: cs[i].l });
+      else if (cs[i].h < cs[i - 2].l && cs[i - 2].l - cs[i].h >= 0.3 * a[i]) open.push({ dir: -1, k: i, top: cs[i - 2].l, bot: cs[i].h });
+    }
+  }
+  return { sig, open: open.filter((g) => !g.used) };
+}
+const barDesc = (c) => { const r = rngOf(c); if (!(r > 0)) return "flat bar"; const b = bodyOf(c) / r; return b <= 0.1 ? "doji-like (tiny body)" : loW(c) >= 0.6 * r ? "long lower wick" : upW(c) >= 0.6 * r ? "long upper wick" : b >= 0.7 ? (c.c > c.o ? "strong bullish body" : "strong bearish body") : "ordinary bar"; };
+
 // ---------------- strategies ----------------
 // prepare(ctx) returns { entry(i)->+1|-1|0, exit?(i,pos)->bool, stopATR? | stopPrice?(i,dir,entry), targetR?, oncePerDay? }
 export const STRATEGIES = [
@@ -221,6 +273,31 @@ export const STRATEGIES = [
     id: "stoch_reversion", name: "Stochastic (14,3,3) reversal", classes: ["crypto", "stocks"],
     desc: "Counter-trend. Long when %K crosses above %D while both are below 20 (oversold), short when %K crosses below %D above 80. Exit when %K crosses 50. Stop 2 ATR.",
     prepare({ candles }) { const st = stoch(candles, 14, 3); return { stopATR: 2, entry: (i) => (crossUp(st.k, st.d, i) && st.k[i] < 25 ? 1 : crossDn(st.k, st.d, i) && st.k[i] > 75 ? -1 : 0), exit: (i, p) => (p.dir > 0 ? st.k[i] >= 50 : st.k[i] <= 50) }; }
+  }
+  ,{
+    id: "hammer_star", name: "Hammer / shooting star", classes: ["crypto", "stocks"],
+    desc: "Candlestick reversal. A hammer (long lower wick, small body) after a 1+ ATR decline goes long; a shooting star (long upper wick) after a 1+ ATR rally goes short. Stop 1.5 ATR, target 2R.",
+    prepare({ candles, closes, atr: a }) { return { stopATR: 1.5, targetR: 2, entry: (i) => patHammer(candles, closes, a, i) }; }
+  },
+  {
+    id: "doji_reversal", name: "Doji reversal (confirmed)", classes: ["crypto", "stocks"],
+    desc: "Candlestick reversal. After a 1+ ATR move, a doji (tiny body) followed by a bar that closes beyond it the other way. Needs confirmation, so it enters a bar later than the pattern. Stop 1.5 ATR, target 2R.",
+    prepare({ candles, closes, atr: a }) { return { stopATR: 1.5, targetR: 2, entry: (i) => patDoji(candles, closes, a, i) }; }
+  },
+  {
+    id: "engulfing", name: "Engulfing candle", classes: ["crypto", "stocks"],
+    desc: "Candlestick reversal. A bullish engulfing bar after a decline goes long, a bearish engulfing bar after a rally goes short. Stop 1.5 ATR, target 2R.",
+    prepare({ candles, closes, atr: a }) { return { stopATR: 1.5, targetR: 2, entry: (i) => patEngulf(candles, closes, a, i) }; }
+  },
+  {
+    id: "morning_evening_star", name: "Morning / evening star", classes: ["crypto", "stocks"],
+    desc: "Three-candle reversal. A big down bar, a small indecision bar, then an up bar closing past the first bar's midpoint (morning star, long), or the mirror image (evening star, short). Stop 1.5 ATR, target 2R.",
+    prepare({ candles, closes, atr: a }) { return { stopATR: 1.5, targetR: 2, entry: (i) => patStar(candles, closes, a, i) }; }
+  },
+  {
+    id: "fvg_retest", name: "Fair value gap retest", classes: ["crypto", "stocks"],
+    desc: "Smart-money style. A 3-candle gap (imbalance) is left behind; when price returns into it the same day and closes back in the gap's direction, trade with the gap. Gaps expire after 24 bars or if price closes through them. Stop 1.5 ATR, target 2R.",
+    prepare({ candles, days, atr: a }) { const g = fvgScan(candles, days, a); return { stopATR: 1.5, targetR: 2, entry: (i) => g.sig[i] }; }
   }
 ];
 
@@ -364,6 +441,11 @@ function statusText(id, ctx, i) {
     case "macd_trend": { const e = ema(closes, 200)[i]; return "Price is " + (closes[i] > e ? "above" : "below") + " the 200 EMA, waiting for a MACD cross " + (closes[i] > e ? "up" : "down"); }
     case "supertrend": { const t = supertrend(candles, 10, 3); return "Supertrend is " + (t.dir[i] === 1 ? "bullish" : "bearish") + " (line at " + f(t.line[i], 2) + "), waiting for a flip"; }
     case "stoch_reversion": { const st = stoch(candles, 14, 3); return "Stochastic %K " + f(st.k[i], 0) + (st.k[i] < 25 ? ", oversold: long fires on a bullish %K/%D cross" : st.k[i] > 75 ? ", overbought: short fires on a bearish cross" : ", mid-range, no stretch to fade"); }
+    case "hammer_star": return "Last bar: " + barDesc(candles[i]) + ". Needs a long wick after a 1+ ATR " + (prior(closes, ctx.atr, i + 1) < 0 ? "decline (hammer)" : "rally (shooting star)");
+    case "doji_reversal": return "Last bar: " + barDesc(candles[i]) + ". Needs a doji after a 1+ ATR move, then a confirming bar";
+    case "engulfing": return "Last bar: " + barDesc(candles[i]) + ". Needs a bar that fully engulfs the prior one after a 1+ ATR move";
+    case "morning_evening_star": return "Last bar: " + barDesc(candles[i]) + ". Needs big bar, small bar, then a reversal bar past the first bar's midpoint";
+    case "fvg_retest": { const g = fvgScan(candles, days, ctx.atr).open, u = g.filter((x) => x.dir > 0).length, d = g.length - u; return g.length ? "Open gaps waiting for a retest: " + u + " bullish, " + d + " bearish" : "No open fair value gap today"; }
     case "adx_pullback": { const a = adx(candles, 14).adx[i]; return a > 25 ? "ADX " + f(a) + ", trending: waiting for an RSI pullback recovery" : "ADX " + f(a) + ", below 25: this strategy is switched off"; }
   }
   return "";

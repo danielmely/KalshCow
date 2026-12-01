@@ -58,10 +58,10 @@ svg{width:100%;height:auto;display:block}.panel{background:var(--card);border:1p
 </div>
 
 <div id="v-d" style="display:none">
-<div class="note"><b>Live view.</b> Every market is scored on its latest 15-minute candle. Strategies are ranked by how they performed in the last ~60 days of real candles (costs included) <i>in the same kind of market the symbol is in right now</i>. Short sample, so treat it as a screen, not a promise. Not financial advice.</div>
+<div class="note"><b>Live view.</b> Every market is scored on its latest 15-minute candle. The strategies you pick are ranked by how they performed in the last ~60 days of real candles (costs included) <i>in the same kind of market the symbol is in right now</i>. Short sample, so treat it as a screen, not a promise. Not financial advice.</div>
 <div class="row scroll" id="dmodes"></div>
 <div class="row scroll" id="dcls"></div>
-<div class="panel" id="dpick" style="display:none"><div style="font-size:13px;margin-bottom:6px"><b>Choose your markets.</b> Tap to show or hide. Add any coin (BTC, LINK, AVAX) or stock ticker (COIN, META, SPY). It gets its own 60-day backtest, about 10 seconds.</div><div id="dchips" class="row" style="flex-wrap:wrap"></div><div class="row" style="margin-top:8px"><input id="dnew" placeholder="Add symbol" autocapitalize="characters" autocomplete="off" style="flex:1;min-width:0"><span class="chip on" id="dadd" onclick="addMk()">Add</span></div><div id="dperr" style="font-size:12px;color:var(--r);margin-top:4px"></div></div>
+<div class="panel" id="dpick" style="display:none"><div style="font-size:13px;margin-bottom:6px"><b>Choose your markets.</b> Tap to show or hide. Add any coin (BTC, LINK, AVAX) or stock ticker (COIN, META, SPY). It gets its own 60-day backtest, about 10 seconds.</div><div id="dchips" class="row" style="flex-wrap:wrap"></div><div style="font-size:13px;margin:10px 0 6px"><b>Choose your strategies.</b> Only the ones you pick are scored and ranked. <u style="cursor:pointer;color:var(--b)" onclick="allSt(true)">All</u> · <u style="cursor:pointer;color:var(--b)" onclick="allSt(false)">None</u></div><div id="dstr" class="row" style="flex-wrap:wrap"></div><div class="row" style="margin-top:8px"><input id="dnew" placeholder="Add symbol" autocapitalize="characters" autocomplete="off" style="flex:1;min-width:0"><span class="chip on" id="dadd" onclick="addMk()">Add</span></div><div id="dperr" style="font-size:12px;color:var(--r);margin-top:4px"></div></div>
 <div class="row bar"><div><label>Position size ($)</label><br><input id="damt" type="number" inputmode="decimal" value="1000" min="1"></div><div id="dsorts" class="row scroll" style="margin:0"></div></div>
 <div id="dstatus"></div>
 <div id="dlist"></div>
@@ -203,7 +203,7 @@ function buildS(){
 }
 
 const LS=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}},SV=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
-let HID=new Set(LS('kc_hid',[])),ADD=LS('kc_add',[]),PICK=false,ADDING=false,SYNCED=false;
+let HIDS=new Set(LS('kc_hids',[])),HID=new Set(LS('kc_hid',[])),ADD=LS('kc_add',[]),PICK=false,ADDING=false,SYNCED=false;
 let DT={state:null,results:null,strategies:[],cost:{}},dcls='crypto',dsort='wr',dsel=null,dmode='now',LV=null,lsym=null,lsort='lb',dview=false,DERR=false;
 function view(v){$('v-m').style.display=v==='m'?'':'none';$('v-d').style.display=v==='d'?'':'none';$('tab-m').classList.toggle('on',v==='m');$('tab-d').classList.toggle('on',v==='d');dview=v==='d';window.scrollTo(0,0);if(dview){pullDT()}}
 async function syncAdds(){SYNCED=true;for(const a of ADD){try{await fetch('/api/daytrade/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(a)})}catch(e){}}}
@@ -212,6 +212,8 @@ async function addMk(){if(ADDING)return;const v=$('dnew').value.trim();if(!v)ret
   if(!r.ok)$('dperr').textContent=j.error||'Could not add';else{if(!ADD.find(a=>a.sym===j.sym)&&!j.existed){ADD.push({sym:j.sym,cls:dcls});SV('kc_add',ADD)}HID.delete(j.sym);SV('kc_hid',[...HID]);lsym=j.sym;$('dnew').value='';await pullDT()}}
  catch(e){$('dperr').textContent='Network error'}ADDING=false;$('dadd').textContent='Add'}
 async function rmMk(sym){ADD=ADD.filter(a=>a.sym!==sym);SV('kc_add',ADD);try{await fetch('/api/daytrade/remove',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sym})})}catch(e){}if(LV&&LV.data)delete LV.data[sym];drawD()}
+function tgSt(id){HIDS.has(id)?HIDS.delete(id):HIDS.add(id);SV('kc_hids',[...HIDS]);drawD()}
+function allSt(on){HIDS=new Set(on?[]:((DT.strategies||[]).map(x=>x.id)));SV('kc_hids',[...HIDS]);drawD()}
 function tgMk(sym){HID.has(sym)?HID.delete(sym):HID.add(sym);SV('kc_hid',[...HID]);drawD()}
 async function pullDT(){if(!SYNCED&&ADD.length)await syncAdds();try{DT=await (await fetch('/api/daytrade')).json()}catch(e){}try{if(dmode==='now')LV=await (await fetch('/api/daytrade/live')).json()}catch(e){}drawD()}
 setInterval(()=>{if(dview)pullDT()},20000);setInterval(()=>{if(dview&&(dmode==='now'&&(!LV||!LV.updated||LV.running)||(DT.state&&DT.state.status==='running')))pullDT()},1500);
@@ -219,7 +221,7 @@ const pc=(x,d=1)=>(x*100).toFixed(d)+'%';
 function pbar(done,total,label){const p=total?Math.min(100,Math.round(done/total*100)):0;return '<div class="s" style="cursor:default"><div class="top"><b>'+label+'</b><span style="white-space:nowrap">'+p+'%</span></div><div class="pbar"><i style="width:'+p+'%"></i></div><div style="font-size:12px;color:var(--mut)">'+done+' of '+total+' symbols</div></div>'}
 function drawD(){
  const bet=Math.max(1,parseFloat($('damt').value)||0);
- $('dmodes').innerHTML='<span class="chip '+(PICK?'on':'')+'" onclick="PICK=!PICK;drawD()">Markets'+(HID.size?' · '+HID.size+' hidden':'')+'</span>';
+ $('dmodes').innerHTML='<span class="chip '+(PICK?'on':'')+'" onclick="PICK=!PICK;drawD()">Markets &amp; strategies'+(HID.size||HIDS.size?' · filtered':'')+'</span>';
  $('dpick').style.display=PICK?'':'none';
  if(dmode==='now'){drawNow(bet);return}
  $('dcls').innerHTML=[['crypto','Crypto (5 coins)'],['stocks','Stocks (8 tickers)']].map(([k,l])=>'<span class="chip '+(dcls===k?'on':'')+'" onclick="dcls=\''+k+'\';dsel=null;drawD()">'+l+'</span>').join('');
@@ -271,7 +273,10 @@ function drawNow(bet){
  $('dstatus').innerHTML=sh;
  if(!syms.length){$('dlist').innerHTML='';$('dfoot').innerHTML='';return}
  const allS=syms.map(d=>d);
+ $('dstr').innerHTML=(DT.strategies||[]).map(x=>'<span class="chip '+(HIDS.has(x.id)?'':'on')+'" onclick="tgSt(\''+x.id+'\')">'+esc(x.name)+'</span>').join('');
+ syms=syms.map(d=>({...d,ranked:d.ranked.filter(x=>!HIDS.has(x.id))}));
  $('dchips').innerHTML=allS.map(d=>'<span class="chip '+(HID.has(d.sym)?'':'on')+'" onclick="tgMk(\''+d.sym+'\')">'+esc(d.sym)+'</span>'+(d.custom?'<span class="chip" style="padding:0 10px" onclick="rmMk(\''+d.sym+'\')" title="Remove">×</span>':'')).join('');
+ if(HIDS.size&&syms.every(d=>!d.ranked.length)){$('dlist').innerHTML='<div class="s" style="cursor:default">No strategies selected. Open "Markets &amp; strategies" and pick at least one.</div>';$('dfoot').innerHTML='';return}
  syms=syms.filter(d=>!HID.has(d.sym));
  if(!syms.length){$('dlist').innerHTML='<div class="s" style="cursor:default">All markets are hidden. Tap "Choose markets" to show some.</div>';$('dfoot').innerHTML='';return}
  syms.sort((a,b)=>(b.ranked[0].lb)-(a.ranked[0].lb));
