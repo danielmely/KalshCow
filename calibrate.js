@@ -16,8 +16,9 @@ export function candlePrice(c) {
   const p = c && c.price ? c.price : {};
   let v = num(p.close_dollars) ?? num(p.close);
   if (v === null && c) {
-    const b = num(c.yes_bid?.close_dollars), a = num(c.yes_ask?.close_dollars);
-    if (b !== null && a !== null) v = (a + b) / 2;
+    // no trades that hour: use the quote midpoint if both sides are real quotes
+    const b = num(c.yes_bid?.close_dollars) ?? num(c.yes_bid?.close), a = num(c.yes_ask?.close_dollars) ?? num(c.yes_ask?.close);
+    if (b !== null && a !== null && b > 0 && a < 1 && a >= b) v = (a + b) / 2;
   }
   if (v === null) return null;
   if (v > 1) v = v / 100; // cents
@@ -59,30 +60,45 @@ export function summary() {
 export function resetTable() { table = new Map(); }
 
 async function getJson(url, keepDebug) {
-  const r = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(20000) });
-  const text = await r.text();
-  if (keepDebug && state.debug.length < 3) state.debug.push({ url, status: r.status, body: text.slice(0, 1500) });
-  if (!r.ok) throw new Error(r.status + " " + url);
-  return JSON.parse(text);
+  let last;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      const r = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(45000) });
+      const text = await r.text();
+      if (keepDebug && state.debug.length < 3) state.debug.push({ url, status: r.status, body: text.slice(0, 1500) });
+      if (r.status === 429 || r.status >= 500) { last = new Error("HTTP " + r.status + " " + url); await sleep(1500 * (attempt + 1)); continue; }
+      if (!r.ok) { const e = new Error("HTTP " + r.status + " " + url + " " + text.slice(0, 200)); e.status = r.status; throw e; }
+      return JSON.parse(text);
+    } catch (e) {
+      if (e.status) throw e;
+      last = new Error((e.name === "TimeoutError" ? "timeout " : "network error: " + (e.cause?.code || e.message) + " ") + url);
+      await sleep(1500 * (attempt + 1));
+    }
+  }
+  throw last;
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export async function run({ target = 1500, perSeries = 40 } = {}) {
   if (state.status === "running") return;
-  Object.assign(state, { status: "running", sampled: 0, used: 0, skipped: 0, started: Date.now(), error: null, debug: [] });
+  Object.assign(state, { status: "running", sampled: 0, used: 0, skipped: 0, started: Date.now(), error: null, warn: null, debug: [] });
   resetTable();
   try {
     const catOf = new Map();
-    const sj = await getJson(BASE + "/series");
-    for (const s of sj.series || []) catOf.set(s.ticker, s.category || "Other");
+    try {
+      const sj = await getJson(BASE + "/series");
+      for (const s of sj.series || []) catOf.set(s.ticker, s.category || "Other");
+    } catch (e) { state.warn = "category lookup failed, using all-categories only: " + e.message; }
 
     const picked = [], perCount = new Map();
-    let cursor = "";
-    for (let page = 0; page < 60 && picked.length < target; page++) {
+    let cursor = "", pageSize = 1000;
+    for (let page = 0; page < 200 && picked.length < target; page++) {
       const u = new URL(BASE + "/historical/markets");
-      u.searchParams.set("limit", "1000");
+      u.searchParams.set("limit", String(pageSize));
       if (cursor) u.searchParams.set("cursor", cursor);
-      const j = await getJson(u.toString());
+      let j;
+      try { j = await getJson(u.toString()); }
+      catch (e) { if (e.status === 400 && pageSize > 100) { pageSize = 100; page--; continue; } throw e; }
       for (const m of j.markets || []) {
         if ((m.ticker || "").startsWith("KXMVE")) continue;
         if (m.result !== "yes" && m.result !== "no") continue;

@@ -69,7 +69,7 @@ function draw(){
   if(st.status==='error'){
    $("list").innerHTML='<div class="s err" onclick="ERR_OPEN=!ERR_OPEN;draw()"><b>History unavailable</b><span class="tap">'+(ERR_OPEN?'tap to hide':'tap for details')+'</span><div class="errd '+(ERR_OPEN?'open':'')+'">'+esc(st.error||'unknown error')+'</div></div>';
   }else{
-   const msg=st.status==='running'?'Building measured history from settled Kalshi markets. This takes a few minutes; this page refreshes by itself.':st.status==='done'?'Kalshi returned no usable price history yet. See /api/calibration/debug.':'Waiting for the server to start building history.';
+   const msg=st.status==='running'?'Building measured history from settled Kalshi markets ('+(st.used||0)+' of '+(st.sampled||0)+' processed). Strategies appear here as data comes in.':st.status==='done'?'Finished, but only '+(st.used||0)+' of '+(st.sampled||0)+' sampled markets had usable price history. See /api/calibration/debug.':'Waiting for the server to start building history.';
    $("list").innerHTML='<div class="s" style="cursor:default">'+msg+'</div>';
   }
   $("detail").innerHTML='';
@@ -206,5 +206,5 @@ async function pull(){
 
 
 $("amt").addEventListener("input",draw);draw();
-pull();setInterval(pull,15000);pullCal();setInterval(pullCal,60000);pullBtc();setInterval(pullBtc,10000);
+pull();setInterval(pull,15000);pullCal();setInterval(pullCal,15000);pullBtc();setInterval(pullBtc,10000);
 </script></body></html>
