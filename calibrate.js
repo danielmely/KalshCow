@@ -79,46 +79,32 @@ async function getJson(url, keepDebug) {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
-export async function run({ target = 1500, perSeries = 40 } = {}) {
+export async function run({ target = 3000, perSeries = 25, budgetMs = 25 * 60 * 1000 } = {}) {
   if (state.status === "running") return;
-  Object.assign(state, { status: "running", sampled: 0, used: 0, skipped: 0, started: Date.now(), error: null, warn: null, debug: [] });
+  Object.assign(state, { status: "running", sampled: 0, used: 0, skipped: 0, seriesDone: 0, seriesTotal: 0, started: Date.now(), error: null, warn: null, debug: [] });
   resetTable();
   try {
-    const catOf = new Map();
-    try {
-      const sj = await getJson(BASE + "/series");
-      for (const s of sj.series || []) catOf.set(s.ticker, s.category || "Other");
-    } catch (e) { state.warn = "category lookup failed, using all-categories only: " + e.message; }
-
-    const picked = [], perCount = new Map();
-    let cursor = "", pageSize = 1000;
-    for (let page = 0; page < 200 && picked.length < target; page++) {
-      const u = new URL(BASE + "/historical/markets");
-      u.searchParams.set("limit", String(pageSize));
-      if (cursor) u.searchParams.set("cursor", cursor);
-      let j;
-      try { j = await getJson(u.toString()); }
-      catch (e) { if (e.status === 400 && pageSize > 100) { pageSize = 100; page--; continue; } throw e; }
-      for (const m of j.markets || []) {
-        if ((m.ticker || "").startsWith("KXMVE")) continue;
-        if (m.result !== "yes" && m.result !== "no") continue;
-        if (!m.close_time) continue;
-        const series = (m.event_ticker || m.ticker).split("-")[0];
-        const n = perCount.get(series) || 0;
-        if (n >= perSeries) continue;
-        perCount.set(series, n + 1);
-        picked.push({ ticker: m.ticker, won: m.result === "yes", close: Date.parse(m.close_time) / 1000, cat: catOf.get(series) || "Other" });
-        if (picked.length >= target) break;
-      }
-      cursor = j.cursor;
-      if (!cursor) break;
+    // Walk series round-robin across categories (the unfiltered market list starts with
+    // thousands of combo markets), fetching each series' settled markets directly.
+    const sj = await getJson(BASE + "/series");
+    const groups = new Map();
+    for (const s of sj.series || []) {
+      if (!s.ticker || s.ticker.startsWith("KXMVE")) continue;
+      const cat = s.category || "Other";
+      if (!groups.has(cat)) groups.set(cat, []);
+      groups.get(cat).push(s.ticker);
     }
-    state.sampled = picked.length;
+    for (const arr of groups.values()) for (let i = arr.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [arr[i], arr[j]] = [arr[j], arr[i]]; }
+    const order = [];
+    for (let k = 0, more = true; more; k++) { more = false; for (const [cat, arr] of groups) if (k < arr.length) { order.push([cat, arr[k]]); more = true; } }
+    state.seriesTotal = order.length;
 
-    let idx = 0;
+    const queue = [];
+    let producing = true;
     const worker = async () => {
-      while (idx < picked.length) {
-        const m = picked[idx++];
+      for (;;) {
+        const m = queue.shift();
+        if (!m) { if (!producing) return; await sleep(200); continue; }
         try {
           const u = new URL(BASE + "/historical/markets/" + encodeURIComponent(m.ticker) + "/candlesticks");
           u.searchParams.set("start_ts", String(Math.floor(m.close - 3 * 86400)));
@@ -132,11 +118,37 @@ export async function run({ target = 1500, perSeries = 40 } = {}) {
             if (p !== null) { add(m.cat, h, p, m.won); got = true; }
           }
           got ? state.used++ : state.skipped++;
-        } catch { state.skipped++; }
-        await sleep(150);
+        } catch (e) { state.skipped++; state.warn = String(e.message || e).slice(0, 300); }
+        await sleep(100);
       }
     };
-    await Promise.all([worker(), worker(), worker()]);
+    const workers = [worker(), worker(), worker()];
+
+    for (const [cat, ticker] of order) {
+      if (Date.now() - state.started > budgetMs || state.used + state.skipped >= target) break;
+      while (queue.length > 150) await sleep(300);
+      try {
+        const u = new URL(BASE + "/historical/markets");
+        u.searchParams.set("series_ticker", ticker);
+        u.searchParams.set("limit", "60");
+        const j = await getJson(u.toString());
+        let n = 0;
+        for (const m of j.markets || []) {
+          if (n >= perSeries) break;
+          if (m.result !== "yes" && m.result !== "no") continue;
+          if (!m.close_time) continue;
+          queue.push({ ticker: m.ticker, won: m.result === "yes", close: Date.parse(m.close_time) / 1000, cat });
+          n++; state.sampled++;
+        }
+      } catch (e) {
+        state.warn = String(e.message || e).slice(0, 300);
+        if (state.seriesDone >= 15 && state.sampled === 0) throw e; // nothing works: surface the error
+      }
+      state.seriesDone++;
+      await sleep(80);
+    }
+    producing = false;
+    await Promise.all(workers);
     state.status = "done";
   } catch (e) {
     state.status = "error"; state.error = String(e.message || e);
