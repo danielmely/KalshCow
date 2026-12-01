@@ -46,14 +46,18 @@ details{margin-top:6px}summary{color:var(--b);cursor:pointer;min-height:36px;dis
 .small{font-size:13px;color:var(--mut)}.small p{margin:6px 0}
 .err{background:var(--rbg);border-color:#f2c4c0;color:var(--r)}
 h2{font-size:17px;margin:0 0 6px}
+.live{border:2px solid var(--b)}.row{display:flex;justify-content:space-between;align-items:center;gap:8px}.clock{font-variant-numeric:tabular-nums;font-size:30px;font-weight:800;letter-spacing:-1px}
+.grid3{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.grid3 .l{font-size:12px;color:var(--mut)}.grid3 .n{font-size:19px;font-weight:750;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.gap{font-weight:700;margin-top:8px}.prices{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
 </style></head><body><main>
 <h1>KalshCow</h1>
-<p class="sub">Tell me your money and the time left. I'll tell you the one bet to make.</p>
+<p class="sub">Live 15-minute crypto bets. Tell me your money and the time left, and I'll tell you the one bet to make.</p>
+<div id="live"></div>
 <div id="learn"></div>
 <div class="card"><label class="q" for="money">How much money do you have to put in?</label>
 <div class="money"><span>$</span><input id="money" type="number" inputmode="decimal" min="1" value="100" aria-label="Amount in dollars"></div>
 <div class="chips" id="mchips"></div></div>
-<div class="card"><div class="q label" style="font-weight:650;margin-bottom:2px">How much time is left on the bet?</div><div class="hint" style="margin:0 0 4px">Time until the market closes.</div>
+<div class="card"><div class="q label" style="font-weight:650;margin-bottom:2px">How much time is left on the bet?</div><div class="hint" style="margin:0 0 4px">"Live" follows the Bitcoin market on the clock above.</div>
 <div class="chips" id="tchips"></div>
 </div>
 <div id="out"></div>
@@ -65,26 +69,45 @@ const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const usd=v=>'$'+(v>=100?Math.round(v).toLocaleString():v.toFixed(2));
 const pc=(v,d=1)=>(v>=0?'+':'−')+Math.abs(v*100).toFixed(d)+'%';
-const MONEY=[25,100,500,1000], TIMES=[[1,'1 hour'],[3,'3 hours'],[6,'6 hours'],[12,'12 hours'],[24,'1 day'],[48,'2 days'],[72,'3 days']];
-let S={hours:null,timer:null,seq:0};
+const MONEY=[25,100,500,1000], TIMES=[[0,'Live'],[2,'2 min'],[4,'4 min'],[6,'6 min'],[8,'8 min'],[10,'10 min'],[12,'12 min'],[14,'14 min']];
+let S={min:0,timer:null,seq:0,live:null,off:0};
 function chips(){
  $('mchips').innerHTML=MONEY.map(m=>`<span class="chip ${+$('money').value===m?'on':''}" onclick="setMoney(${m})">$${m.toLocaleString()}</span>`).join('');
- $('tchips').innerHTML=TIMES.map(([h,l])=>`<span class="chip ${S.hours===h?'on':''}" onclick="setHours(${h})">${l}</span>`).join('');
+ $('tchips').innerHTML=TIMES.map(([h,l])=>`<span class="chip ${S.min===h?'on':''}" onclick="setHours(${h})">${l}</span>`).join('');
 }
 function setMoney(m){$('money').value=m;chips();go()}
-function setHours(h){S.hours=h;chips();go()}
+function setHours(h){S.min=h;chips();go()}
 let deb;$('money').addEventListener('input',()=>{chips();clearTimeout(deb);deb=setTimeout(go,450)});
+
+
+function liveMin(){const m=S.live&&S.live.market;if(!m)return 0;const s=m.secondsLeft-(Date.now()-S.live.at)/1000;return s<=45?0:Math.min(14,Math.max(1,Math.round(s/60)))}
+async function pollLive(){
+ try{const j=await (await fetch('/api/live')).json();j.at=Date.now();S.off=j.now-Date.now();S.live=j}catch(e){}
+ drawLive();setTimeout(pollLive,3000)}
+function drawLive(){
+ const j=S.live;if(!j){$('live').innerHTML='<div class="card small">Loading live Bitcoin…</div>';return}
+ const m=j.market;if(!m){$('live').innerHTML='<div class="card live"><b>Live Bitcoin 15-minute market</b><div class="small">No open market right now'+(j.err?': '+esc(j.err):'. The next one opens shortly.')+'</div></div>';return}
+ const left=Math.max(0,Math.round((Date.parse(m.close)-(Date.now()+S.off))/1000)),mm=Math.floor(left/60),ss=String(left%60).padStart(2,'0');
+ const gap=j.spot&&m.target?j.spot-m.target:null,above=gap!==null&&gap>=0;
+ $('live').innerHTML=`<div class="card live"><div class="row"><b>Live Bitcoin 15-minute market</b><span class="clock ${left<=60?'dn':''}">${mm}:${ss}</span></div>
+ <div class="grid3"><div><div class="l">Target (must finish at or above)</div><div class="n">${m.target?'$'+m.target.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):'…'}</div></div>
+ <div><div class="l">Bitcoin now (Coinbase)</div><div class="n">${j.spot?'$'+j.spot.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):'…'}</div></div></div>
+ ${gap!==null?`<div class="gap ${above?'up':'dn'}">${above?'▲':'▼'} $${Math.abs(gap).toFixed(2)} ${above?'above':'below'} target</div>`:''}
+ <div class="prices"><span class="buy yes">YES ${m.yes}¢</span><span class="buy no">NO ${m.no}¢</span>${m.fairYes!==null?`<span class="small">Coinbase model: YES worth about ${m.fairYes}¢</span>`:''}</div>
+ <div class="hint">Settles on the average Bitcoin price over the final 60 seconds. ${esc(m.ticker)}</div></div>`}
+setInterval(drawLive,1000);
 
 function bar(done,total,label,sub){const p=total?Math.min(100,Math.round(done/total*100)):0;return `<div class="card learn"><b>${label}</b><div class="bar"><i style="width:${p}%"></i></div><div class="small">${sub}</div></div>`}
 function ago(ms){const m=Math.round((Date.now()-ms)/60000);return m<2?'just now':m<90?m+' min ago':Math.round(m/60)+' h ago'}
 async function go(){
  clearTimeout(S.timer);const seq=++S.seq,money=parseFloat($('money').value);
  if(!(money>=1)){$('out').innerHTML='<div class="card err">Enter an amount of at least $1.</div>';$('picks').innerHTML='';return}
- if(!S.hours){$('out').innerHTML='<div class="card small">Pick how much time is left to see your strategy.</div>';$('picks').innerHTML='';status();return}
- let j;try{const r=await fetch(`/api/strategy?money=${money}&hours=${S.hours}`);j=await r.json();if(!r.ok)throw new Error(j.error||'Error')}
+ const mins=S.min||liveMin();
+ if(!mins){$('out').innerHTML='<div class="card small">Waiting for the next 15-minute Bitcoin market. Or pick a time left above.</div>';$('picks').innerHTML='';S.timer=setTimeout(go,3000);return}
+ let j;try{const r=await fetch(`/api/strategy?money=${money}&minutes=${mins}`);j=await r.json();if(!r.ok)throw new Error(j.error||'Error')}
  catch(e){if(seq===S.seq)$('out').innerHTML='<div class="card err">'+esc(e.message||'Could not reach the server.')+'</div>';S.timer=setTimeout(go,5000);return}
  if(seq!==S.seq)return;
- draw(j);S.timer=setTimeout(go,j.rec&&j.rec.learning?3000:30000)
+ draw(j);S.timer=setTimeout(go,j.rec&&j.rec.learning?3000:S.min?30000:5000)
 }
 function draw(j){
  const P=j.progress||{},rec=j.rec;
@@ -93,13 +116,13 @@ function draw(j){
  if(!rec.ok){
   $('out').innerHTML=rec.learning?bar(rec.total,150,'Learning from Kalshi crypto history…',`I need about 150 past markets before I can say anything honest. ${rec.total} so far, usually ready in a few minutes after a restart.`):`<div class="card res none"><span class="tag none">No answer</span><div>${esc(rec.reason)}</div></div>`;
   $('picks').innerHTML='';how(j);return}
- const sideTxt=rec.side==='yes'?'YES':'NO',[lo,hi]=rec.band,hrs=TIMES.find(t=>t[0]===j.hours)?.[1]||j.hours+' hours';
+ const sideTxt=rec.side==='yes'?'YES':'NO',[lo,hi]=rec.band,hrs=j.minutes+' min';
  const scope=rec.scope==='ALL'?'':' in <b>'+esc(rec.scope)+'</b>';
  let h='';
  if(rec.tier==='none'){
   h=`<div class="card res none"><span class="tag none">Skip this one</span><div class="big">Put in $0</div><div class="pct">0% of your money</div>
   <div>${esc(rec.why)} With ${hrs} left, the fees and the gap between buy and sell prices beat every pattern I could find in ${rec.total.toLocaleString()} past markets.</div>
-  <div class="small" style="margin-top:8px">Not betting is a real answer. Try a different time left or type of bet.</div></div>`;
+  <div class="small" style="margin-top:8px">Not betting is a real answer. Try a different time left, or wait for the next market.</div></div>`;
  }else{
   const pctTxt=(rec.fraction*100).toFixed(rec.fraction<0.1?1:0).replace(/\.0$/,'')+'%';
   const cash=rec.rule.id==='tp'?`Sell when your ${sideTxt} price climbs <b>${rec.rule.x}¢</b> above what you paid. If it never does, hold until the market settles.`:`<b>Don't sell early.</b> Hold until the market settles; you get $1 per contract if you're right, $0 if not.`;
@@ -107,7 +130,7 @@ function draw(j){
   h=`<div class="card res ${rec.tier}"><span class="tag ${rec.tier}">${rec.tier==='proven'?'Your strategy':'Weak signal: small trial only'}</span>
   <div class="big">Put in ${usd(j.stake)}</div><div class="pct">${(rec.fraction*100).toFixed(rec.fraction<0.1?1:0).replace(/\.0$/,'')}% of your ${usd(j.money)}, in one bet. Never more.</div>
   <ol class="steps">
-   <li>Find a market${scope} closing in about <b>${hrs}</b>.</li>
+   <li>Find a market${scope} closing in about <b>${hrs}</b> (Bitcoin and other 15-minute crypto).</li>
    <li>Buy <b>${sideTxt}</b> when it costs <b>${lo}¢ to ${hi===100?99:hi-1}¢</b> per contract. (A ${mid}¢ contract pays $1 if you're right.)</li>
    <li>${cash}</li>
    <li>If it goes against you, take the loss. Don't add more to try to win it back.</li></ol>
@@ -123,21 +146,21 @@ function draw(j){
  how(j);
 }
 function pick(p){
- const left=p.left<1?Math.round(p.left*60)+' min':p.left<48?p.left.toFixed(1)+' h':(p.left/24).toFixed(1)+' days';
+ const left=Math.floor(p.left)+':'+String(Math.round((p.left%1)*60)%60).padStart(2,'0')+' left';
  let m='';if(p.model){const e=p.model.edge;m=`<div class="model ${e>=2?'up':e<=-2?'dn':''}">Coinbase check: BTC price implies ${p.model.fair}¢ fair value, ${e>=2?`about ${e}¢ cheaper than the ask. Agrees.`:e<=-2?`about ${-e}¢ pricier than the ask. Disagrees: skip.`:'close to the ask.'}</div>`}
- return `<div class="pick"><div class="t">${esc(p.title)}</div><div class="m"><span class="buy ${p.side}">Buy ${p.side.toUpperCase()} at ${p.ask}¢</span>closes in ${left}</div>
+ return `<div class="pick"><div class="t">${esc(p.title)}</div><div class="m"><span class="buy ${p.side}">Buy ${p.side.toUpperCase()} at ${p.ask}¢</span>${left}</div>
  <div class="m">${p.contracts>0?`${p.contracts.toLocaleString()} contract${p.contracts>1?'s':''} ≈ ${usd(p.cost)}`:'Not enough for one contract'}${p.target?` · sell at ${p.target}¢`:' · hold to settle'} · ${Math.round(p.vol24).toLocaleString()} traded today</div>${m}</div>`}
 function how(j){
  const rec=j.rec,P=j.progress||{};
  const span=rec.from?`${new Date(rec.from*1000).toLocaleDateString([], {month:'short',day:'numeric',year:'numeric'})} to ${new Date(rec.to*1000).toLocaleDateString([], {month:'short',day:'numeric',year:'numeric'})}`:'';
  $('how').innerHTML=`<details><summary>How this was worked out</summary><div class="small">
- <p><b>Data.</b> ${rec.total?rec.total.toLocaleString()+' settled Kalshi markets':'Kalshi crypto history'}${span?' ('+span+')':''}, with their hourly prices in the last 3 days, read from Kalshi's public history. Live prices come from Kalshi too. For Bitcoin bets, Coinbase's live price and recent volatility give an independent fair-value check.</p>
+ <p><b>Data.</b> ${rec.total?rec.total.toLocaleString()+' settled Kalshi markets':'Kalshi crypto history'}${span?' ('+span+')':''}, with their minute-by-minute prices in the last 15 minutes, read from Kalshi's public history. Live prices come from Kalshi too. For Bitcoin bets, Coinbase's live price and recent volatility give an independent fair-value check.</p>
  <p><b>Costs counted.</b> Kalshi's trading fee (7% × price × (1 − price)) on every trade plus 1¢ slippage each way.</p>
  <p><b>How a strategy is chosen.</b> Every side, price range and cash-out rule is tried on the older 70% of markets. Only a strategy that also made money on the newest 30%, which it never saw, gets a real recommendation. Position size is a quarter of the Kelly bet using a cautious estimate of the edge, capped at 10% of your money.</p>
- <p><b>Limits.</b> Past markets don't guarantee future ones. History covers markets Kalshi has archived, so the newest weeks aren't included. Only Bitcoin bets have a second data source so far. Most of the time the honest answer is a small edge or none. This is not financial advice, and you can lose everything you put in.</p>
+ <p><b>Limits.</b> Past markets don't guarantee future ones. History covers markets Kalshi has archived, so the newest weeks aren't included. Only Bitcoin bets have a second data source so far (Coinbase's live price). Most of the time the honest answer is a small edge or none. This is not financial advice, and you can lose everything you put in.</p>
  ${P.liveTs?`<p>Live market list: ${P.liveMarkets.toLocaleString()} open markets, updated ${ago(P.liveTs)}.${P.btc?` BTC $${Math.round(P.btc.spot).toLocaleString()}, volatility ${(P.btc.vol*100).toFixed(0)}% (${esc(P.btc.volSource)}).`:''}</p>`:''}
  </div></details>`;
 }
 async function status(){try{const j=await (await fetch('/api/status')).json();$('learn').innerHTML=j.status==='running'?bar(j.used,6000,'Learning from Kalshi crypto history…',`${j.used.toLocaleString()} past markets read. Results sharpen as this grows.`):'';how({rec:{},progress:j})}catch(e){}}
-chips();status();
+chips();pollLive();go();
 </script></body></html>

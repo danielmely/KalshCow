@@ -50,6 +50,18 @@ async function crawlLoop() {
   }
 }
 
+// Fast refresh (3s) of just the open 15-minute Bitcoin markets, so the live panel prices stay fresh.
+async function btcMarketLoop() {
+  for (;;) {
+    try {
+      const j = await getJson(BASE + "/markets?series_ticker=KXBTC15M&status=open&limit=5");
+      const fresh = flatten([{ category: hist.CATEGORY, title: "BTC 15 min", markets: j.markets || [] }]);
+      live = { ...live, markets: live.markets.filter((m) => !/^KXBTC15M/.test(m.ticker)).concat(fresh), ts: Date.now(), err: null };
+    } catch (e) { live.err = String(e.message || e); }
+    await new Promise((r) => setTimeout(r, 3000));
+  }
+}
+
 // ---- Bitcoin spot + volatility from Coinbase, an independent check on crypto bets ----
 let btc = { spot: null, vol: 0.5, volSource: "assumed 50%", ts: 0 };
 async function getJson(url) { const r = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(10000) }); if (!r.ok) throw new Error(url + " " + r.status); return r.json(); }
@@ -57,30 +69,30 @@ async function btcLoop() {
   let lastVol = 0;
   for (;;) {
     try { const s = Number((await getJson("https://api.coinbase.com/v2/prices/BTC-USD/spot")).data.amount); if (s > 0) btc = { ...btc, spot: s, ts: Date.now() }; } catch {}
-    if (Date.now() - lastVol > 300000) {
+    if (Date.now() - lastVol > 120000) {
       try {
-        const c = (await getJson("https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=3600")).map((x) => x[4]).reverse();
+        const c = (await getJson("https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60")).map((x) => x[4]).reverse();
         const rets = []; for (let i = 1; i < c.length; i++) rets.push(Math.log(c[i] / c[i - 1]));
-        const mean = rets.reduce((a, b) => a + b, 0) / rets.length, sd = Math.sqrt(rets.reduce((a, b) => a + (b - mean) ** 2, 0) / (rets.length - 1)), ann = sd * Math.sqrt(24 * 365);
-        if (ann > 0.05 && ann < 5) { btc = { ...btc, vol: ann, volSource: "Coinbase, last " + rets.length + " hours" }; lastVol = Date.now(); }
+        const mean = rets.reduce((a, b) => a + b, 0) / rets.length, sd = Math.sqrt(rets.reduce((a, b) => a + (b - mean) ** 2, 0) / (rets.length - 1)), ann = sd * Math.sqrt(60 * 24 * 365);
+        if (ann > 0.05 && ann < 5) { btc = { ...btc, vol: ann, volSource: "Coinbase, last " + rets.length + " minutes" }; lastVol = Date.now(); }
       } catch {}
     }
-    await new Promise((r) => setTimeout(r, 15000));
+    await new Promise((r) => setTimeout(r, 3000));
   }
 }
 
 // ---- API ----
 const asNum = (v) => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
 export function strategyFor(query, { samples = hist.getSamples(), markets = live.markets, btcInfo = btc, now = Date.now() } = {}) {
-  const money = asNum(query.money), hours = Math.round(asNum(query.hours)), cat = hist.CATEGORY;
+  const money = asNum(query.money), minutes = Math.round(asNum(query.minutes)), cat = hist.CATEGORY;
   if (!(money >= 1 && money <= 1e7)) return { error: "Enter an amount between $1 and $10,000,000." };
-  if (!(hours >= 1 && hours <= 72)) return { error: "Pick between 1 and 72 hours left." };
-  const rec = strat.recommend(samples, { hours, cat });
-  if (!rec.ok) return { money, hours, rec };
+  if (!(minutes >= 1 && minutes <= 14)) return { error: "Pick between 1 and 14 minutes left." };
+  const rec = strat.recommend(samples, { minutes, cat });
+  if (!rec.ok) return { money, minutes, rec };
   const stake = money * rec.fraction;
   const picks = strat.matchLive(markets, rec, { stake, btc: btcInfo.spot ? btcInfo : null, now });
   const oneContract = rec.tier === "none" ? null : (() => { const mid = (rec.band[0] + rec.band[1]) / 2 + strat.SLIP; return (mid + strat.feeC(mid)) / 100; })();
-  return { money, hours, cat, rec, stake, tooSmall: oneContract !== null && stake > 0 && stake < oneContract, picks };
+  return { money, minutes, cat, rec, stake, tooSmall: oneContract !== null && stake > 0 && stake < oneContract, picks };
 }
 app.get("/api/strategy", (req, res) => {
   const out = strategyFor(req.query);
@@ -91,6 +103,20 @@ function progress() {
   const s = hist.state;
   return { status: s.status, used: s.used, sampled: s.sampled, seriesDone: s.seriesDone, seriesTotal: s.seriesTotal, total: hist.getSamples().length, finished: s.finished, error: s.error, warn: s.warn, liveMarkets: live.markets.length, liveTs: live.ts, liveDone: live.done, btc: btc.spot ? { spot: btc.spot, vol: btc.vol, volSource: btc.volSource } : null };
 }
+// The currently open 15-minute Bitcoin market: target, time left, prices, and Coinbase's view of it.
+export function liveBtc({ markets = live.markets, btcInfo = btc, now = Date.now() } = {}) {
+  const cands = markets.filter((m) => /^KXBTC15M/.test(m.ticker) && m.close && Date.parse(m.close) > now).sort((a, b) => Date.parse(a.close) - Date.parse(b.close));
+  const m = cands[0] || null;
+  let market = null;
+  if (m) {
+    const left = (Date.parse(m.close) - now) / 1000;
+    let fair = null;
+    if (btcInfo.spot) { const fy = strat.fairYes(btcInfo.spot, btcInfo.vol, left / 3600, m); if (fy !== null) fair = Math.round(fy * 100); }
+    market = { ticker: m.ticker, title: m.title, target: m.floor, yes: m.yes, no: m.no, vol24: m.vol24, close: m.close, secondsLeft: Math.round(left), fairYes: fair };
+  }
+  return { now, spot: btcInfo.spot, spotTs: btcInfo.ts, vol: btcInfo.vol, market, liveTs: live.ts, err: live.err };
+}
+app.get("/api/live", (_req, res) => res.json(liveBtc()));
 app.get("/api/status", (_req, res) => res.json({ ...progress() }));
 app.use(express.static("public"));
 
@@ -104,5 +130,5 @@ if (process.argv[1]?.endsWith("server.js")) {
   const stale = !hist.state.finished || Date.now() - hist.state.finished > 12 * 3600 * 1000;
   if (stale) setTimeout(() => hist.run(), 3000);
   setInterval(() => hist.run(), 12 * 3600 * 1000);
-  crawlLoop(); btcLoop();
+  crawlLoop(); btcLoop(); btcMarketLoop();
 }

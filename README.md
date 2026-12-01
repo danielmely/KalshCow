@@ -9,5 +9,5 @@ Enter your money and the time left on a bet. KalshCow gives ONE strategy: which 
 
 Run: `npm install && npm start`. Optional `DATA_DIR` keeps the history cache between restarts.
 
-## Scope: crypto only (for now)
-History, live markets and strategy all use only Kalshi's Crypto category (hourly, daily and weekly series). Significance uses event-clustered standard errors, since strikes in the same event resolve together. Old multi-category caches are ignored (cache v2).
+## Scope: 15-minute crypto markets
+History (minute-by-minute prices for the last 15 minutes before close), live markets and strategy use only Kalshi's Crypto `fifteen_min` series. Time options are 1-14 minutes, or "Live", which follows the open Bitcoin market (KXBTC15M). `/api/live` returns its target, time left, YES/NO prices, Coinbase spot and model value (refreshed every 3s). Significance uses event-clustered standard errors. Cache v3.

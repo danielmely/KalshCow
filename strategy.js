@@ -16,7 +16,7 @@ export const feeC = (c) => (FEE * c * (100 - c)) / 100; // cents per contract
 
 const bandOf = (sp) => BANDS.findIndex(([lo, hi]) => sp >= lo && sp < hi);
 
-// One historical bet: entering `side` at k hours before close under `rule`.
+// One historical bet: entering `side` at k minutes before close under `rule`.
 // Returns { bi (band index), r (net return per $ staked), hit } or null when it could not have been placed.
 export function simulate(s, k, side, rule) {
   const p = s.p, y = p[k];
@@ -63,18 +63,18 @@ export function kellyFraction(rs, shift) {
   return best;
 }
 
-const cacheKey = (hours, cat) => hours + "|" + cat;
+const cacheKey = (minutes, cat) => minutes + "|" + cat;
 let memo = { arr: null, len: -1, map: new Map() };
 
-export function recommend(samples, { hours, cat = "ALL" }) {
-  hours = Math.round(hours);
-  if (!(hours >= 1 && hours <= 72)) return { ok: false, reason: "Time left must be between 1 and 72 hours." };
+export function recommend(samples, { minutes, cat = "ALL" }) {
+  minutes = Math.round(minutes);
+  if (!(minutes >= 1 && minutes <= 14)) return { ok: false, reason: "Time left must be between 1 and 14 minutes." };
   if (memo.arr !== samples || memo.len !== samples.length) memo = { arr: samples, len: samples.length, map: new Map() };
-  const ck = cacheKey(hours, cat); if (memo.map.has(ck)) return memo.map.get(ck);
-  const out = compute(samples, hours, cat); memo.map.set(ck, out); return out;
+  const ck = cacheKey(minutes, cat); if (memo.map.has(ck)) return memo.map.get(ck);
+  const out = compute(samples, minutes, cat); memo.map.set(ck, out); return out;
 }
 
-function compute(samples, hours, cat) {
+function compute(samples, minutes, cat) {
   const sorted = [...samples].sort((a, b) => a.close - b.close), split = Math.floor(sorted.length * 0.7);
   const counts = {}; for (const s of sorted) counts[s.cat] = (counts[s.cat] || 0) + 1;
   const scopes = cat !== "ALL" ? [cat] : ["ALL", ...Object.keys(counts).filter((c) => counts[c] >= 150)];
@@ -86,7 +86,7 @@ function compute(samples, hours, cat) {
     for (const scope of scopes) {
       if (scope !== "ALL" && s.cat !== scope) continue;
       for (const side of ["yes", "no"]) for (let ri = 0; ri < RULES.length; ri++) {
-        const o = simulate(s, hours, side, RULES[ri]); if (!o) continue;
+        const o = simulate(s, minutes, side, RULES[ri]); if (!o) continue;
         const e = slot(scope, side, o.bi, ri); const it = { r: o.r, c: s.ev || s.close }; (isTest ? e.test : e.train).push(it); e.all.push(it); if (o.hit) e.hits++;
       }
     }
@@ -96,7 +96,7 @@ function compute(samples, hours, cat) {
     if (e.train.length < MIN_TRAIN) continue;
     const t = meanSeCluster(e.train); if (t.g < MIN_CLUSTERS) continue; cands.push({ e, train: t, score: t.mean - Z_SEL * t.se });
   }
-  if (!cands.length) return { ok: false, reason: "Not enough past markets with a tradable price " + hours + "h before close yet.", total: sorted.length };
+  if (!cands.length) return { ok: false, reason: "Not enough past markets with a tradable price " + minutes + " min before close yet.", total: sorted.length };
   cands.sort((x, y) => y.score - x.score);
   // Take the few best on the older markets, then the first that ALSO clearly worked on the newest markets.
   const gate = (c) => { const te = meanSeCluster(c.e.test), a = meanSeCluster(c.e.all); return c.score > 0 && te.n >= MIN_TEST && te.mean - Z_TEST * te.se > 0 && a.mean - Z_SIZE * a.se > 0; };
@@ -112,7 +112,7 @@ function compute(samples, hours, cat) {
   const fraction = proven ? Math.min(KELLY_FRACTION * kelly, MAX_FRACTION) : leaning ? LEAN_FRACTION : 0;
   const why = proven ? null : leaning ? "Positive on old and new markets, but not strongly enough to be sure it is more than luck." : best.score <= 0 ? "No pattern beat the fees by a safe margin." : te.n < MIN_TEST ? "Too few recent markets to double-check the best pattern." : "The best-looking patterns lost money on the newest markets.";
   return {
-    ok: true, proven, tier, hours, scope: e.scope, side: e.side, band, rule: { id: rule.id, x: rule.x || null }, why,
+    ok: true, proven, tier, minutes, scope: e.scope, side: e.side, band, rule: { id: rule.id, x: rule.x || null }, why,
     n: a.n, events: a.g, profitable, hitRate: rule.id === "tp" ? e.hits / e.all.length : null, avgReturn: a.mean, lowReturn: lb,
     test: { n: te.n, avgReturn: te.mean, se: te.se, events: te.g }, train: { n: best.train.n, avgReturn: best.train.mean },
     kelly, fraction, total: sorted.length, from: sorted[0].close, to: sorted[sorted.length - 1].close
@@ -125,19 +125,19 @@ const Phi = (x) => 0.5 * (1 + erf(x / Math.SQRT2));
 export function fairYes(spot, vol, hours, m) {
   const T = Math.max(hours, 0.01) / 8760, sd = vol * Math.sqrt(T);
   const above = (K) => Phi((Math.log(spot / K) - 0.5 * vol * vol * T) / sd);
-  if (m.stype === "greater" && m.floor != null) return above(m.floor);
-  if (m.stype === "less" && m.cap != null) return 1 - above(m.cap);
+  if ((m.stype === "greater" || m.stype === "greater_or_equal") && m.floor != null) return above(m.floor);
+  if ((m.stype === "less" || m.stype === "less_or_equal") && m.cap != null) return 1 - above(m.cap);
   if (m.stype === "between" && m.floor != null && m.cap != null) return above(m.floor) - above(m.cap);
   return null;
 }
 
 export function matchLive(markets, rec, { stake, btc, now = Date.now() }) {
   if (!rec || !rec.ok || rec.tier === "none") return [];
-  const T = rec.hours, [lo, hi] = rec.band, out = [];
+  const T = rec.minutes, [lo, hi] = rec.band, out = [];
   for (const m of markets) {
     if (!m.close) continue;
-    const left = (Date.parse(m.close) - now) / 3600000;
-    if (left < Math.max(0.5, T * 0.7) || left > T * 1.4) continue;
+    const left = (Date.parse(m.close) - now) / 60000; // minutes
+    if (left < Math.max(0.5, T - 1) || left > T + 1) continue;
     if (rec.scope !== "ALL" && m.category !== rec.scope) continue;
     const ask = rec.side === "yes" ? m.yes : m.no, sp = ask - SLIP;
     if (!(sp >= lo && sp < hi) || m.vol24 < 20) continue;
@@ -145,7 +145,7 @@ export function matchLive(markets, rec, { stake, btc, now = Date.now() }) {
     const target = rec.rule.id === "tp" && ask + rec.rule.x <= 99 ? ask + rec.rule.x : null;
     let model = null;
     if (btc && btc.spot && /^KXBTC/.test(m.ticker)) {
-      const fy = fairYes(btc.spot, btc.vol, left, m);
+      const fy = fairYes(btc.spot, btc.vol, left / 60, m);
       if (fy !== null) { const fair = rec.side === "yes" ? fy : 1 - fy; model = { fair: Math.round(fair * 100), edge: Math.round(fair * 100 - ask) }; }
     }
     out.push({ ticker: m.ticker, title: m.title, event: m.event, category: m.category, side: rec.side, ask, left, contracts, cost: contracts * unit, target, vol24: m.vol24, model });
