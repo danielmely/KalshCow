@@ -57,6 +57,7 @@ details{margin-top:6px}summary{color:var(--b);cursor:pointer;min-height:36px;dis
 .sep{height:1px;background:var(--bd);margin:12px 0}
 .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
 .grid4 input{min-width:0;width:100%;min-height:42px;border:1.5px solid var(--bd);border-radius:12px;background:var(--card);color:var(--tx);font:inherit;font-size:16px;font-weight:650;text-align:center;padding:0 4px}
+.vd{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 5px 0 4px;background:#bbb}.vd.g{background:var(--g)}.vd.a{background:var(--amb)}.vd.n{background:var(--mut);opacity:.5}.vd.x{background:transparent;border:1.5px solid var(--mut)}
 .grid4 .chip{justify-content:center;padding:0 4px;min-height:42px;font-size:15px;border-radius:12px}
 .card .money input{font-size:24px;padding:8px 0}
 h2{font-size:17px;margin:0 0 6px}
@@ -73,7 +74,7 @@ h2{font-size:17px;margin:0 0 6px}
 <div class="grid4" id="mchips"></div>
 <div class="sep"></div>
 <div class="lab"><span class="q">Time left</span><span class="hint">"Live" follows the clock above</span></div>
-<div class="grid4" id="tchips"></div></div>
+<div class="grid4" id="tchips"></div><div class="hint" id="ovnote" style="margin-top:8px"></div></div>
 <div id="out"></div>
 <div id="picks"></div>
 <div class="card small" id="how"></div>
@@ -98,8 +99,14 @@ const DEF_CHIPS=[1,2,5,10], TIMES=[[0,'Live'],[2,'2 min'],[4,'4 min'],[6,'6 min'
 let S={ticks:[],hist:[],yesPts:[],last:{},lastTick:0,min:0,timer:null,seq:0,live:null,off:null};
 function chips(){
  $('mchips').innerHTML=CFG.chips.map(m=>`<span class="chip ${+$('money').value===m?'on':''}" onclick="setMoney(${m})">$${m.toLocaleString()}</span>`).join('');
- $('tchips').innerHTML=TIMES.map(([h,l])=>`<span class="chip ${S.min===h?'on':''}" onclick="setHours(${h})">${l}</span>`).join('');
+ $('tchips').innerHTML=TIMES.map(([h,l])=>`<span class="chip ${S.min===h?'on':''}" onclick="setHours(${h})">${l}${vdot(h||liveMin())}</span>`).join('');
 }
+const VT={proven:['g','Strategy found'],leaning:['a','Weak signal'],none:['n','Skip: no edge'],nodata:['x','Not enough data'],learning:['x','Still learning']};
+function vdot(min){const o=S.ov&&S.ov[min];if(!o)return '';return `<i class="vd ${VT[o.tier]?VT[o.tier][0]:'x'}"></i>`}
+async function loadOv(){try{const j=await (await fetch('/api/overview')).json();S.ov=j.minutes;chips();const e=$('ovnote');if(e)e.innerHTML=ovNote()}catch(_){}setTimeout(loadOv,S.ov&&Object.values(S.ov).some(o=>o.tier==='learning')?4000:30000)}
+function altTimes(cur){const w=S.ov?Object.entries(S.ov).filter(([m,o])=>(o.tier==='proven'||o.tier==='leaning')&&+m!==cur).map(([m,o])=>m+' min'+(o.tier==='leaning'?' (weak)':'')):[];return w.length?'Times with a bet right now: <b>'+w.join(', ')+'</b>. Tap one.':'No other time left has a bet right now either.'}
+function ovNote(){if(!S.ov)return '';const w=Object.entries(S.ov).filter(([,o])=>o.tier==='proven'||o.tier==='leaning').map(([m,o])=>m+' min'+(o.tier==='leaning'?' (weak)':''));
+ return '<i class="vd g"></i>strategy <i class="vd a"></i>weak <i class="vd n"></i>skip (no edge after fees). '+(w.length?'Times with a bet: <b>'+w.join(', ')+'</b>.':'No time has a bet right now.')}
 function setMoney(m){$('money').value=m;chips();go()}
 function setHours(h){S.min=h;chips();go()}
 let deb;$('money').addEventListener('input',()=>{chips();clearTimeout(deb);deb=setTimeout(go,450)});
@@ -241,7 +248,7 @@ function draw(j){
  if(rec.tier==='none'){
   h=`<div class="card res none"><span class="tag none">Skip this one</span><div class="big">Put in $0</div><div class="pct">0% of your money</div>
   <div>${esc(rec.why)} With ${hrs} left, the fees and the gap between buy and sell prices beat every pattern I could find in ${rec.total.toLocaleString()} past markets.</div>
-  <div class="small" style="margin-top:8px">Not betting is a real answer. Try a different time left, or wait for the next market.</div></div>`;
+  <div class="small" style="margin-top:8px">Not betting is a real answer. ${altTimes(j.minutes)}</div></div>`;
  }else{
   const pctTxt=(rec.fraction*100).toFixed(rec.fraction<0.1?1:0).replace(/\.0$/,'')+'%';
   const cash=rec.rule.id==='tp'?`Sell when your ${sideTxt} price climbs <b>${rec.rule.x}¢</b> above what you paid. If it never does, hold until the market settles.`:`<b>Don't sell early.</b> Hold until the market settles; you get $1 per contract if you're right, $0 if not.`;
@@ -261,9 +268,13 @@ function draw(j){
  $('out').innerHTML=h;
  const pk=j.picks||[];
  if(rec.tier==='none'){$('picks').innerHTML=''}
- else $('picks').innerHTML=`<div class="card"><h2>Bets that fit right now</h2>${pk.length?pk.map(pick).join(''):`<div class="small">No open Kalshi market matches this exactly right now${P.liveDone?'':' (still loading the live list)'}. Check back as new markets open.</div>`}</div>`;
+ else $('picks').innerHTML=`<div class="card"><h2>Bets that fit right now</h2>${pk.length?pk.map(pick).join(''):`<div class="small">${liveWhen(j.minutes)}</div>`}</div>`;
  how(j);
 }
+function liveWhen(N){const m=S.live&&S.live.market;if(!m)return 'No open 15-minute market right now. The next one opens shortly.';
+ const left=Math.max(0,m.secondsLeft-(Date.now()-S.live.at)/1000),mm=Math.floor(left/60),ss=String(Math.floor(left%60)).padStart(2,'0');
+ if(Math.abs(left/60-N)<=1)return 'No open market is in the price range for this strategy right now. Check back as prices move.';
+ const wait=left/60-N;return `The open Bitcoin market closes in ${mm}:${ss}. This strategy is for about ${N} min left, so it ${wait>0?'starts in about '+Math.ceil(wait*60/5)*5+' seconds':'has passed for this market; the next one opens soon'}. Tap Live to follow the clock.`}
 function pick(p){
  const left=Math.floor(p.left)+':'+String(Math.round((p.left%1)*60)%60).padStart(2,'0')+' left';
  let m='';if(p.model){const e=p.model.edge;m=`<div class="model ${e>=2?'up':e<=-2?'dn':''}">Coinbase check: BTC price implies ${p.model.fair}¢ fair value, ${e>=2?`about ${e}¢ cheaper than the ask. Agrees.`:e<=-2?`about ${-e}¢ pricier than the ask. Disagrees: skip.`:'close to the ask.'}</div>`}
@@ -304,5 +315,5 @@ function closeSettings(){$('sheet').classList.remove('on');document.body.style.o
 function resetSettings(){try{localStorage.removeItem('kalshcow')}catch(e){}CFG.theme='auto';CFG.money=5;CFG.min=0;CFG.chips=DEF_CHIPS.slice();$('defMoney').value=5;$('money').value=5;chipInputs();S.min=0;saveCfg();applyTheme();segs();chips();go()}
 $('defMoney').addEventListener('input',()=>{const v=parseFloat($('defMoney').value);if(v>=1){CFG.money=v;saveCfg()}});
 
-loadCfg();$('money').value=CFG.money;S.min=CFG.min;applyTheme();matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(CFG.theme==='auto')applyTheme()});chips();pollLive();connectStream();requestAnimationFrame(frame);go();
+loadCfg();$('money').value=CFG.money;S.min=CFG.min;applyTheme();matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(CFG.theme==='auto')applyTheme()});chips();loadOv();pollLive();connectStream();requestAnimationFrame(frame);go();
 </script></body></html>

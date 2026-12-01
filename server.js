@@ -196,6 +196,16 @@ app.get("/api/stream", (req, res) => {
   send(); req.on("close", () => { clearInterval(iv); clearInterval(hb); });
 });
 app.get("/api/live", (_req, res) => res.json(liveBtc()));
+// Verdict for every minute-left option, so the screen can show which times have a strategy at all.
+export function overview(samples = hist.getSamples()) {
+  const out = {};
+  for (let m = 1; m <= 14; m++) {
+    const r = strat.recommend(samples, { minutes: m, cat: hist.CATEGORY });
+    out[m] = r.ok ? { tier: r.tier, n: r.n, test: r.test ? r.test.avgReturn : null } : { tier: r.learning ? "learning" : "nodata", reason: r.reason };
+  }
+  return out;
+}
+app.get("/api/overview", (_req, res) => res.json({ total: hist.getSamples().length, minutes: overview() }));
 app.get("/api/status", (_req, res) => res.json({ ...progress() }));
 app.use(express.static("public"));
 
