@@ -1,0 +1,108 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>KalshCow</title>
+<style>
+:root{--bg:#fafaf8;--card:#fff;--tx:#1c1c1a;--mut:#6b6b66;--bd:#e3e2dc;--g:#1a7f4b;--r:#c0392b;--b:#2a5fd4;--am:#b7791f}
+@media(prefers-color-scheme:dark){:root{--bg:#161614;--card:#1f1f1c;--tx:#ecebe5;--mut:#9a9990;--bd:#34332f;--g:#4cc38a;--r:#ef6f61;--b:#6f98f2;--am:#e0a84a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.4 -apple-system,system-ui,sans-serif;padding:14px;max-width:640px;margin:auto}
+h1{font-size:20px;margin:0 0 4px}.note{background:var(--card);border:1px solid var(--am);border-radius:10px;padding:10px;font-size:13px;color:var(--mut);margin:10px 0}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.chip{border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:6px 11px;border-radius:99px;font-size:13px;cursor:pointer}
+.chip.on{background:var(--tx);color:var(--bg)}
+label{font-size:13px;color:var(--mut)}input{font-size:18px;width:120px;padding:8px;border:1px solid var(--bd);border-radius:8px;background:var(--card);color:var(--tx)}
+.s{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:11px;margin:8px 0;cursor:pointer}
+.s.sel{border-color:var(--b)}.top{display:flex;justify-content:space-between;gap:8px}.nm{font-weight:600}
+.m{display:flex;gap:14px;font-size:13px;color:var(--mut);margin-top:6px;flex-wrap:wrap}.m b{color:var(--tx)}
+.tilt{font-size:12px}.up{color:var(--g)}.dn{color:var(--r)}.ne{color:var(--mut)}
+svg{width:100%;height:auto;display:block}.panel{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin:10px 0}
+.foot{font-size:12px;color:var(--mut);margin:16px 0}
+</style></head><body>
+<h1>KalshCow</h1>
+<div style="color:var(--mut);font-size:13px">Prototype · pick a category, enter a bet, sort, tap a strategy</div>
+<div class="note"><b>Read this first.</b> "Win needed" is the exact break-even win rate the price demands, not a backtested result. Published research on 300k+ Kalshi contracts (Bürgi, Deng &amp; Whelan) found the average return is about −20%, and that cheap longshots win less often than their price implies while expensive favorites do slightly better. No strategy here is a guaranteed edge. Real per-category win rates need a backtest on Kalshi's settled-market history (next build step).</div>
+<div class="row" id="cats"></div>
+<div class="row" style="align-items:end">
+ <div><label>Bet amount ($)</label><br><input id="amt" type="number" inputmode="decimal" value="100" min="1"></div>
+ <div id="sorts" class="row" style="margin:0"></div>
+</div>
+<div class="note" style="border-color:var(--b)" id="livenote"><b>Live odds:</b> connecting…</div>
+<div id="list"></div>
+<div class="panel" id="detail"></div>
+<div class="foot">Fees estimated as 7% × P × (1−P) per contract for taker orders; maker (resting limit) orders assumed fee-free. Verify against Kalshi's current fee schedule. Top 10 strategies shown per category (same rule set for now; per-category ranking needs the backtest). Categories shown are samples; the app would load the live list from Kalshi's public API. Not financial advice; prediction markets can lose money.</div>
+<script>
+let CATS=["Politics","Elections","Economics","Financials","Crypto","Sports","Entertainment","Climate & Weather","Tech & Science","Companies"];
+// side: YES/NO bought, p = price paid in cents, kind taker/maker, tilt: 1 favorable, 0 neutral, -1 unfavorable (per published favorite-longshot findings)
+const S=[
+["Heavy favorite (YES)",95,"taker",1,"Near-sure thing; tiny payout, big loss if it slips"],
+["Favorite (YES)",90,"taker",1,"Favorites historically beat their price slightly"],
+["Favorite (YES)",80,"taker",1,"Solid favorite"],
+["Lean favorite (YES)",70,"taker",0,"Needs some information edge of your own"],
+["Fade longshot: buy NO at 90¢",90,"taker",1,"Take the other side of a 10¢ YES"],
+["Fade longshot: buy NO at 80¢",80,"taker",1,"Take the other side of a 20¢ YES"],
+["Maker bid at 90¢",90,"maker",1,"Rest a limit order; no taker fee, may not fill"],
+["Maker bid at 80¢",80,"maker",1,"Makers earned more than takers in the research"],
+["Maker NO at 85¢",85,"maker",1,"Resting NO bid against a 15¢ YES"],
+["Late favorite at 92¢",92,"taker",1,"Buy shortly before close; thin payout"]
+];
+let cat=0,sort="win",sel=0;
+const $=id=>document.getElementById(id);
+function calc(s,bet){const p=s[1]/100,fee=s[2]=="taker"?0.07*p*(1-p):0,unit=p+fee,n=Math.floor(bet/unit),cost=n*unit,payout=n,profit=payout-cost;return{n,cost,payout,profit,be:unit*100,fee}}
+function tilt(t){return t>0?'<span class="tilt up">▲ research-favorable band</span>':t<0?'<span class="tilt dn">▼ research-unfavorable band</span>':'<span class="tilt ne">● neutral band</span>'}
+function draw(){
+ const bet=Math.max(1,parseFloat($("amt").value)||0);
+ $("cats").innerHTML=CATS.map((c,i)=>`<span class="chip ${i==cat?'on':''}" onclick="cat=${i};draw()">${c}</span>`).join("");
+ $("sorts").innerHTML=[["win","Highest win rate"],["pay","Highest payout"]].map(([k,l])=>`<span class="chip ${sort==k?'on':''}" onclick="sort='${k}';draw()">${l}</span>`).join("");
+ const rows=S.map((s,i)=>({s,i,c:calc(s,bet)}));
+ rows.sort((a,b)=>sort=="win"?b.s[1]-a.s[1]:b.c.profit-a.c.profit);
+ if(!rows.find(r=>r.i==sel))sel=rows[0].i;
+ $("list").innerHTML=rows.map((r,k)=>`<div class="s ${r.i==sel?'sel':''}" onclick="sel=${r.i};draw();$('detail').scrollIntoView({behavior:'smooth'})">
+ <div class="top"><span class="nm">${k+1}. ${r.s[0]}</span><span>${r.s[2]}</span></div>
+ <div class="m"><span>Win needed <b>${r.c.be.toFixed(1)}%</b></span><span>Win pays <b>+$${r.c.profit.toFixed(2)}</b></span><span>Lose <b>−$${r.c.cost.toFixed(2)}</b></span></div>
+ <div style="margin-top:4px">${tilt(r.s[3])}</div>${liveHtml(r.s)}</div>`).join("");
+ detail(calc(S[sel],bet),S[sel],bet);
+}
+function detail(c,s,bet){
+ const W=320,H=190,L=34,R=8,T=14,B=26,pw=W-L-R,ph=H-T-B;
+ const win=c.profit,lose=-c.cost,ymax=Math.max(win,1),ymin=lose,x=q=>L+q*pw,y=v=>T+(1-(v-ymin)/(ymax-ymin))*ph;
+ const ev=q=>q*win+(1-q)*lose,be=c.be/100;
+ let tl=s[3]>0?"Research: this price band has historically paid a little better than price implies.":s[3]<0?"Research: this price band has historically won less often than its price implies.":"Research: no clear documented bias in this band; your edge must come from information.";
+ $("detail").innerHTML=`<div class="nm">${s[0]} · ${CATS[cat]}</div>
+ <div style="font-size:13px;color:var(--mut);margin:4px 0 8px">${s[4]}. ${c.n} contracts at ${s[1]}¢${c.fee?` + ~${(c.fee*100).toFixed(1)}¢ fee`:''} = $${c.cost.toFixed(2)} of your $${bet.toFixed(2)}.</div>
+ <svg viewBox="0 0 ${W} ${H}">
+  <line x1="${L}" x2="${W-R}" y1="${y(0)}" y2="${y(0)}" stroke="var(--bd)"/>
+  <line x1="${x(0)}" y1="${y(lose)}" x2="${x(1)}" y2="${y(win)}" stroke="var(--b)" stroke-width="2.5"/>
+  <circle cx="${x(be)}" cy="${y(0)}" r="5" fill="var(--am)"/>
+  <text x="${x(be)}" y="${y(0)-9}" text-anchor="middle" font-size="10" fill="var(--am)">break-even ${(be*100).toFixed(1)}%</text>
+  <text x="${L-4}" y="${y(win)+4}" text-anchor="end" font-size="10" fill="var(--g)">+$${win.toFixed(0)}</text>
+  <text x="${L-4}" y="${y(lose)}" text-anchor="end" font-size="10" fill="var(--r)">−$${c.cost.toFixed(0)}</text>
+  <text x="${L}" y="${H-8}" font-size="10" fill="var(--mut)">0%</text><text x="${W-R}" y="${H-8}" text-anchor="end" font-size="10" fill="var(--mut)">100%</text>
+  <text x="${W/2}" y="${H-8}" text-anchor="middle" font-size="10" fill="var(--mut)">your true chance of winning →</text>
+ </svg>
+ <div style="font-size:13px;margin-top:6px">Expected profit is above zero only if you believe the real win chance is higher than <b>${(be*100).toFixed(1)}%</b>. At ${Math.min(99,Math.round(be*100+5))}% true odds, expected result is <b>${ev(Math.min(.99,be+.05))>=0?'+':'−'}$${Math.abs(ev(Math.min(.99,be+.05))).toFixed(2)}</b>.</div>
+ <div style="font-size:12px;color:var(--mut);margin-top:6px">${tl}</div>`;
+}
+$("amt").addEventListener("input",draw);draw();
+let LIVE={ts:0,markets:[],err:null},baseCats=CATS.slice();
+const money=c=>(c/100).toFixed(2);
+function liveHtml(s){
+ if(!LIVE.markets.length)return '<div class="m">no live data yet</div>';
+ const no=/NO/.test(s[0]),pool=LIVE.markets.filter(m=>m.category===CATS[cat]);
+ const hits=pool.filter(m=>Math.abs((no?m.no:m.yes)-s[1])<=3).sort((a,b)=>b.vol24-a.vol24);
+ if(!hits.length)return '<div class="m">Live: no '+CATS[cat]+' markets near '+s[1]+'¢ right now</div>';
+ return '<div class="m" style="display:block"><b>Live now ('+hits.length+')</b>'+hits.slice(0,3).map(m=>'<div style="margin-top:3px">'+(no?'NO ':'YES ')+'$'+money(no?m.no:m.yes)+' · '+m.title.slice(0,70)+'</div>').join('')+'</div>';
+}
+async function pull(){
+ try{
+  const r=await fetch('/api/live');const j=await r.json();
+  if(j.error)LIVE.err=j.error;else LIVE.err=null;
+  if(j.markets&&j.markets.length){LIVE.markets=j.markets;LIVE.ts=j.ts;
+   const cs=[...new Set(j.markets.map(m=>m.category))].sort();
+   if(cs.length){const cur=CATS[cat];CATS=cs;cat=Math.max(0,cs.indexOf(cur));}}
+ }catch(e){LIVE.err=String(e)}
+ $('livenote').innerHTML=LIVE.markets.length?'<b>Live odds</b> from Kalshi, '+LIVE.markets.length+' open markets. Updated '+new Date(LIVE.ts).toLocaleTimeString()+(LIVE.err?' (last refresh failed)':''):'<b>Live odds:</b> unavailable'+(LIVE.err?' ('+LIVE.err+')':'');
+ draw();
+}
+pull();setInterval(pull,15000);
+
+</script></body></html>
