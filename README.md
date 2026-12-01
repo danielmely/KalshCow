@@ -1,11 +1,10 @@
 # KalshCow
 
-Kalshi strategy explorer: pick a category, enter a bet, sort strategies by win rate or payout, and see live Kalshi markets that match each strategy's price band.
+Enter your money and the time left on a bet. KalshCow gives ONE strategy: which side to buy, at what price range, how much of your money to put in, and when to cash out.
 
-- `server.js` – Express server; proxies Kalshi's public API (no key) and caches for 15s
-- `public/index.html` – the web app
-- `ios/KalshCowLive.swift` – live-odds layer for the iOS app
+- `history.js` reads Kalshi's public settled-market history (hourly prices for the last 72h of each market).
+- `strategy.js` tries every side / price band / cash-out rule, charges Kalshi's fee and 1c slippage, picks on the older 70% of markets, confirms on the newest 30%, and sizes at a quarter of Kelly (cap 10%).
+- `server.js` serves `/api/strategy?money=&hours=&cat=` and `/api/status`, lists live Kalshi bets that fit, and checks Bitcoin bets against Coinbase.
+- `public/index.html` is the one-screen mobile UI.
 
-Run locally: `npm install && npm start`. Deploys on Railway with no extra config.
-
-Win-needed figures are break-even rates from price, not backtests. Not financial advice.
+Run: `npm install && npm start`. Optional `DATA_DIR` keeps the history cache between restarts.
