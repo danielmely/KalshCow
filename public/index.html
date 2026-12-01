@@ -122,7 +122,7 @@ function liveMin(){const m=S.live&&S.live.market;if(!m)return 0;const s=m.second
 // The time axis follows a smoothed server clock, and the vertical range eases, so nothing ever jumps or catches up.
 const DELAY=300;
 const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
-function colors(){S.col={g:cssv('--g'),r:cssv('--r'),gbg:cssv('--gbg'),rbg:cssv('--rbg'),bd:cssv('--bd'),mut:cssv('--mut'),b:cssv('--b')}}
+function colors(){S.col={g:cssv('--g'),r:cssv('--r'),gbg:cssv('--gbg'),rbg:cssv('--rbg'),bd:cssv('--bd'),mut:cssv('--mut'),b:cssv('--b'),tx:cssv('--tx'),card:cssv('--card')}}
 const nowS=()=>Date.now()+(S.off||0);
 const smoothOff=(o,k)=>{S.off=S.off==null?o:S.off+(o-S.off)*k};
 function connectStream(){
@@ -157,8 +157,8 @@ function drawLive(){ // builds the card when the market changes and refreshes th
   box.innerHTML=`<div class="card live"><div class="row"><b>Live Bitcoin 15-minute market</b><span class="clock" id="lvClock">0:00</span></div>
  <div class="grid3"><div><div class="l">Target (must finish at or above)</div><div class="n" id="lvTarget"></div></div><div><div class="l" id="lvSrc">Bitcoin now</div><div class="n" id="lvSpot">…</div></div></div>
  <div class="gap" id="lvGap"></div><div id="lvAvg"></div>
- <canvas id="cv1" class="cv" style="height:150px"></canvas>
- <div class="small" style="margin-top:6px">YES price (¢), 0 to 100</div><canvas id="cv2" class="cv" style="height:64px"></canvas>
+ <canvas id="cv1" class="cv" style="height:210px"></canvas>
+ <div class="small" style="margin-top:6px">YES price (¢), 0 to 100</div><canvas id="cv2" class="cv" style="height:84px"></canvas>
  <div class="prices"><span class="buy yes" id="lvYes"></span><span class="buy no" id="lvNo"></span><span class="small" id="lvFair"></span></div>
  <div class="hint">Settles on the average Bitcoin price over the final 60 seconds. ${esc(m.ticker)}</div></div>`}
  $('lvTarget').textContent=m.target?money2(m.target):'…';
@@ -182,34 +182,47 @@ function fitCanvas(c){const dpr=window.devicePixelRatio||1,w=c.clientWidth,h=c.c
  const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,w,h);return {x,w,h}}
 function easeTo(cur,target,dt,fast){if(cur==null)return target;const tau=fast?0.12:0.45;return cur+(target-cur)*(1-Math.exp(-dt/tau))}
 function drawCharts(m,ser,tr,open,close,p,dt){
- if(!S.col)colors();const C=S.col,pl=4,pr=58,pt=8,pb=16,span=close-open;
+ if(!S.col)colors();const C=S.col,pl=6,pr=70,pt=10,pb=22,span=close-open,FONT='-apple-system,system-ui,sans-serif';
  let f=fitCanvas($('cv1'));
- if(f){const {x,w,h}=f,pw=w-pl-pr,X=t=>pl+(t-open)/span*pw;
+ if(f){const {x,w,h}=f,pw=w-pl-pr,ph=h-pt-pb,X=t=>pl+(t-open)/span*pw;
   const vis=[];for(let i=0;i<ser.length;i++){const s=ser[i];if(s[0]>=open-5000&&s[0]<=tr)vis.push(s)}
   let mn=p,mx=p;for(const s of vis){if(s[1]<mn)mn=s[1];if(s[1]>mx)mx=s[1]}if(m.target){if(m.target<mn)mn=m.target;if(m.target>mx)mx=m.target}
-  const pad=Math.max((mx-mn)*.15,5);mn-=pad;mx+=pad;
+  const pad=Math.max((mx-mn)*.18,8);mn-=pad;mx+=pad;
   S.lo=easeTo(S.lo,mn,dt,mn<(S.lo??mn));S.hi=easeTo(S.hi,mx,dt,mx>(S.hi??mx));
-  const lo=S.lo,hi=S.hi,Y=v=>pt+(hi-v)/(hi-lo)*(h-pt-pb),up=m.target?p>=m.target:true,col=up?C.g:C.r;
-  x.globalAlpha=.35;x.fillStyle=up?C.gbg:C.rbg;x.fillRect(pl,pt,pw,h-pt-pb);x.globalAlpha=1;
-  x.font='9px -apple-system,system-ui,sans-serif';x.fillStyle=C.mut;x.textBaseline='alphabetic';
-  if(m.target){const ty=Y(m.target);x.strokeStyle=C.mut;x.setLineDash([4,3]);x.lineWidth=1;x.beginPath();x.moveTo(pl,ty);x.lineTo(pl+pw,ty);x.stroke();x.setLineDash([]);x.textAlign='left';x.fillText('target',pl+pw+3,ty+3)}
-  x.save();x.beginPath();x.rect(pl,pt-2,pw+1,h-pt-pb+4);x.clip();
-  x.strokeStyle=col;x.lineWidth=2;x.lineJoin='round';x.lineCap='round';x.beginPath();
+  const lo=S.lo,hi=S.hi,Y=v=>pt+(hi-v)/(hi-lo)*ph,up=m.target?p>=m.target:true,col=up?C.g:C.r;
+  // zones: above the target is "YES wins", below is "NO wins"
+  const ty=m.target?Math.min(pt+ph,Math.max(pt,Y(m.target))):pt+ph;
+  x.globalAlpha=.16;x.fillStyle=C.g;x.fillRect(pl,pt,pw,ty-pt);x.fillStyle=C.r;x.fillRect(pl,ty,pw,pt+ph-ty);x.globalAlpha=1;
+  // horizontal grid + price labels
+  x.font='11px '+FONT;x.textBaseline='middle';x.textAlign='left';x.lineWidth=1;
+  for(let i=0;i<=3;i++){const v=lo+(hi-lo)*i/3,yy=Y(v);x.strokeStyle=C.bd;x.beginPath();x.moveTo(pl,yy);x.lineTo(pl+pw,yy);x.stroke();x.fillStyle=C.mut;x.fillText('$'+Math.round(v).toLocaleString(),pl+pw+6,yy)}
+  // vertical time ticks
+  [0,5,10,15].forEach(k=>{const xx=X(open+k*60000);x.strokeStyle=C.bd;x.beginPath();x.moveTo(xx,pt);x.lineTo(xx,pt+ph+4);x.stroke();x.fillStyle=C.mut;x.textBaseline='top';x.textAlign=k===0?'left':k===15?'right':'center';x.fillText(k===15?'close':k+' min',xx,pt+ph+7)});
+  // target line
+  if(m.target){x.strokeStyle=C.tx;x.lineWidth=1.5;x.setLineDash([6,4]);x.beginPath();x.moveTo(pl,ty);x.lineTo(pl+pw,ty);x.stroke();x.setLineDash([]);
+   const label='Target $'+Math.round(m.target).toLocaleString();x.font='700 11px '+FONT;const tw=x.measureText(label).width+10,lx=pl+pw-tw-4,ly=ty<pt+22?ty+4:ty-20;
+   x.fillStyle=C.card;x.globalAlpha=.9;x.fillRect(lx,ly,tw,16);x.globalAlpha=1;x.fillStyle=C.tx;x.textAlign='left';x.textBaseline='middle';x.fillText(label,lx+5,ly+8)}
+  // price line
+  x.save();x.beginPath();x.rect(pl,pt-3,pw+1,ph+6);x.clip();
+  x.strokeStyle=C.tx;x.lineWidth=2.5;x.lineJoin='round';x.lineCap='round';x.beginPath();
   vis.forEach((s,i)=>{const px=X(s[0]),py=Y(s[1]);i?x.lineTo(px,py):x.moveTo(px,py)});
   const hx=X(tr),hy=Y(p);vis.length?x.lineTo(hx,hy):x.moveTo(hx,hy);x.stroke();
-  x.fillStyle=col;x.beginPath();x.arc(hx,hy,3.5,0,6.2832);x.fill();x.restore();
-  x.textAlign='left';x.font='700 10px -apple-system,system-ui,sans-serif';x.fillStyle=col;x.fillText('$'+Math.round(p).toLocaleString(),pl+pw+3,Math.min(h-pb,Math.max(pt+18,hy+3)));
-  x.font='9px -apple-system,system-ui,sans-serif';x.fillStyle=C.mut;x.fillText('$'+Math.round(hi).toLocaleString(),pl+pw+3,pt+8);x.fillText('$'+Math.round(lo).toLocaleString(),pl+pw+3,h-pb);
-  [0,5,10,15].forEach(k=>{x.textAlign=k===0?'left':k===15?'right':'center';x.fillText(k===15?'close':k+'m',X(open+k*60000),h-3)});
+  x.fillStyle=col;x.strokeStyle=C.card;x.lineWidth=2;x.beginPath();x.arc(hx,hy,5,0,6.2832);x.fill();x.stroke();x.restore();
+  // current price tag
+  const tag='$'+Math.round(p).toLocaleString();x.font='700 12px '+FONT;const gw=x.measureText(tag).width+10,gy=Math.min(pt+ph-9,Math.max(pt+9,hy));
+  x.fillStyle=col;x.beginPath();x.roundRect?x.roundRect(pl+pw+3,gy-9,gw,18,5):x.rect(pl+pw+3,gy-9,gw,18);x.fill();
+  x.fillStyle=C.card;x.textAlign='left';x.textBaseline='middle';x.fillText(tag,pl+pw+8,gy+0.5);
  }
  f=fitCanvas($('cv2'));
- if(f&&S.yesPts&&S.yesPts.length){const {x,w,h}=f,pw=w-pl-pr,X=t=>pl+(t-open)/span*pw,Y=v=>4+(100-v)/100*(h-8);
-  x.strokeStyle=C.bd;x.lineWidth=1;x.beginPath();x.moveTo(pl,Y(50));x.lineTo(pl+pw,Y(50));x.stroke();
+ if(f&&S.yesPts&&S.yesPts.length){const {x,w,h}=f,pw=w-pl-pr,pt2=6,ph=h-pt2-6,X=t=>pl+(t-open)/span*pw,Y=v=>pt2+(100-v)/100*ph;
+  x.font='11px '+FONT;x.textBaseline='middle';x.textAlign='left';x.lineWidth=1;
+  [0,50,100].forEach(v=>{x.strokeStyle=C.bd;x.beginPath();x.moveTo(pl,Y(v));x.lineTo(pl+pw,Y(v));x.stroke();if(v!==50){x.fillStyle=C.mut;x.fillText(v+'¢',pl+pw+6,Y(v))}});
   const pts=S.yesPts.filter(q=>q[0]>=open-5000&&q[0]<=tr+4000);if(pts.length){
-   x.save();x.beginPath();x.rect(pl,0,pw+1,h);x.clip();x.strokeStyle=C.b;x.lineWidth=2;x.lineJoin='round';x.beginPath();
+   x.save();x.beginPath();x.rect(pl,0,pw+1,h);x.clip();x.strokeStyle=C.b;x.lineWidth=2.5;x.lineJoin='round';x.beginPath();
    pts.forEach((q,i)=>{const px=X(q[0]),py=Y(q[1]);if(!i)x.moveTo(px,py);else{x.lineTo(px,Y(pts[i-1][1]));x.lineTo(px,py)}});
    x.lineTo(X(tr),Y(pts[pts.length-1][1]));x.stroke();x.restore();
-   x.fillStyle=C.b;x.font='700 10px -apple-system,system-ui,sans-serif';x.textAlign='left';x.fillText(pts[pts.length-1][1]+'¢',pl+pw+3,Y(pts[pts.length-1][1])+3)}}
+   const v=pts[pts.length-1][1],tag=v+'¢';x.font='700 12px '+FONT;const gw=x.measureText(tag).width+10,gy=Math.min(pt2+ph-9,Math.max(pt2+9,Y(v)));
+   x.fillStyle=C.b;x.beginPath();x.roundRect?x.roundRect(pl+pw+3,gy-9,gw,18,5):x.rect(pl+pw+3,gy-9,gw,18);x.fill();x.fillStyle=C.card;x.textBaseline='middle';x.fillText(tag,pl+pw+8,gy+0.5)}}
 }
 let lastF=0,lastText=0;
 function frame(ts){
@@ -298,7 +311,7 @@ function loadCfg(){try{Object.assign(CFG,JSON.parse(localStorage.getItem('kalshc
  if(!Array.isArray(CFG.chips)||CFG.chips.length!==4||CFG.chips.some(v=>!(v>=1)))CFG.chips=DEF_CHIPS.slice()}
 function saveCfg(){try{localStorage.setItem('kalshcow',JSON.stringify(CFG))}catch(e){}}
 function isDark(){return CFG.theme==='dark'||(CFG.theme==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches)}
-function applyTheme(){colors();const d=isDark();document.documentElement.dataset.theme=d?'dark':'light';$('btnTheme').textContent=d?'☀️':'🌙';$('btnTheme').setAttribute('aria-label',d?'Switch to day mode':'Switch to night mode');document.querySelector('meta[name=theme-color]').setAttribute('content',d?'#0f1113':'#fafaf7');drawLive();if(S.lastOut)draw(S.lastOut)}
+function applyTheme(){const d=isDark();document.documentElement.dataset.theme=d?'dark':'light';colors();$('btnTheme').textContent=d?'☀️':'🌙';$('btnTheme').setAttribute('aria-label',d?'Switch to day mode':'Switch to night mode');document.querySelector('meta[name=theme-color]').setAttribute('content',d?'#0f1113':'#fafaf7');drawLive();if(S.lastOut)draw(S.lastOut)}
 function toggleTheme(){CFG.theme=isDark()?'light':'dark';saveCfg();applyTheme();segs()}
 function chipInputs(){$('defChips').innerHTML=CFG.chips.map((v,i)=>`<input type="number" inputmode="decimal" min="1" value="${v}" aria-label="Quick amount ${i+1}" oninput="setChip(${i},this.value)">`).join('')}
 function setChip(i,v){v=parseFloat(v);if(v>=1){CFG.chips[i]=v;saveCfg();chips()}}
