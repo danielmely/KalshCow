@@ -120,7 +120,10 @@ const DEF_CHIPS=[1,2,5,10], TIMES=[[0,'Live'],[2,'2 min'],[4,'4 min'],[6,'6 min'
 let S={ticks:[],hist:[],yesPts:[],last:{},lastTick:0,min:0,timer:null,seq:0,live:null,off:null};
 function chips(){
  $('mchips').innerHTML=CFG.chips.map(m=>`<span class="chip ${+$('money').value===m?'on':''}" onclick="setMoney(${m})">$${m.toLocaleString()}</span>`).join('');
- $('tchips').innerHTML=TIMES.map(([h,l])=>`<span class="chip ${S.min===h?'on':''}" onclick="setHours(${h})">${l}${vdot(h||liveMin())}</span>`).join('');
+ const has=m=>{const o=S.ov&&S.ov[m];return o&&(o.tier==='proven'||o.tier==='leaning')};
+ let ts=S.ov?TIMES.filter(([h])=>h===0?has(liveMin()):has(h)):TIMES;
+ if(S.ov&&!ts.some(([h])=>h===S.min)&&ts.length&&!S.pickWait){S.min=ts[0][0];setTimeout(()=>{try{setHours(S.min)}catch(_){}},0)}
+ $('tchips').innerHTML=ts.length?ts.map(([h,l])=>`<span class="chip ${S.min===h?'on':''}" onclick="setHours(${h})">${l}${vdot(h||liveMin())}</span>`).join(''):'<span class="small">No time frame has a strategy yet. Check back as more history comes in.</span>';
 }
 const VT={proven:['g','Strategy found'],leaning:['a','Weak signal'],none:['n','Skip: no edge'],nodata:['x','Not enough data'],learning:['x','Still learning']};
 function vdot(min){const o=S.ov&&S.ov[min];if(!o)return '';return `<i class="vd ${VT[o.tier]?VT[o.tier][0]:'x'}"></i>`}
