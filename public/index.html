@@ -20,7 +20,7 @@ svg{width:100%;height:auto;display:block}.panel{background:var(--card);border:1p
 </style></head><body>
 <h1>KalshCow</h1>
 <div style="color:var(--mut);font-size:13px">Prototype · pick a category, enter a bet, sort, tap a strategy</div>
-<div class="note"><b>Read this first.</b> "Win needed" is the exact break-even win rate the price demands, not a backtested result. Published research on 300k+ Kalshi contracts (Bürgi, Deng &amp; Whelan) found the average return is about −20%, and that cheap longshots win less often than their price implies while expensive favorites do slightly better. No strategy here is a guaranteed edge. Real per-category win rates need a backtest on Kalshi's settled-market history (next build step).</div>
+<div class="note"><b>Read this first.</b> "Win needed" is the break-even rate the price demands. "Measured" is how often YES actually won at that price 24 hours before close, from a sample of Kalshi's settled markets, with a 95% range and sample size. Published research on 300k+ Kalshi contracts (Bürgi, Deng &amp; Whelan) found the average return is about −20%, and that cheap longshots win less often than their price implies while expensive favorites do slightly better. No strategy here is a guaranteed edge. Real per-category win rates need a backtest on Kalshi's settled-market history (next build step).</div>
 <div class="row" id="cats"></div>
 <div class="row" style="align-items:end">
  <div><label>Bet amount ($)</label><br><input id="amt" type="number" inputmode="decimal" value="100" min="1"></div>
@@ -53,14 +53,15 @@ function tilt(t){return t>0?'<span class="tilt up">▲ research-favorable band</
 function draw(){
  const bet=Math.max(1,parseFloat($("amt").value)||0);
  $("cats").innerHTML=CATS.map((c,i)=>`<span class="chip ${i==cat?'on':''}" onclick="cat=${i};draw()">${c}</span>`).join("");
- $("sorts").innerHTML=[["win","Highest win rate"],["pay","Highest payout"]].map(([k,l])=>`<span class="chip ${sort==k?'on':''}" onclick="sort='${k}';draw()">${l}</span>`).join("");
+ $("sorts").innerHTML=[["win","Highest win rate"],["pay","Highest payout"],["ev","Best expected profit"]].map(([k,l])=>`<span class="chip ${sort==k?'on':''}" onclick="sort='${k}';draw()">${l}</span>`).join("");
  const rows=S.map((s,i)=>({s,i,c:calc(s,bet)}));
- rows.sort((a,b)=>sort=="win"?b.s[1]-a.s[1]:b.c.profit-a.c.profit);
+ const evOf=r=>{const m=meas(r.s);return m?(m.win-r.c.be/100)/(r.c.be/100):-9};
+ rows.sort((a,b)=>sort=="win"?(meas(b.s)?meas(b.s).win:b.s[1]/100)-(meas(a.s)?meas(a.s).win:a.s[1]/100):sort=="ev"?evOf(b)-evOf(a):b.c.profit-a.c.profit);
  if(!rows.find(r=>r.i==sel))sel=rows[0].i;
  $("list").innerHTML=rows.map((r,k)=>`<div class="s ${r.i==sel?'sel':''}" onclick="sel=${r.i};draw();$('detail').scrollIntoView({behavior:'smooth'})">
  <div class="top"><span class="nm">${k+1}. ${r.s[0]}</span><span>${r.s[2]}</span></div>
  <div class="m"><span>Win needed <b>${r.c.be.toFixed(1)}%</b></span><span>Win pays <b>+$${r.c.profit.toFixed(2)}</b></span><span>Lose <b>−$${r.c.cost.toFixed(2)}</b></span></div>
- <div style="margin-top:4px">${tilt(r.s[3])}</div>${liveHtml(r.s)}</div>`).join("");
+ ${measHtml(r.s,r.c)}<div style="margin-top:4px">${tilt(r.s[3])}</div>${liveHtml(r.s)}</div>`).join("");
  detail(calc(S[sel],bet),S[sel],bet);
  if(typeof special==='function')special();
 }
@@ -135,6 +136,27 @@ try{
 }catch(e){}
 setInterval(()=>{RATE=ticks;ticks=0},1000);
 setInterval(()=>{if(dirty){dirty=false;draw()}},200);
+
+let CAL={rows:[],state:null};
+async function pullCal(){try{CAL=await (await fetch('/api/calibration')).json();dirty=true}catch(e){}}
+function wil(w,n){const z=1.96,q=w/n,d=1+z*z/n,c=q+z*z/(2*n),m=z*Math.sqrt(q*(1-q)/n+z*z/(4*n*n));return[(c-m)/d,(c+m)/d]}
+function meas(s){
+ if(!CAL.rows||!CAL.rows.length)return null;
+ const no=/NO/.test(s[0]),yp=no?100-s[1]:s[1],b=Math.min(19,Math.floor(yp/(CAL.bucket||5)));
+ const pick=cat=>CAL.rows.find(r=>r.cat===cat&&r.h===24&&r.b===b);
+ let r=pick(CATS[cat]),src=CATS[cat];
+ if(!r||r.n<30){r=pick('ALL');src='all categories'}
+ if(!r||r.n<30)return null;
+ const [lo,hi]=wil(r.w,r.n),f=no?x=>1-x:x=>x;
+ const win=f(r.w/r.n),L=no?f(hi):lo,H=no?f(lo):hi;
+ return{win,lo:L,hi:H,n:r.n,src};
+}
+function measHtml(s,c){
+ const m=meas(s);
+ if(!m){const st=CAL.state&&CAL.state.status;return '<div class="m"><span>Measured: '+(st==='running'?'building history…':st==='error'?'unavailable':'not enough history yet')+'</span></div>'}
+ const unit=c.be/100,ev=(m.win-unit)/unit*100;
+ return '<div class="m"><span>Measured <b>'+(m.win*100).toFixed(1)+'%</b> ('+(m.lo*100).toFixed(0)+'–'+(m.hi*100).toFixed(0)+'%)</span><span>n=<b>'+m.n+'</b> '+m.src+'</span><span>Expected <b class="'+(ev>=0?'up':'dn')+'">'+(ev>=0?'+':'')+ev.toFixed(1)+'%</b>/$ staked</span></div>';
+}
 async function pullBtc(){try{BTC=await (await fetch('/api/btc')).json();}catch(e){}special()}
 
 function liveHtml(s){
@@ -158,5 +180,5 @@ async function pull(){
 
 
 $("amt").addEventListener("input",draw);draw();
-pull();setInterval(pull,15000);pullBtc();setInterval(pullBtc,10000);
+pull();setInterval(pull,15000);pullCal();setInterval(pullCal,60000);pullBtc();setInterval(pullBtc,10000);
 </script></body></html>
