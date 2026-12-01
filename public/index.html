@@ -58,16 +58,10 @@ svg{width:100%;height:auto;display:block}.panel{background:var(--card);border:1p
 </div>
 
 <div id="v-d" style="display:none">
-<div class="note"><b>Live view.</b> Every market is scored on its latest 15-minute candle. The strategies you pick are ranked by how they performed in the last ~60 days of real candles (costs included) <i>in the same kind of market the symbol is in right now</i>. Short sample, so treat it as a screen, not a promise. Not financial advice.</div>
-<div class="row scroll" id="dmodes"></div>
-<div class="row scroll" id="dcls"></div>
-<div class="panel" id="dpick" style="display:none"><div style="font-size:13px;margin-bottom:6px"><b>Choose your markets.</b> Tap to show or hide. Add any coin (BTC, LINK, AVAX) or stock ticker (COIN, META, SPY). It gets its own 60-day backtest, about 10 seconds.</div><div id="dchips" class="row" style="flex-wrap:wrap"></div><div style="font-size:13px;margin:10px 0 6px"><b>Choose your strategies.</b> Only the ones you pick are scored and ranked. <u style="cursor:pointer;color:var(--b)" onclick="allSt(true)">All</u> · <u style="cursor:pointer;color:var(--b)" onclick="allSt(false)">None</u></div><div id="dstr" class="row" style="flex-wrap:wrap"></div><div class="row" style="margin-top:8px"><input id="dnew" placeholder="Add symbol" autocapitalize="characters" autocomplete="off" style="flex:1;min-width:0"><span class="chip on" id="dadd" onclick="addMk()">Add</span></div><div id="dperr" style="font-size:12px;color:var(--r);margin-top:4px"></div></div>
-<div class="row bar"><div><label>Position size ($)</label><br><input id="damt" type="number" inputmode="decimal" value="1000" min="1"></div><div id="dsorts" class="row scroll" style="margin:0"></div></div>
-<div id="dstatus"></div>
-<div class="row" id="dselrow" style="display:none"><label style="margin:0">Market</label><select id="dsel" onchange="lsym=this.value;drawD()" style="flex:1;min-width:0;font-size:16px;min-height:44px;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--tx);padding:0 10px"></select></div>
-<div id="dlist"></div>
-<div class="panel" id="ddetail"></div>
-<div class="foot" id="dfoot"></div>
+<div class="note"><b>Day trading.</b> Choose a market, a time frame and at least one strategy. Nothing is downloaded or tested until all three are chosen. Each strategy is backtested on real recent candles for that market (costs included), then ranked by how it did in the kind of market the symbol is in right now. Short samples: a screen, not a promise. Not financial advice.</div>
+<div id="dsteps"></div>
+<div class="row bar" id="dbar" style="display:none"><div><label>Position size ($)</label><br><input id="damt" type="number" inputmode="decimal" value="1000" min="1"></div><div id="dsorts" class="row scroll" style="margin:0"></div></div>
+<div id="dres"></div>
 </div>
 <script>
 let CATS=["Politics","Elections","Economics","Financials","Crypto","Sports","Entertainment","Climate and Weather","Science and Technology","Companies"];
@@ -203,106 +197,68 @@ function buildS(){
  for(const s of S){const q=s[1]/100,unit=q+0.07*q*(1-q),m=s[5];s[3]=m.lo>unit?1:m.hi<unit?-1:0}
 }
 
-const LS=(k,d)=>{try{return JSON.parse(localStorage.getItem(k))||d}catch(e){return d}},SV=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
-let HIDS=new Set(LS('kc_hids',[])),HID=new Set(LS('kc_hid',[])),ADD=LS('kc_add',[]),PICK=false,ADDING=false,SYNCED=false;
-let DT={state:null,results:null,strategies:[],cost:{}},dcls='crypto',dsort='wr',dsel=null,dmode='now',LV=null,lsym=null,lsort='lb',dview=false,DERR=false;
-function view(v){$('v-m').style.display=v==='m'?'':'none';$('v-d').style.display=v==='d'?'':'none';$('tab-m').classList.toggle('on',v==='m');$('tab-d').classList.toggle('on',v==='d');dview=v==='d';window.scrollTo(0,0);if(dview){pullDT()}}
-async function syncAdds(){SYNCED=true;for(const a of ADD){try{await fetch('/api/daytrade/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(a)})}catch(e){}}}
-async function addMk(){if(ADDING)return;const v=$('dnew').value.trim();if(!v)return;ADDING=true;$('dadd').textContent='Adding…';$('dperr').textContent='';
- try{const r=await fetch('/api/daytrade/add',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sym:v,cls:dcls})}),j=await r.json();
-  if(!r.ok)$('dperr').textContent=j.error||'Could not add';else{if(!ADD.find(a=>a.sym===j.sym)&&!j.existed){ADD.push({sym:j.sym,cls:dcls});SV('kc_add',ADD)}HID.delete(j.sym);SV('kc_hid',[...HID]);lsym=j.sym;$('dnew').value='';await pullDT()}}
- catch(e){$('dperr').textContent='Network error'}ADDING=false;$('dadd').textContent='Add'}
-async function rmMk(sym){ADD=ADD.filter(a=>a.sym!==sym);SV('kc_add',ADD);try{await fetch('/api/daytrade/remove',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({sym})})}catch(e){}if(LV&&LV.data)delete LV.data[sym];drawD()}
-function tgSt(id){HIDS.has(id)?HIDS.delete(id):HIDS.add(id);SV('kc_hids',[...HIDS]);drawD()}
-function allSt(on){HIDS=new Set(on?[]:((DT.strategies||[]).map(x=>x.id)));SV('kc_hids',[...HIDS]);drawD()}
-function tgMk(sym){HID.has(sym)?HID.delete(sym):HID.add(sym);SV('kc_hid',[...HID]);drawD()}
-async function pullDT(){if(!SYNCED&&ADD.length)await syncAdds();try{DT=await (await fetch('/api/daytrade')).json()}catch(e){}try{if(dmode==='now')LV=await (await fetch('/api/daytrade/live')).json()}catch(e){}drawD()}
-setInterval(()=>{if(dview)pullDT()},20000);setInterval(()=>{if(dview&&(dmode==='now'&&(!LV||!LV.updated||LV.running)||(DT.state&&DT.state.status==='running')))pullDT()},1500);
 const pc=(x,d=1)=>(x*100).toFixed(d)+'%';
-function pbar(done,total,label){const p=total?Math.min(100,Math.round(done/total*100)):0;return '<div class="s" style="cursor:default"><div class="top"><b>'+label+'</b><span style="white-space:nowrap">'+p+'%</span></div><div class="pbar"><i style="width:'+p+'%"></i></div><div style="font-size:12px;color:var(--mut)">'+done+' of '+total+' symbols</div></div>'}
-function drawD(){
- const bet=Math.max(1,parseFloat($('damt').value)||0);
- $('dmodes').innerHTML='<span class="chip '+(PICK?'on':'')+'" onclick="PICK=!PICK;drawD()">Markets &amp; strategies'+(HID.size||HIDS.size?' · filtered':'')+'</span>';
- $('dpick').style.display=PICK?'':'none';
- if(dmode==='now'){drawNow(bet);return}
- $('dcls').innerHTML=[['crypto','Crypto (5 coins)'],['stocks','Stocks (8 tickers)']].map(([k,l])=>'<span class="chip '+(dcls===k?'on':'')+'" onclick="dcls=\''+k+'\';dsel=null;drawD()">'+l+'</span>').join('');
- $('dsorts').innerHTML=[['wr','Highest win rate'],['aw','Highest avg win'],['ex','Best expectancy']].map(([k,l])=>'<span class="chip '+(dsort===k?'on':'')+'" onclick="dsort=\''+k+'\';drawD()">'+l+'</span>').join('');
- const st=DT.state||{},res=(DT.results||{})[dcls]||{};
- const ids=Object.keys(res);
- let sh='';
- if(st.status==='error'){sh='<div class="s err" onclick="DERR=!DERR;drawD()"><b>Backtest unavailable</b><span class="tap">'+(DERR?'tap to hide':'tap for details')+'</span><div class="errd '+(DERR?'open':'')+'">'+esc(st.error||'unknown error')+'</div></div>'}
- else if(st.status==='running'||!st.status||st.status==='idle'){sh=pbar(st.done||0,st.total||13,'Downloading candles and backtesting')}
- const errs=st.errors?Object.entries(st.errors):[];
- if(errs.length&&st.status==='done'){sh+='<div class="s err" style="cursor:default;font-size:12px">Skipped: '+errs.map(([k,v])=>esc(k)+' ('+esc(v.slice(0,40))+')').join(', ')+'</div>'}
- $('dstatus').innerHTML=sh;
- const meta=Object.fromEntries((DT.strategies||[]).map(s=>[s.id,s]));
- const rows=ids.map(id=>({id,m:meta[id]||{name:id,desc:''},r:res[id]})).filter(x=>x.r.n>0);
- rows.sort((a,b)=>dsort==='wr'?b.r.winRate-a.r.winRate:dsort==='aw'?b.r.avgWin-a.r.avgWin:b.r.expectancy-a.r.expectancy);
- if(!rows.length){$('dlist').innerHTML='';$('ddetail').innerHTML='';$('dfoot').innerHTML='';return}
- if(!rows.find(x=>x.id===dsel))dsel=rows[0].id;
- $('dlist').innerHTML=rows.map((x,k)=>{const r=x.r,[lo,hi]=wil(r.wins,r.n),t=r.tstat>2?'<span class="tilt up">▲ positive after costs (t='+r.tstat.toFixed(1)+')</span>':r.tstat<-2?'<span class="tilt dn">▼ negative after costs (t='+r.tstat.toFixed(1)+')</span>':'<span class="tilt ne">● inconclusive (t='+r.tstat.toFixed(1)+')</span>';
-  const per=bet*r.expectancy;
-  return '<div class="s '+(x.id===dsel?'sel':'')+'" onclick="dsel=\''+x.id+'\';drawD();$(\'ddetail\').scrollIntoView({behavior:\'smooth\'})"><div class="top"><span class="nm">'+(k+1)+'. '+x.m.name+'</span></div>'
-  +'<div class="m"><span>Win rate <b>'+pc(r.winRate)+'</b> ('+(lo*100).toFixed(0)+'–'+(hi*100).toFixed(0)+'%)</span><span>Trades <b>'+r.n+'</b></span></div>'
-  +'<div class="m"><span>Avg win <b class="up">+'+pc(r.avgWin,2)+'</b></span><span>Avg loss <b class="dn">−'+pc(r.avgLoss,2)+'</b></span><span>Profit factor <b>'+r.pf.toFixed(2)+'</b></span></div>'
-  +'<div class="m"><span>Expected per trade <b class="'+(per>=0?'up':'dn')+'">'+(per>=0?'+':'−')+'$'+Math.abs(per).toFixed(2)+'</b> on $'+bet.toFixed(0)+'</span></div><div style="margin-top:4px">'+t+'</div></div>'}).join('');
- const x=rows.find(y=>y.id===dsel),r=x.r;
- const W=320,H=150,L=40,R=8,T=10,B=18,v=r.curve,mn=Math.min(0,...v),mx=Math.max(0,...v),sx=i=>L+i/(v.length-1)*(W-L-R),sy=q=>T+(1-(q-mn)/((mx-mn)||1))*(H-T-B);
- const end=v[v.length-1],col=end>=0?'var(--g)':'var(--r)';
- const svg='<svg class="eq" viewBox="0 0 '+W+' '+H+'"><line x1="'+L+'" x2="'+(W-R)+'" y1="'+sy(0)+'" y2="'+sy(0)+'" stroke="var(--bd)"/><polyline fill="none" stroke="'+col+'" stroke-width="2" points="'+v.map((q,i)=>sx(i).toFixed(1)+','+sy(q).toFixed(1)).join(' ')+'"/><text x="'+(L-4)+'" y="'+(sy(mx)+4)+'" text-anchor="end" font-size="10" fill="var(--mut)">'+(mx*100).toFixed(0)+'%</text><text x="'+(L-4)+'" y="'+(sy(mn))+'" text-anchor="end" font-size="10" fill="var(--mut)">'+(mn*100).toFixed(0)+'%</text><text x="'+L+'" y="'+(H-4)+'" font-size="10" fill="var(--mut)">first trade</text><text x="'+(W-R)+'" y="'+(H-4)+'" text-anchor="end" font-size="10" fill="var(--mut)">last trade</text></svg>';
- const syms=Object.entries(r.symbols||{}).filter(([,s])=>s.n>0);
- $('ddetail').innerHTML='<div class="nm">'+x.m.name+' · '+(dcls==='crypto'?'Crypto':'Stocks')+'</div><div style="font-size:13px;color:var(--mut);margin:4px 0 6px">'+x.m.desc+'</div>'
-  +'<div style="font-size:13px">Total of all trade returns (same size every trade, no compounding): <b class="'+(r.total>=0?'up':'dn')+'">'+(r.total>=0?'+':'')+pc(r.total)+'</b> · worst drawdown <b>'+pc(r.maxDD)+'</b></div>'+svg
-  +'<table class="tbl"><tr><th>Symbol</th><th>Trades</th><th>Win</th><th>Avg trade</th></tr>'+syms.map(([k,s])=>'<tr><td>'+esc(k)+'</td><td>'+s.n+'</td><td>'+pc(s.winRate,0)+'</td><td class="'+(s.expectancy>=0?'up':'dn')+'">'+(s.expectancy>=0?'+':'')+pc(s.expectancy,2)+'</td></tr>').join('')+'</table>';
- const cst=(DT.cost||{})[dcls],from=st.from?new Date(st.from*1000).toLocaleDateString():'',to=st.to?new Date(st.to*1000).toLocaleDateString():'';
- $('dfoot').innerHTML='Data: '+(dcls==='crypto'?'Coinbase':'Yahoo Finance')+' 15-minute candles, '+from+' to '+to+'. Costs charged: '+(cst!==undefined?(cst*100).toFixed(2):'?')+'% per side (fees plus slippage). Long and short, flat by day end (stocks: US session; crypto: UTC day). "t" is the average trade divided by its standard error; above 2 or below −2 is a stronger signal. Past results do not predict future ones.';
+const ago=sec=>sec<90?'just now':sec<5400?Math.round(sec/60)+' min ago':Math.round(sec/3600)+' h ago';
+const D={opts:null,cls:null,sym:null,tf:null,sel:new Set(),an:null,key:null,timer:null,tok:0,sort:'lb',open:{},cust:'',oerr:''};
+let dview=false;
+function view(v){$('v-m').style.display=v==='m'?'':'none';$('v-d').style.display=v==='d'?'':'none';$('tab-m').classList.toggle('on',v==='m');$('tab-d').classList.toggle('on',v==='d');dview=v==='d';window.scrollTo(0,0);if(dview){loadOpts()}}
+async function loadOpts(){if(D.opts){drawD();return}try{D.opts=await (await fetch('/api/daytrade/options')).json()}catch(e){D.oerr='Could not reach the server.'}drawD()}
+function kick(){const ok=D.cls&&D.sym&&D.tf&&D.sel.size,key=ok?[D.cls,D.sym,D.tf].join('|'):null;if(key===D.key)return;D.key=key;D.an=null;D.tok++;clearTimeout(D.timer);if(key)poll(D.tok)}
+async function poll(tok){let j;try{const r=await fetch('/api/daytrade/analyze?sym='+encodeURIComponent(D.sym)+'&cls='+D.cls+'&tf='+D.tf);j=await r.json()}catch(e){j={status:'error',error:'Network error. Check your connection.'}}
+ if(tok!==D.tok)return;D.an=j;drawRes();if(j.status==='loading')D.timer=setTimeout(()=>poll(tok),700);else if(j.status==='ready')D.timer=setTimeout(()=>{dview?poll(tok):D.timer=setTimeout(()=>poll(tok),3000)},15000)}
+function setCls(c){D.cls=c;D.sym=null;D.cust='';kick();drawD()}
+function setSym(s){D.sym=s;kick();drawD()}
+function goCust(){const v=($('dcust')||{}).value||'';if(!v.trim()||!D.cls)return;D.sym=v.trim();D.cust='';kick();drawD()}
+function setTf(t){D.tf=t;kick();drawD()}
+function tgSt(id){D.sel.has(id)?D.sel.delete(id):D.sel.add(id);kick();drawD()}
+function grp(g,on){for(const s of D.opts.strategies)if(s.group===g)on?D.sel.add(s.id):D.sel.delete(s.id);kick();drawD()}
+function setSort(k){D.sort=k;drawRes()}
+const chip=(on,fn,label)=>'<span class="chip '+(on?'on':'')+'" onclick="'+fn+'">'+label+'</span>';
+function drawSteps(){
+ const cur=$('dcust');if(cur)D.cust=cur.value;
+ if(!D.opts){$('dsteps').innerHTML=D.oerr?'<div class="s err" style="cursor:default">'+esc(D.oerr)+'</div>':'<div class="s" style="cursor:default">Loading options…</div>';return}
+ const o=D.opts,w='display:flex;flex-wrap:wrap;gap:8px;margin:6px 0',h=(n,t,done)=>'<div class="nm" style="margin-top:12px">'+(done?'<span class="up">✓</span> ':'')+n+'. '+t+'</div>';
+ let h1=h(1,'Market',D.cls&&D.sym)+'<div style="'+w+'">'+chip(D.cls==='crypto',"setCls('crypto')",'Crypto')+chip(D.cls==='stocks',"setCls('stocks')",'Stocks')+'</div>';
+ if(D.cls){h1+='<div style="'+w+'">'+o.symbols[D.cls].map(s=>chip(D.sym===s,"setSym('"+s+"')",esc(s))).join('')+'</div>'
+  +'<div class="row" style="margin-top:4px"><input id="dcust" placeholder="Or type any '+(D.cls==='crypto'?'coin (LINK)':'ticker (COIN)')+'" autocapitalize="characters" autocomplete="off" style="flex:1;min-width:0" onkeydown="if(event.key===\'Enter\')goCust()"><span class="chip" onclick="goCust()">Use</span></div>';
+  if(D.sym&&!o.symbols[D.cls].includes(D.sym))h1+='<div style="font-size:13px;margin-top:6px">Using <b>'+esc(D.sym)+'</b></div>'}
+ const tfs=h(2,'Time frame',D.tf)+'<div style="'+w+'">'+o.tfs.map(t=>chip(D.tf===t.id,"setTf('"+t.id+"')",t.id)).join('')+'</div>';
+ const g=(k,t)=>{const l=o.strategies.filter(s=>s.group===k);return '<div style="font-size:13px;margin-top:6px"><b>'+t+'</b> <span style="color:var(--mut)">('+l.filter(s=>D.sel.has(s.id)).length+'/'+l.length+')</span> <u style="cursor:pointer;color:var(--b)" onclick="grp(\''+k+'\',true)">All</u> · <u style="cursor:pointer;color:var(--b)" onclick="grp(\''+k+'\',false)">None</u></div><div style="'+w+'">'+l.map(s=>chip(D.sel.has(s.id),"tgSt('"+s.id+"')",esc(s.name))).join('')+'</div>'};
+ $('dsteps').innerHTML='<div class="panel">'+h1+tfs+h(3,'Strategies',D.sel.size>0)+g('candle','Candlestick patterns')+g('indicator','Indicator strategies')+'</div>';
+ if(D.cust&&$('dcust'))$('dcust').value=D.cust;
 }
-function ago(sec){return sec<90?'just now':sec<5400?Math.round(sec/60)+' min ago':Math.round(sec/3600)+' h ago'}
-function drawNow(bet){
- $('dcls').innerHTML=[['crypto','Crypto (5 coins)'],['stocks','Stocks (8 tickers)']].map(([k,l])=>'<span class="chip '+(dcls===k?'on':'')+'" onclick="dcls=\''+k+'\';lsym=null;drawD()">'+l+'</span>').join('');
- $('dsorts').innerHTML=[['lb','Best chances'],['wr','Highest win rate'],['ex','Best expectancy']].map(([k,l])=>'<span class="chip '+(lsort===k?'on':'')+'" onclick="lsort=\''+k+'\';drawD()">'+l+'</span>').join('');
- $('ddetail').innerHTML='';
- $('dselrow').style.display='none';
- let syms=Object.values((LV&&LV.data)||{}).filter(d=>d.cls===dcls&&!d.error&&d.ranked&&d.ranked.length);
- const errs=LV&&LV.errors?Object.entries(LV.errors):[];
- let sh='';
- const bs=DT.state||{};
- if(bs.status==='running'||!bs.status||bs.status==='idle')sh=pbar(bs.done||0,bs.total||13,'Step 1 of 2: backtesting history');
- else if(!LV||!LV.updated)sh=pbar(LV&&LV.running?LV.done:0,(LV&&LV.total)||13,'Step 2 of 2: loading the latest candles');
- else if(LV.running)sh=pbar(LV.done,LV.total,'Refreshing latest candles');
- if(LV&&LV.updated&&!(bs.status==='running'))sh+='<div class="s" style="cursor:default;font-size:12px;color:var(--mut)">Updated '+ago((Date.now()-LV.updated)/1000)+' · refreshes every minute · ranked by the low end of each strategy\'s average trade</div>';
- if(errs.length)sh+='<div class="s err" style="cursor:default;font-size:12px">No live data for: '+errs.map(([k,v])=>esc(k)+' ('+esc(v.slice(0,40))+')').join(', ')+'</div>';
- $('dstatus').innerHTML=sh;
- $('dselrow').style.display=syms.length?'':'none';
- if(!syms.length){$('dlist').innerHTML='';$('dfoot').innerHTML='';return}
- const allS=syms.map(d=>d);
- $('dstr').innerHTML=(DT.strategies||[]).map(x=>'<span class="chip '+(HIDS.has(x.id)?'':'on')+'" onclick="tgSt(\''+x.id+'\')">'+esc(x.name)+'</span>').join('');
- syms=syms.map(d=>({...d,ranked:d.ranked.filter(x=>!HIDS.has(x.id))}));
- $('dchips').innerHTML=allS.map(d=>'<span class="chip '+(HID.has(d.sym)?'':'on')+'" onclick="tgMk(\''+d.sym+'\')">'+esc(d.sym)+'</span>'+(d.custom?'<span class="chip" style="padding:0 10px" onclick="rmMk(\''+d.sym+'\')" title="Remove">×</span>':'')).join('');
- if(HIDS.size&&syms.every(d=>!d.ranked.length)){$('dlist').innerHTML='<div class="s" style="cursor:default">No strategies selected. Open "Markets &amp; strategies" and pick at least one.</div>';$('dfoot').innerHTML='';return}
- syms=syms.filter(d=>!HID.has(d.sym));
- if(!syms.length){$('dlist').innerHTML='<div class="s" style="cursor:default">All markets are hidden. Tap "Choose markets" to show some.</div>';$('dfoot').innerHTML='';return}
- syms.sort((a,b)=>(b.ranked[0].lb)-(a.ranked[0].lb));
- if(!syms.find(d=>d.sym===lsym))lsym=syms[0].sym;
- const money=v=>(v>=0?'+':'−')+'$'+Math.abs(v).toFixed(2);
- const card=(d)=>{const b=d.ranked[0],sig=d.ranked.filter(x=>x.signal&&x.edge);
-  const rg=d.regime==='trend'?'Trending '+(d.bias==='up'?'up':'down'):d.regime==='range'?'Ranging':'Unclear';
-  const badge=d.stale?'<span class="tilt ne">● market closed or data stale ('+ago(d.age)+')</span>':sig.length?'<span class="tilt '+(sig[0].signal>0?'up':'dn')+'">'+(sig[0].signal>0?'▲ LONG':'▼ SHORT')+' signal now: '+esc(sig[0].name)+'</span>':'<span class="tilt ne">● no fresh signal this bar</span>';
-  return '<div class="s" style="cursor:default"><div class="top"><span class="nm">'+esc(d.sym)+' · $'+(d.price>=100?d.price.toFixed(2):d.price.toPrecision(4))+'</span><span style="font-size:12px;color:var(--mut)">'+rg+' · ADX '+d.adx.toFixed(0)+'</span></div>'
-  +(b.edge?'<div class="m"><span>Best fit now <b>'+esc(b.name)+'</b></span></div><div class="m"><span>Win rate <b>'+pc(b.winRate,0)+'</b></span><span>Trades <b>'+b.n+'</b></span><span>Expected <b class="'+(b.expectancy>=0?'up':'dn')+'">'+money(bet*b.expectancy)+'</b> on $'+bet.toFixed(0)+'</span></div>':'<div class="m"><span><b>No clear edge right now.</b> No strategy has a positive low-end result in this regime.</span></div>')
-  +'<div style="margin-top:4px">'+badge+'</div></div>'};
- const d=syms.find(x=>x.sym===lsym);
- const sig=syms.map(x=>x.sym).join(',');const sel=$('dsel');if(sel.dataset.sig!==sig||sel.dataset.cls!==dcls){sel.innerHTML=syms.map(x=>'<option value="'+esc(x.sym)+'">'+esc(x.sym)+'</option>').join('');sel.dataset.sig=sig;sel.dataset.cls=dcls}sel.value=lsym;
- $('dlist').innerHTML=card(d);
- const rk=[...d.ranked].sort((a,b)=>lsort==='wr'?b.winRate-a.winRate:lsort==='ex'?b.expectancy-a.expectancy:b.lb-a.lb);
- $('ddetail').innerHTML='<div class="nm">'+esc(d.sym)+' · strategies ranked for '+(d.regime==='trend'?'a trending':d.regime==='range'?'a ranging':'the current')+' market</div>'
-  +rk.map((x,k)=>{const sg=x.signal?'<span class="tilt '+(x.signal>0?'up':'dn')+'">'+(x.signal>0?'▲ LONG':'▼ SHORT')+' fired on the latest bar</span>':'';
-   return '<div style="border-top:1px solid var(--bd);padding:8px 0;font-size:13px"><div class="top"><span class="nm">'+(k+1)+'. '+esc(x.name)+'</span><span class="tilt '+(x.edge?'up':'ne')+'">'+(x.edge?'▲ edge':'● no clear edge')+'</span></div>'
-   +'<div class="m"><span>Win rate <b>'+pc(x.winRate,0)+'</b></span><span>Trades <b>'+x.n+'</b></span><span>Avg trade <b class="'+(x.expectancy>=0?'up':'dn')+'">'+(x.expectancy>=0?'+':'')+pc(x.expectancy,2)+'</b></span><span>'+money(bet*x.expectancy)+'</span></div>'
-   +'<div style="color:var(--mut)">'+esc(x.status)+'</div><div style="color:var(--mut);font-size:12px">Based on '+esc(x.basis)+' trades</div>'+sg+'</div>'}).join('');
- $('dfoot').innerHTML='Live prices: '+(dcls==='crypto'?'Coinbase':'Yahoo Finance (can lag a few minutes; stocks only trade US market hours)')+'. A signal means the strategy rule fired on the last closed bar; the backtest would enter at the next bar\'s open. Regime-specific numbers come from about 60 days of history and can rest on few trades, so check the trade count. "No clear edge" is a normal, common answer. Past results do not predict future ones. Not financial advice.';
+function pbar(done,total,label,unit){const p=total?Math.min(100,Math.round(done/total*100)):0;return '<div class="s" style="cursor:default"><div class="top"><b>'+label+'</b><span style="white-space:nowrap">'+p+'%</span></div><div class="pbar"><i style="width:'+p+'%"></i></div><div style="font-size:12px;color:var(--mut)">'+done+' of '+total+' '+unit+'</div></div>'}
+function drawRes(){
+ const bar=$('dbar'),R=$('dres');
+ if(!D.opts){bar.style.display='none';R.innerHTML='';return}
+ const miss=[];if(!(D.cls&&D.sym))miss.push('a market');if(!D.tf)miss.push('a time frame');if(!D.sel.size)miss.push('at least one strategy');
+ if(miss.length){bar.style.display='none';R.innerHTML='<div class="s" style="cursor:default;color:var(--mut)">Still needed: <b>'+miss.join(', ')+'</b>. Results load once all three are chosen.</div>';return}
+ const a=D.an;
+ if(!a){bar.style.display='none';R.innerHTML=pbar(0,1,'Starting…','');return}
+ if(a.status==='loading'){bar.style.display='none';R.innerHTML=a.step==='backtest'?pbar(a.done,a.total,'Backtesting strategies on '+esc(a.sym)+' '+esc(a.tf),'strategies'):pbar(a.done,a.total,'Downloading '+esc(a.sym)+' '+esc(a.tf)+' candles','requests');return}
+ if(a.status==='error'){bar.style.display='none';R.innerHTML='<div class="s err" style="cursor:default"><b>Could not load '+esc(a.sym||D.sym)+'</b><div style="margin-top:4px;font-size:13px">'+esc(a.error||'Unknown error')+'</div></div>';return}
+ const L=a.live;if(L.error){bar.style.display='none';R.innerHTML='<div class="s err" style="cursor:default">'+esc(L.error)+'</div>';return}
+ bar.style.display='';const bet=Math.max(1,parseFloat($('damt').value)||0);
+ $('dsorts').innerHTML=[['lb','Best chances'],['wr','Highest win rate'],['ex','Best expectancy']].map(([k,l])=>chip(D.sort===k,"setSort('"+k+"')",l)).join('');
+ const meta=Object.fromEntries(D.opts.strategies.map(s=>[s.id,s])),money=v=>(v>=0?'+':'−')+'$'+Math.abs(v).toFixed(2);
+ const rk0=L.ranked.filter(x=>D.sel.has(x.id)),rk=[...rk0].sort((x,y)=>D.sort==='wr'?y.winRate-x.winRate:D.sort==='ex'?y.expectancy-x.expectancy:y.lb-x.lb);
+ const b=rk0[0],sig=rk0.filter(x=>x.signal&&x.edge),rg=L.regime==='trend'?'Trending '+(L.bias==='up'?'up':'down'):L.regime==='range'?'Ranging':'Unclear';
+ const badge=L.stale?'<span class="tilt ne">● market closed or data stale ('+ago(L.age)+')</span>':sig.length?'<span class="tilt '+(sig[0].signal>0?'up':'dn')+'">'+(sig[0].signal>0?'▲ LONG':'▼ SHORT')+' signal now: '+esc(sig[0].name)+'</span>':'<span class="tilt ne">● no fresh signal on the last '+esc(a.tf)+' bar</span>';
+ const card='<div class="s" style="cursor:default"><div class="top"><span class="nm">'+esc(a.sym)+' · '+esc(a.tf)+' · $'+(L.price>=100?L.price.toFixed(2):L.price.toPrecision(4))+'</span><span style="font-size:12px;color:var(--mut)">'+rg+' · ADX '+L.adx.toFixed(0)+'</span></div>'
+  +(b&&b.edge?'<div class="m"><span>Best fit now <b>'+esc(b.name)+'</b></span></div><div class="m"><span>Win rate <b>'+pc(b.winRate,0)+'</b></span><span>Trades <b>'+b.n+'</b></span><span>Expected <b class="'+(b.expectancy>=0?'up':'dn')+'">'+money(bet*b.expectancy)+'</b> on $'+bet.toFixed(0)+'</span></div>':'<div class="m"><span><b>No clear edge right now</b> among your selected strategies.</span></div>')
+  +'<div style="margin-top:4px">'+badge+'</div></div>';
+ const rows=rk.map((x,k)=>{const sg=x.signal?'<span class="tilt '+(x.signal>0?'up':'dn')+'">'+(x.signal>0?'▲ LONG':'▼ SHORT')+' fired on the latest bar</span>':'';
+  return '<div style="border-top:1px solid var(--bd);padding:8px 0;font-size:13px"><div class="top"><span class="nm">'+(k+1)+'. '+esc(x.name)+'</span><span class="tilt '+(x.edge?'up':'ne')+'">'+(x.edge?'▲ edge':'● no clear edge')+'</span></div>'
+  +'<div class="m"><span>Win rate <b>'+pc(x.winRate,0)+'</b></span><span>Trades <b>'+x.n+'</b></span><span>Avg trade <b class="'+(x.expectancy>=0?'up':'dn')+'">'+(x.expectancy>=0?'+':'')+pc(x.expectancy,2)+'</b></span><span>'+money(bet*x.expectancy)+'</span></div>'
+  +'<div style="color:var(--mut)">'+esc(x.status)+'</div><div style="color:var(--mut);font-size:12px">Based on '+esc(x.basis)+' trades</div>'+sg
+  +'<details data-id="'+x.id+'" '+(D.open[x.id]?'open':'')+' ontoggle="D.open[this.dataset.id]=this.open" style="margin-top:4px"><summary style="color:var(--b);cursor:pointer;font-size:12px">How it works</summary><div style="color:var(--mut);margin-top:4px">'+esc((meta[x.id]||{}).desc||'')+'</div></details></div>'}).join('');
+ const S=a.samples||{},days=S.from?Math.max(1,Math.round((S.to-S.from)/86400)):0,fmt=t=>new Date(t*1000).toLocaleDateString();
+ const warn=(D.tf==='1m'||D.tf==='3m')?' The free feeds only keep about 5 days of 1- and 3-minute candles, so these results rest on very little history.':'';
+ const foot='<div class="foot">Data: '+(a.cls==='crypto'?'Coinbase':'Yahoo Finance (can lag a few minutes; stocks only trade US market hours)')+', '+(S.bars||0)+' '+esc(a.tf)+' candles, '+(S.from?fmt(S.from)+' to '+fmt(S.to)+' ('+days+' days)':'')+'. Costs charged: '+(a.cost*100).toFixed(2)+'% per side. Long and short, flat by day end (stocks: US session; crypto: UTC day). A signal means the rule fired on the last closed bar; the backtest enters at the next bar\'s open. Regime-specific numbers can rest on few trades, so check the trade count.'+warn+' Updated '+ago(a.serverNow-(a.liveAt/1000))+(a.refreshError?' (refresh failed: '+esc(a.refreshError)+')':'')+'. Past results do not predict future ones. Not financial advice.</div>';
+ R.innerHTML=card+'<div class="panel"><div class="nm">Strategies ranked for '+(L.regime==='trend'?'a trending':L.regime==='range'?'a ranging':'the current')+' market</div>'+(rows||'<div style="color:var(--mut)">Nothing selected.</div>')+'</div>'+foot;
 }
-$('damt').addEventListener('input',drawD);
+function drawD(){drawSteps();drawRes()}
+$('damt').addEventListener('input',drawRes);
 async function pullBtc(){try{BTC=await (await fetch('/api/btc')).json();}catch(e){}special()}
 
 function liveHtml(s){

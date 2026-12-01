@@ -1,16 +1,26 @@
-// 15-minute day-trading backtester for crypto and stocks.
+// Day-trading backtester for crypto and stocks, on demand for one market + time frame.
 // Rules: signal on a bar's close -> enter at the NEXT bar's open (no lookahead);
 // stops/targets are checked against each bar's high/low (stop wins if both hit);
 // every position is flat by the end of its trading day; costs are charged per side.
-const HEADERS = { "User-Agent": "Mozilla/5.0 (compatible; KalshCow/0.4)", Accept: "application/json" };
+const HEADERS = { "User-Agent": "Mozilla/5.0 (compatible; KalshCow/0.5)", Accept: "application/json" };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const tick = () => new Promise((r) => setImmediate(r));
 
-export const CRYPTO = ["BTC-USD", "ETH-USD", "SOL-USD", "XRP-USD", "DOGE-USD"];
-export const STOCKS = ["SPY", "QQQ", "AAPL", "MSFT", "NVDA", "TSLA", "AMD", "AMZN"];
-export const extra = { crypto: [], stocks: [] }; // user-added symbols (analysed per symbol, not pooled)
-export const symRes = {}; // symbol -> { strategyId: { all, trend, range } }
-export const MAX_EXTRA = 12;
+export const CRYPTO = ["BTC-USD", "ETH-USD", "SOL-USD", "XRP-USD", "DOGE-USD", "ADA-USD", "AVAX-USD", "LINK-USD"];
+export const STOCKS = ["SPY", "QQQ", "AAPL", "MSFT", "NVDA", "TSLA", "AMD", "AMZN", "META", "GOOGL"];
 export const COST = { crypto: 0.001, stocks: 0.0002 }; // per side, as a fraction (0.10% / 0.02%)
+// Each time frame is built from the finest candles the free feeds offer (1/5/15/60 min) and merged up when needed.
+// History depth shrinks for fast frames because the feeds only keep a few days of 1-minute bars.
+export const TFS = [
+  { id: "1m", min: 1, src: 1, k: 1, days: { crypto: 5, stocks: 5 } },
+  { id: "3m", min: 3, src: 1, k: 3, days: { crypto: 5, stocks: 5 } },
+  { id: "5m", min: 5, src: 5, k: 1, days: { crypto: 14, stocks: 30 } },
+  { id: "10m", min: 10, src: 5, k: 2, days: { crypto: 14, stocks: 30 } },
+  { id: "15m", min: 15, src: 15, k: 1, days: { crypto: 60, stocks: 60 } },
+  { id: "30m", min: 30, src: 15, k: 2, days: { crypto: 60, stocks: 60 } },
+  { id: "45m", min: 45, src: 15, k: 3, days: { crypto: 60, stocks: 60 } },
+  { id: "1h", min: 60, src: 60, k: 1, days: { crypto: 120, stocks: 120 } }
+];
 
 // ---------------- data feeds (public, no keys) ----------------
 async function getJson(url) {
@@ -31,33 +41,35 @@ async function getJson(url) {
 }
 
 // Coinbase Exchange candles: [time, low, high, open, close, volume], max 300 per call.
-export async function fetchCrypto(product, days = 60) {
-  const end = Math.floor(Date.now() / 1000), start = end - days * 86400, step = 300 * 900;
-  const out = new Map();
+async function cbRange(product, gran, startSec, endSec) {
+  const rows = await getJson(`https://api.exchange.coinbase.com/products/${product}/candles?granularity=${gran}&start=${new Date(startSec * 1000).toISOString()}&end=${new Date(endSec * 1000).toISOString()}`);
+  if (!Array.isArray(rows)) throw new Error("unexpected Coinbase response");
+  return rows.filter((r) => Array.isArray(r) && r.length >= 6).map((r) => ({ t: r[0], o: +r[3], h: +r[2], l: +r[1], c: +r[4], v: +r[5] }));
+}
+export async function fetchCrypto(product, days, srcMin, onPage = () => {}) {
+  const gran = srcMin * 60, end = Math.floor(Date.now() / 1000), start = end - days * 86400, step = 300 * gran, out = new Map();
+  const pages = Math.ceil((end - start) / step); let n = 0;
   for (let s = start; s < end; s += step) {
-    const e = Math.min(s + step, end);
-    const url = `https://api.exchange.coinbase.com/products/${product}/candles?granularity=900&start=${new Date(s * 1000).toISOString()}&end=${new Date(e * 1000).toISOString()}`;
-    const rows = await getJson(url);
-    if (!Array.isArray(rows)) throw new Error("unexpected Coinbase response");
-    for (const r of rows) if (Array.isArray(r) && r.length >= 6) out.set(r[0], { t: r[0], o: +r[3], h: +r[2], l: +r[1], c: +r[4], v: +r[5] });
-    await sleep(200);
+    for (const c of await cbRange(product, gran, s, Math.min(s + step, end))) out.set(c.t, c);
+    onPage(++n, pages); await sleep(150);
   }
   return [...out.values()].sort((a, b) => a.t - b.t);
 }
-
-// Yahoo chart API (unofficial): regular-session 15m bars, about 60 days.
-export async function fetchStock(symbol) {
-  const j = await getJson(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=15m&range=60d&includePrePost=false`);
-  const r = j?.chart?.result?.[0];
-  const q = r?.indicators?.quote?.[0];
-  if (!r || !q || !Array.isArray(r.timestamp)) throw new Error("unexpected Yahoo response");
+export async function recentCrypto(product, srcMin) {
+  const gran = srcMin * 60, end = Math.floor(Date.now() / 1000);
+  return cbRange(product, gran, end - 290 * gran, end);
+}
+// Yahoo chart API (unofficial): regular-session bars.
+async function yahoo(symbol, srcMin, range) {
+  const j = await getJson(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(symbol)}?interval=${srcMin}m&range=${range}&includePrePost=false`);
+  const r = j?.chart?.result?.[0], q = r?.indicators?.quote?.[0];
+  if (!r || !q || !Array.isArray(r.timestamp)) throw new Error(j?.chart?.error?.description || "unexpected Yahoo response");
   const out = [];
-  r.timestamp.forEach((t, i) => {
-    const o = q.open[i], h = q.high[i], l = q.low[i], c = q.close[i];
-    if ([o, h, l, c].every((x) => x !== null && x !== undefined && Number.isFinite(x))) out.push({ t, o, h, l, c, v: q.volume?.[i] || 0 });
-  });
+  r.timestamp.forEach((t, i) => { const o = q.open[i], h = q.high[i], l = q.low[i], c = q.close[i]; if ([o, h, l, c].every((x) => x !== null && x !== undefined && Number.isFinite(x))) out.push({ t, o, h, l, c, v: q.volume?.[i] || 0 }); });
   return out;
 }
+export const fetchStock = (symbol, days, srcMin, onPage = () => {}) => yahoo(symbol, srcMin, days > 60 ? "6mo" : days + "d").then((r) => { onPage(1, 1); return r; });
+export const recentStock = (symbol, srcMin) => yahoo(symbol, srcMin, srcMin === 1 ? "1d" : "5d");
 
 const nyFmt = new Intl.DateTimeFormat("en-CA", { timeZone: "America/New_York", year: "numeric", month: "2-digit", day: "2-digit" });
 export const dayOfCrypto = (t) => Math.floor(t / 86400);
@@ -213,33 +225,34 @@ const barDesc = (c) => { const r = rngOf(c); if (!(r > 0)) return "flat bar"; co
 // prepare(ctx) returns { entry(i)->+1|-1|0, exit?(i,pos)->bool, stopATR? | stopPrice?(i,dir,entry), targetR?, oncePerDay? }
 export const STRATEGIES = [
   {
-    id: "ema_cross", name: "EMA 9/21 crossover", classes: ["crypto", "stocks"],
+    id: "ema_cross", group: "indicator", name: "EMA 9/21 crossover", classes: ["crypto", "stocks"],
     desc: "Trend following. Long when the 9 EMA crosses above the 21 EMA, short on the reverse. Exit on the opposite cross. Stop 1.5 ATR.",
     prepare({ closes }) { const f = ema(closes, 9), s = ema(closes, 21); return { stopATR: 1.5, entry: (i) => (crossUp(f, s, i) ? 1 : crossDn(f, s, i) ? -1 : 0), exit: (i, p) => (p.dir > 0 ? crossDn(f, s, i) : crossUp(f, s, i)) }; }
   },
   {
-    id: "rsi_reversion", name: "RSI(14) reversion", classes: ["crypto", "stocks"],
+    id: "rsi_reversion", group: "indicator", name: "RSI(14) reversion", classes: ["crypto", "stocks"],
     desc: "Counter-trend. Long when RSI climbs back above 30, short when it falls back below 70. Exit when RSI returns to 55 (long) or 45 (short). Stop 2 ATR.",
     prepare({ closes }) { const r = rsi(closes, 14); return { stopATR: 2, entry: (i) => (i > 0 && r[i - 1] < 30 && r[i] >= 30 ? 1 : i > 0 && r[i - 1] > 70 && r[i] <= 70 ? -1 : 0), exit: (i, p) => (p.dir > 0 ? r[i] >= 55 : r[i] <= 45) }; }
   },
   {
-    id: "bollinger_reversion", name: "Bollinger band reversion", classes: ["crypto", "stocks"],
+    id: "bollinger_reversion", group: "indicator", name: "Bollinger band reversion", classes: ["crypto", "stocks"],
     desc: "Fade stretches. Long when price closes back inside the lower 20/2 band, short when it closes back inside the upper band. Exit at the middle band. Stop 2 ATR.",
     prepare({ closes }) { const b = boll(closes, 20, 2); return { stopATR: 2, entry: (i) => (i > 0 && closes[i - 1] < b.lo[i - 1] && closes[i] >= b.lo[i] ? 1 : i > 0 && closes[i - 1] > b.up[i - 1] && closes[i] <= b.up[i] ? -1 : 0), exit: (i, p) => (p.dir > 0 ? closes[i] >= b.mid[i] : closes[i] <= b.mid[i]) }; }
   },
   {
-    id: "vwap_pullback", name: "VWAP pullback with trend", classes: ["crypto", "stocks"],
+    id: "vwap_pullback", group: "indicator", name: "VWAP pullback with trend", classes: ["crypto", "stocks"],
     desc: "With the trend (20 EMA vs 50 EMA), buy when price reclaims the day's VWAP from below, short when it loses VWAP from above. Stop 1.5 ATR, target 2R.",
     prepare({ closes, candles, days }) { const v = vwap(candles, days), e20 = ema(closes, 20), e50 = ema(closes, 50); return { stopATR: 1.5, targetR: 2, entry: (i) => (crossUp(closes, v, i) && e20[i] > e50[i] ? 1 : crossDn(closes, v, i) && e20[i] < e50[i] ? -1 : 0) }; }
   },
   {
-    id: "opening_range", name: "Opening range breakout (first 30 min)", classes: ["crypto", "stocks"],
-    desc: "Mark the high and low of the first two 15-minute bars of the day (stocks: 9:30 ET, crypto: 00:00 UTC). Trade the first close beyond it, one trade per day. Stop at the other side of the range, target 2R.",
-    prepare({ candles, days }) {
+    id: "opening_range", group: "indicator", name: "Opening range breakout (first 30 min)", classes: ["crypto", "stocks"],
+    desc: "Mark the high and low of the first 30 minutes of the day (stocks: 9:30 ET, crypto: 00:00 UTC). Trade the first close beyond it, one trade per day. Stop at the other side of the range, target 2R.",
+    prepare({ candles, days, tf = 15 }) {
+      const nb = Math.max(1, Math.round(30 / tf));
       const hi = NaNs(candles.length), lo = NaNs(candles.length), idx = []; let cur = null, k = 0, h = -Infinity, l = Infinity;
       for (let i = 0; i < candles.length; i++) {
         if (days[i] !== cur) { cur = days[i]; k = 0; h = -Infinity; l = Infinity; }
-        if (k < 2) { h = Math.max(h, candles[i].h); l = Math.min(l, candles[i].l); }
+        if (k < nb) { h = Math.max(h, candles[i].h); l = Math.min(l, candles[i].l); }
         else { hi[i] = h; lo[i] = l; }
         idx.push(k++);
       }
@@ -247,12 +260,12 @@ export const STRATEGIES = [
     }
   },
   {
-    id: "donchian_breakout", name: "20-bar breakout", classes: ["crypto", "stocks"],
+    id: "donchian_breakout", group: "indicator", name: "20-bar breakout", classes: ["crypto", "stocks"],
     desc: "Momentum. Long on a close above the prior 20-bar high, short below the prior 20-bar low. Exit on a close beyond the opposite 10-bar extreme. Stop 2 ATR.",
     prepare({ candles, closes }) { const h20 = prevHigh(candles, 20), l20 = prevLow(candles, 20), h10 = prevHigh(candles, 10), l10 = prevLow(candles, 10); return { stopATR: 2, entry: (i) => (closes[i] > h20[i] ? 1 : closes[i] < l20[i] ? -1 : 0), exit: (i, p) => (p.dir > 0 ? closes[i] < l10[i] : closes[i] > h10[i]) }; }
   },
   {
-    id: "macd_trend", name: "MACD cross with 200 EMA filter", classes: ["crypto", "stocks"],
+    id: "macd_trend", group: "indicator", name: "MACD cross with 200 EMA filter", classes: ["crypto", "stocks"],
     desc: "Long on a MACD(12,26,9) bullish cross while price is above its 200 EMA, short on a bearish cross below it. Exit on the opposite cross. Stop 2 ATR.",
     prepare({ closes }) {
       const f = ema(closes, 12), s = ema(closes, 26), m = f.map((x, i) => x - s[i]), sig = ema(m.map((x) => (Number.isFinite(x) ? x : NaN)), 9), e200 = ema(closes, 200);
@@ -260,42 +273,42 @@ export const STRATEGIES = [
     }
   },
   {
-    id: "adx_pullback", name: "ADX trend pullback", classes: ["crypto", "stocks"],
+    id: "adx_pullback", group: "indicator", name: "ADX trend pullback", classes: ["crypto", "stocks"],
     desc: "Only when ADX(14) is above 25. In an up-trend (+DI over -DI) buy when RSI recovers above 45; in a down-trend short when RSI falls back below 55. Stop 1.5 ATR, target 2R.",
     prepare({ closes, candles }) { const a = adx(candles, 14), r = rsi(closes, 14); return { stopATR: 1.5, targetR: 2, entry: (i) => (a.adx[i] > 25 && a.pdi[i] > a.mdi[i] && i > 0 && r[i - 1] < 45 && r[i] >= 45 ? 1 : a.adx[i] > 25 && a.mdi[i] > a.pdi[i] && i > 0 && r[i - 1] > 55 && r[i] <= 55 ? -1 : 0) }; }
   }
   ,{
-    id: "supertrend", name: "Supertrend (10, 3)", classes: ["crypto", "stocks"],
+    id: "supertrend", group: "indicator", name: "Supertrend (10, 3)", classes: ["crypto", "stocks"],
     desc: "Trend following. Long when price closes above the Supertrend line (ATR 10 x 3) and it flips up, short when it flips down. Exit on the next flip. Stop 3 ATR.",
     prepare({ candles }) { const t = supertrend(candles, 10, 3); return { stopATR: 3, entry: (i) => (i > 0 && t.dir[i - 1] === -1 && t.dir[i] === 1 ? 1 : i > 0 && t.dir[i - 1] === 1 && t.dir[i] === -1 ? -1 : 0), exit: (i, p) => (p.dir > 0 ? t.dir[i] === -1 : t.dir[i] === 1) }; }
   },
   {
-    id: "stoch_reversion", name: "Stochastic (14,3,3) reversal", classes: ["crypto", "stocks"],
+    id: "stoch_reversion", group: "indicator", name: "Stochastic (14,3,3) reversal", classes: ["crypto", "stocks"],
     desc: "Counter-trend. Long when %K crosses above %D while both are below 20 (oversold), short when %K crosses below %D above 80. Exit when %K crosses 50. Stop 2 ATR.",
     prepare({ candles }) { const st = stoch(candles, 14, 3); return { stopATR: 2, entry: (i) => (crossUp(st.k, st.d, i) && st.k[i] < 25 ? 1 : crossDn(st.k, st.d, i) && st.k[i] > 75 ? -1 : 0), exit: (i, p) => (p.dir > 0 ? st.k[i] >= 50 : st.k[i] <= 50) }; }
   }
   ,{
-    id: "hammer_star", name: "Hammer / shooting star", classes: ["crypto", "stocks"],
+    id: "hammer_star", group: "candle", name: "Hammer / shooting star", classes: ["crypto", "stocks"],
     desc: "Candlestick reversal. A hammer (long lower wick, small body) after a 1+ ATR decline goes long; a shooting star (long upper wick) after a 1+ ATR rally goes short. Stop 1.5 ATR, target 2R.",
     prepare({ candles, closes, atr: a }) { return { stopATR: 1.5, targetR: 2, entry: (i) => patHammer(candles, closes, a, i) }; }
   },
   {
-    id: "doji_reversal", name: "Doji reversal (confirmed)", classes: ["crypto", "stocks"],
+    id: "doji_reversal", group: "candle", name: "Doji reversal (confirmed)", classes: ["crypto", "stocks"],
     desc: "Candlestick reversal. After a 1+ ATR move, a doji (tiny body) followed by a bar that closes beyond it the other way. Needs confirmation, so it enters a bar later than the pattern. Stop 1.5 ATR, target 2R.",
     prepare({ candles, closes, atr: a }) { return { stopATR: 1.5, targetR: 2, entry: (i) => patDoji(candles, closes, a, i) }; }
   },
   {
-    id: "engulfing", name: "Engulfing candle", classes: ["crypto", "stocks"],
+    id: "engulfing", group: "candle", name: "Engulfing candle", classes: ["crypto", "stocks"],
     desc: "Candlestick reversal. A bullish engulfing bar after a decline goes long, a bearish engulfing bar after a rally goes short. Stop 1.5 ATR, target 2R.",
     prepare({ candles, closes, atr: a }) { return { stopATR: 1.5, targetR: 2, entry: (i) => patEngulf(candles, closes, a, i) }; }
   },
   {
-    id: "morning_evening_star", name: "Morning / evening star", classes: ["crypto", "stocks"],
+    id: "morning_evening_star", group: "candle", name: "Morning / evening star", classes: ["crypto", "stocks"],
     desc: "Three-candle reversal. A big down bar, a small indecision bar, then an up bar closing past the first bar's midpoint (morning star, long), or the mirror image (evening star, short). Stop 1.5 ATR, target 2R.",
     prepare({ candles, closes, atr: a }) { return { stopATR: 1.5, targetR: 2, entry: (i) => patStar(candles, closes, a, i) }; }
   },
   {
-    id: "fvg_retest", name: "Fair value gap retest", classes: ["crypto", "stocks"],
+    id: "fvg_retest", group: "candle", name: "Fair value gap retest", classes: ["crypto", "stocks"],
     desc: "Smart-money style. A 3-candle gap (imbalance) is left behind; when price returns into it the same day and closes back in the gap's direction, trade with the gap. Gaps expire after 24 bars or if price closes through them. Stop 1.5 ATR, target 2R.",
     prepare({ candles, days, atr: a }) { const g = fvgScan(candles, days, a); return { stopATR: 1.5, targetR: 2, entry: (i) => g.sig[i] }; }
   }
@@ -305,9 +318,9 @@ const symStats = (tr) => ({ all: stats(tr), trend: stats(tr.filter((t) => t.reg 
 export const regimeOf = (a) => (Number.isFinite(a) ? (a >= 25 ? "trend" : "range") : "n/a");
 
 // ---------------- engine ----------------
-export function simulate(candles, strat, { cost, dayOf }) {
+export function simulate(candles, strat, { cost, dayOf, tf = 15 }) {
   const n = candles.length, days = candles.map((c) => dayOf(c.t)), closes = candles.map((c) => c.c), atrA = atr(candles, 14);
-  const S = strat.prepare({ candles, closes, days, atr: atrA }); const adxA = adx(candles, 14).adx;
+  const S = strat.prepare({ candles, closes, days, atr: atrA, tf }); const adxA = adx(candles, 14).adx;
   const trades = []; let pos = null; const tradedDay = new Set();
   const close = (i, price) => { trades.push({ t0: pos.t0, t1: candles[i].t, dir: pos.dir, reg: pos.reg, ret: pos.dir * (price / pos.entry - 1) - 2 * cost }); pos = null; };
   for (let i = 0; i < n; i++) {
@@ -364,71 +377,7 @@ export function curve(trades, points = 90) {
   return out;
 }
 
-// ---------------- orchestration ----------------
-export const state = { status: "idle", done: 0, total: 0, started: 0, finished: 0, error: null, errors: {}, counts: {}, from: null, to: null };
-export let results = { crypto: {}, stocks: {} };
-export const store = new Map(); // symbol -> candles (kept for live scoring)
-
-export async function run({ fetchers = { crypto: fetchCrypto, stocks: fetchStock } } = {}) {
-  if (state.status === "running") return;
-  const jobs = [...CRYPTO.map((s) => ["crypto", s, false]), ...STOCKS.map((s) => ["stocks", s, false]), ...extra.crypto.map((s) => ["crypto", s, true]), ...extra.stocks.map((s) => ["stocks", s, true])];
-  Object.assign(state, { status: "running", done: 0, total: jobs.length, started: Date.now(), error: null, errors: {}, counts: {}, from: null, to: null });
-  const pooled = { crypto: {}, stocks: {} }, perSym = { crypto: {}, stocks: {} };
-  for (const s of STRATEGIES) for (const k of ["crypto", "stocks"]) { pooled[k][s.id] = []; perSym[k][s.id] = {}; }
-  try {
-    for (const [cls, sym, isExtra] of jobs) {
-      try {
-        const cs = await fetchers[cls](sym);
-        if (cs.length < 300) throw new Error("only " + cs.length + " candles returned");
-        state.counts[sym] = cs.length; store.set(sym, new Map(cs.map((c) => [c.t, c])));
-        state.from = Math.min(state.from ?? Infinity, cs[0].t); state.to = Math.max(state.to ?? 0, cs[cs.length - 1].t);
-        const cfg = { cost: COST[cls], dayOf: cls === "crypto" ? dayOfCrypto : dayOfStock };
-        for (const s of STRATEGIES) {
-          if (!s.classes.includes(cls)) continue;
-          const tr = simulate(cs, s, cfg);
-          (symRes[sym] ||= {})[s.id] = symStats(tr);
-          if (!isExtra) { pooled[cls][s.id].push(...tr); perSym[cls][s.id][sym] = stats(tr); }
-        }
-      } catch (e) { state.errors[sym] = String(e.message || e).slice(0, 200); }
-      state.done++;
-    }
-    const out = { crypto: {}, stocks: {} };
-    for (const cls of ["crypto", "stocks"]) for (const s of STRATEGIES) {
-      if (!s.classes.includes(cls) || !pooled[cls][s.id].length) continue;
-      const P = pooled[cls][s.id];
-      out[cls][s.id] = { ...stats(P), curve: curve(P), symbols: perSym[cls][s.id], regimes: { trend: stats(P.filter((t) => t.reg === "trend")), range: stats(P.filter((t) => t.reg === "range")) } };
-    }
-    results = out;
-    state.status = Object.keys(out.crypto).length + Object.keys(out.stocks).length ? "done" : "error";
-    if (state.status === "error") state.error = "No symbols could be loaded: " + Object.entries(state.errors).slice(0, 2).map(([k, v]) => k + ": " + v).join("; ");
-  } catch (e) { state.status = "error"; state.error = String(e.message || e); }
-  state.finished = Date.now();
-}
-
-export function snapshot() {
-  return { state, cost: COST, strategies: STRATEGIES.map(({ id, name, desc, classes }) => ({ id, name, desc, classes })), results };
-}
-
-// ---------------- live scoring ----------------
-const BAR = 900, MIN_REGIME_N = 30, Z = 1.645;
-export const live = { updated: 0, error: null, errors: {}, data: {}, running: false, done: 0, total: CRYPTO.length + STOCKS.length, startedAt: 0 };
-const liveTotal = () => CRYPTO.length + STOCKS.length + extra.crypto.length + extra.stocks.length;
-
-async function recentCrypto(product) {
-  const end = Math.floor(Date.now() / 1000), start = end - 290 * BAR;
-  const rows = await getJson(`https://api.exchange.coinbase.com/products/${product}/candles?granularity=900&start=${new Date(start * 1000).toISOString()}&end=${new Date(end * 1000).toISOString()}`);
-  if (!Array.isArray(rows)) throw new Error("unexpected Coinbase response");
-  return rows.filter((r) => Array.isArray(r) && r.length >= 6).map((r) => ({ t: r[0], o: +r[3], h: +r[2], l: +r[1], c: +r[4], v: +r[5] }));
-}
-async function recentStock(symbol) {
-  const j = await getJson(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=15m&range=10d&includePrePost=false`);
-  const r = j?.chart?.result?.[0], q = r?.indicators?.quote?.[0];
-  if (!r || !q || !Array.isArray(r.timestamp)) throw new Error("unexpected Yahoo response");
-  const out = [];
-  r.timestamp.forEach((t, i) => { const o = q.open[i], h = q.high[i], l = q.low[i], c = q.close[i]; if ([o, h, l, c].every((x) => Number.isFinite(x))) out.push({ t, o, h, l, c, v: q.volume?.[i] || 0 }); });
-  return out;
-}
-
+// ---------------- status text ----------------
 function statusText(id, ctx, i) {
   const { closes, candles, days } = ctx, f = (x, d = 1) => (Number.isFinite(x) ? x.toFixed(d) : "n/a");
   switch (id) {
@@ -451,74 +400,105 @@ function statusText(id, ctx, i) {
   return "";
 }
 
-export function liveFor(sym, cls, nowSec = Date.now() / 1000) {
-  const m = store.get(sym); if (!m) return null;
-  const candles = [...m.values()].filter((c) => c.t + BAR <= nowSec).sort((a, b) => a.t - b.t); // closed bars only
-  if (candles.length < 220) return { sym, cls, error: "only " + candles.length + " closed bars available" };
-  const dayOf = cls === "crypto" ? dayOfCrypto : dayOfStock;
-  const closes = candles.map((c) => c.c), days = candles.map((c) => dayOf(c.t)), atrA = atr(candles, 14), li = candles.length - 1;
-  const a = adx(candles, 14), regime = regimeOf(a.adx[li]);
-  const age = nowSec - (candles[li].t + BAR), stale = age > 2 * BAR;
-  const ctx = { candles, closes, days, atr: atrA };
-  const ranked = [];
-  for (const s of STRATEGIES) {
-    if (!s.classes.includes(cls)) continue;
-    const R = results[cls]?.[s.id]; if (!R) continue;
-    const own = symRes[sym]?.[s.id]?.[regime], pr = R.regimes?.[regime];
-    let st, basis;
-    if (own && own.n >= MIN_REGIME_N) { st = own; basis = sym + " " + regime + " market"; }
-    else if (pr && pr.n >= MIN_REGIME_N) { st = pr; basis = "all " + cls + " in a " + regime + " market"; }
-    else { st = R; basis = "all conditions"; }
-    let signal = 0; try { signal = stale ? 0 : s.prepare(ctx).entry(li) || 0; } catch { signal = 0; }
-    const lb = st.expectancy - Z * (st.se || 0);
-    ranked.push({ id: s.id, name: s.name, signal, status: statusText(s.id, ctx, li), basis, n: st.n, winRate: st.winRate, expectancy: st.expectancy, avgWin: st.avgWin, avgLoss: st.avgLoss, lb, edge: lb > 0 });
+// ---------------- aggregation (merge fine candles into the chosen time frame) ----------------
+export function aggregate(cs, k, srcSec, dayOf, isCrypto) {
+  if (k === 1) return cs.map((c) => ({ ...c, n: 1 }));
+  const out = [], span = k * srcSec; let cur = null, curKey = null, curDay = null, dayStart = 0;
+  for (const c of cs) {
+    const d = dayOf(c.t);
+    if (d !== curDay) { curDay = d; dayStart = isCrypto ? Math.floor(c.t / 86400) * 86400 : c.t; } // stocks: first bar of the session
+    const b = Math.floor((c.t - dayStart) / span), key = d + ":" + b;
+    if (key !== curKey) { cur = { t: dayStart + b * span, o: c.o, h: c.h, l: c.l, c: c.c, v: c.v || 0, n: 1 }; out.push(cur); curKey = key; }
+    else { cur.h = Math.max(cur.h, c.h); cur.l = Math.min(cur.l, c.l); cur.c = c.c; cur.v += c.v || 0; cur.n++; }
   }
-  ranked.sort((x, y) => y.lb - x.lb);
-  return { sym, cls, custom: extra[cls].includes(sym), price: candles[li].c, barT: candles[li].t, age, stale, regime, adx: a.adx[li], bias: a.pdi[li] > a.mdi[li] ? "up" : "down", best: ranked[0]?.edge ? ranked[0].id : null, ranked };
+  return out;
 }
+const dayFn = (cls) => (cls === "crypto" ? dayOfCrypto : dayOfStock);
+const closedBars = (e, nowSec) => aggregate([...e.src.values()].sort((a, b) => a.t - b.t), e.tf.k, e.tf.src * 60, dayFn(e.cls), e.cls === "crypto").filter((c) => c.t + e.tf.min * 60 <= nowSec);
 
-export async function refreshLive({ fetchers = { crypto: recentCrypto, stocks: recentStock }, nowSec } = {}) {
-  live.errors = {}; Object.assign(live, { running: true, done: 0, total: liveTotal(), startedAt: Date.now() });
-  for (const [cls, list] of [["crypto", [...CRYPTO, ...extra.crypto]], ["stocks", [...STOCKS, ...extra.stocks]]]) for (const sym of list) {
-    try {
-      const rows = await fetchers[cls](sym); let m = store.get(sym); if (!m) { m = new Map(); store.set(sym, m); }
-      for (const c of rows) m.set(c.t, c);
-      if (m.size > 6000) for (const k of [...m.keys()].sort((a, b) => a - b).slice(0, m.size - 6000)) m.delete(k);
-    } catch (e) { live.errors[sym] = String(e.message || e).slice(0, 160); }
-    live.done++; await sleep(cls === "crypto" ? 150 : 100);
-  }
-  const data = {};
-  for (const [cls, list] of [["crypto", [...CRYPTO, ...extra.crypto]], ["stocks", [...STOCKS, ...extra.stocks]]]) for (const sym of list) { const r = liveFor(sym, cls, nowSec); if (r) data[sym] = r; }
-  live.data = data; live.updated = Date.now(); live.running = false;
-}
-export function liveSnapshot() { return { updated: live.updated, running: live.running, done: live.done, total: live.total, errors: live.errors, haveBacktest: state.status === "done", data: live.data }; }
-
-// ---------------- user-chosen markets ----------------
 export function normalizeSymbol(raw, cls) {
   let s = String(raw || "").trim().toUpperCase().replace(/\s+/g, "");
-  if (cls === "crypto") { if (!s.includes("-")) s += "-USD"; return /^[A-Z0-9]{2,10}-(USD)$/.test(s) ? s : null; }
+  if (cls === "crypto") { if (!s.includes("-")) s += "-USD"; return /^[A-Z0-9]{2,10}-USD$/.test(s) ? s : null; }
   return /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s) ? s : null;
 }
-let adding = Promise.resolve();
-export function addSymbol(raw, cls, { fetchers = { crypto: fetchCrypto, stocks: fetchStock } } = {}) {
-  const job = adding.then(async () => {
-    if (!["crypto", "stocks"].includes(cls)) throw new Error("class must be crypto or stocks");
-    const sym = normalizeSymbol(raw, cls); if (!sym) throw new Error("That does not look like a valid " + (cls === "crypto" ? "coin (try BTC, LINK, AVAX)" : "ticker (try SPY, COIN, META)"));
-    if ([...CRYPTO, ...STOCKS, ...extra.crypto, ...extra.stocks].includes(sym)) return { sym, existed: true };
-    if (extra.crypto.length + extra.stocks.length >= MAX_EXTRA) throw new Error("Limit of " + MAX_EXTRA + " added markets reached. Remove one first.");
-    let cs; try { cs = await fetchers[cls](sym); } catch (e) { throw new Error("Could not load " + sym + ": " + String(e.message || e).slice(0, 100)); }
-    if (cs.length < 300) throw new Error(sym + " returned only " + cs.length + " 15-minute candles (need 300+). Check the symbol.");
-    const cfg = { cost: COST[cls], dayOf: cls === "crypto" ? dayOfCrypto : dayOfStock };
-    symRes[sym] = {}; for (const st of STRATEGIES) symRes[sym][st.id] = symStats(simulate(cs, st, cfg));
-    store.set(sym, new Map(cs.map((c) => [c.t, c])));
-    extra[cls].push(sym);
-    const r = liveFor(sym, cls); if (r) live.data[sym] = r;
-    return { sym, existed: false };
-  });
-  adding = job.catch(() => {});
-  return job;
+export const tfById = (id) => TFS.find((t) => t.id === id);
+export function options() {
+  return { tfs: TFS.map(({ id, min, days }) => ({ id, min, days })), strategies: STRATEGIES.map(({ id, name, desc, group }) => ({ id, name, desc, group })), symbols: { crypto: CRYPTO, stocks: STOCKS }, cost: COST };
 }
-export function removeSymbol(sym) {
-  for (const cls of ["crypto", "stocks"]) { const i = extra[cls].indexOf(sym); if (i >= 0) { extra[cls].splice(i, 1); store.delete(sym); delete symRes[sym]; delete live.data[sym]; return true; } }
-  return false;
+
+// ---------------- analysis cache: one entry per market + time frame, built only when asked ----------------
+const MIN_REGIME_N = 30, Z = 1.645, MAX_ENTRIES = 24, REBUILD_MS = 30 * 60 * 1000, REFRESH_MS = 45 * 1000;
+export const feeds = { fetchCrypto, fetchStock, recentCrypto, recentStock }; // overridable in tests
+export const cache = new Map();
+
+async function backtest(e, nowSec = Date.now() / 1000) {
+  const bars = closedBars(e, nowSec);
+  if (bars.length < 300) throw new Error("Only " + bars.length + " " + e.tf.id + " candles available for " + e.sym + " (need 300+). Check the symbol" + (e.cls === "stocks" ? "; stocks only trade US market hours." : "."));
+  const cfg = { cost: COST[e.cls], dayOf: dayFn(e.cls), tf: e.tf.min }, res = {};
+  e.step = "backtest"; e.done = 0; e.total = STRATEGIES.length;
+  for (const s of STRATEGIES) { res[s.id] = symStats(simulate(bars, s, cfg)); e.done++; await tick(); }
+  e.res = res; e.samples = { bars: bars.length, from: bars[0].t, to: bars[bars.length - 1].t };
+  e.builtAt = Date.now();
+}
+async function build(e) {
+  try {
+    e.step = "download"; e.done = 0; e.total = 1;
+    const rows = await feeds[e.cls === "crypto" ? "fetchCrypto" : "fetchStock"](e.sym, e.tf.days[e.cls], e.tf.src, (d, t) => { e.done = d; e.total = t; });
+    if (!rows.length) throw new Error("No candles returned for " + e.sym + ". Check the symbol.");
+    e.src = new Map(rows.map((c) => [c.t, c]));
+    await backtest(e);
+    e.liveAt = Date.now(); e.status = "ready";
+  } catch (err) { e.status = "error"; e.error = String(err.message || err).slice(0, 220); }
+}
+async function refresh(e) {
+  if (e.refreshing) return; e.refreshing = true;
+  try {
+    for (const c of await feeds[e.cls === "crypto" ? "recentCrypto" : "recentStock"](e.sym, e.tf.src)) e.src.set(c.t, c);
+    if (e.src.size > 40000) for (const k of [...e.src.keys()].sort((a, b) => a - b).slice(0, e.src.size - 40000)) e.src.delete(k);
+    e.liveAt = Date.now(); e.liveCache = null; e.refreshError = null;
+    if (Date.now() - e.builtAt > REBUILD_MS) await backtest(e);
+  } catch (err) { e.refreshError = String(err.message || err).slice(0, 160); e.liveAt = Date.now(); }
+  e.refreshing = false;
+}
+
+function statusCtx(bars, cls) { const closes = bars.map((c) => c.c), days = bars.map((c) => dayFn(cls)(c.t)); return { candles: bars, closes, days, atr: atr(bars, 14) }; }
+export function liveFor(e, nowSec = Date.now() / 1000) {
+  const bars = closedBars(e, nowSec);
+  if (bars.length < 220) return { error: "only " + bars.length + " closed candles available" };
+  const ctx = { ...statusCtx(bars, e.cls), tf: e.tf.min }, li = bars.length - 1, a = adx(bars, 14), regime = regimeOf(a.adx[li]);
+  const ranked = [];
+  for (const s of STRATEGIES) {
+    const R = e.res?.[s.id]; if (!R) continue;
+    const own = R[regime], useReg = own && own.n >= MIN_REGIME_N, st = useReg ? own : R.all;
+    let signal = 0; try { signal = s.prepare(ctx).entry(li) || 0; } catch { signal = 0; }
+    const lb = (st.n ? st.expectancy : 0) - Z * (st.se || 0);
+    ranked.push({ id: s.id, name: s.name, group: s.group, signal, status: statusText(s.id, ctx, li), basis: useReg ? regime + " market" : "all conditions", n: st.n, winRate: st.winRate || 0, expectancy: st.expectancy || 0, avgWin: st.avgWin || 0, avgLoss: st.avgLoss || 0, lb, edge: lb > 0 && st.n >= 10 });
+  }
+  ranked.sort((x, y) => y.lb - x.lb);
+  return { price: bars[li].c, barEnd: bars[li].t + e.tf.min * 60, regime, adx: a.adx[li], bias: a.pdi[li] > a.mdi[li] ? "up" : "down", ranked };
+}
+
+function payload(e) {
+  const base = { sym: e.sym, cls: e.cls, tf: e.tf.id };
+  if (e.status === "loading") return { ...base, status: "loading", step: e.step, done: e.done, total: e.total };
+  if (e.status === "error") { cache.delete(e.key); return { ...base, status: "error", error: e.error }; }
+  const now = Date.now() / 1000;
+  if (Date.now() - e.liveAt > REFRESH_MS) refresh(e);
+  if (!e.liveCache || e.liveCache.at !== e.liveAt) e.liveCache = { at: e.liveAt, val: liveFor(e, now) };
+  const v = e.liveCache.val, age = v.barEnd ? now - v.barEnd : 0, stale = age > 2 * e.tf.min * 60;
+  const live = v.error ? v : { ...v, age, stale, ranked: stale ? v.ranked.map((r) => ({ ...r, signal: 0 })) : v.ranked };
+  return { ...base, status: "ready", serverNow: now, builtAt: e.builtAt, liveAt: e.liveAt, refreshing: e.refreshing, refreshError: e.refreshError, samples: e.samples, cost: COST[e.cls], live };
+}
+export function getAnalysis(raw, cls, tfId) {
+  if (!["crypto", "stocks"].includes(cls)) throw new Error("Pick crypto or stocks.");
+  const tf = tfById(tfId); if (!tf) throw new Error("Unknown time frame.");
+  const sym = normalizeSymbol(raw, cls); if (!sym) throw new Error("That does not look like a valid " + (cls === "crypto" ? "coin (try BTC, LINK, AVAX)." : "ticker (try SPY, COIN, META)."));
+  const key = cls + "|" + sym + "|" + tf.id; let e = cache.get(key);
+  if (!e) {
+    if (cache.size >= MAX_ENTRIES) { const old = [...cache.values()].sort((a, b) => a.lastAccess - b.lastAccess)[0]; if (old) cache.delete(old.key); }
+    e = { key, sym, cls, tf, status: "loading", step: "download", done: 0, total: 1, lastAccess: 0, src: new Map(), res: null };
+    cache.set(key, e); build(e);
+  }
+  e.lastAccess = Date.now();
+  return payload(e);
 }
