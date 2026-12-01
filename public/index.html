@@ -27,6 +27,7 @@ svg{width:100%;height:auto;display:block}.panel{background:var(--card);border:1p
  <div id="sorts" class="row" style="margin:0"></div>
 </div>
 <div class="note" style="border-color:var(--b)" id="livenote"><b>Live odds:</b> connecting…</div>
+<div id="special"></div>
 <div id="list"></div>
 <div class="panel" id="detail"></div>
 <div class="foot">Fees estimated as 7% × P × (1−P) per contract for taker orders; maker (resting limit) orders assumed fee-free. Verify against Kalshi's current fee schedule. Top 10 strategies shown per category (same rule set for now; per-category ranking needs the backtest). Categories shown are samples; the app would load the live list from Kalshi's public API. Not financial advice; prediction markets can lose money.</div>
@@ -61,6 +62,7 @@ function draw(){
  <div class="m"><span>Win needed <b>${r.c.be.toFixed(1)}%</b></span><span>Win pays <b>+$${r.c.profit.toFixed(2)}</b></span><span>Lose <b>−$${r.c.cost.toFixed(2)}</b></span></div>
  <div style="margin-top:4px">${tilt(r.s[3])}</div>${liveHtml(r.s)}</div>`).join("");
  detail(calc(S[sel],bet),S[sel],bet);
+ if(typeof special==='function')special();
 }
 function detail(c,s,bet){
  const W=320,H=190,L=34,R=8,T=14,B=26,pw=W-L-R,ph=H-T-B;
@@ -85,6 +87,46 @@ function detail(c,s,bet){
 
 let LIVE={ts:0,markets:[],err:null},baseCats=CATS.slice();
 const money=c=>(c/100).toFixed(2);
+let BTC={spot:null};
+const ncdf=x=>{const t=1/(1+0.2316419*Math.abs(x)),d=0.3989423*Math.exp(-x*x/2),p=d*t*(0.3193815+t*(-0.3565638+t*(1.781478+t*(-1.821256+t*1.330274))));return x>0?1-p:p};
+function btcRows(bet){
+ if(!BTC.spot)return [];
+ const now=Date.now(),out=[];
+ for(const m of LIVE.markets){
+  if(!(m.evt||'').startsWith('KXBTCD')||!m.close)continue;
+  const T=(Date.parse(m.close)-now)/31536000000;
+  if(!(T>0)||T>7/365)continue;
+  const k=m.stype==='greater'?m.floor:m.stype==='less'?m.cap:null;
+  if(k==null)continue;
+  const sig=BTC.vol,d2=(Math.log(BTC.spot/k)-0.5*sig*sig*T)/(sig*Math.sqrt(T));
+  const pAbove=ncdf(d2),pYes=m.stype==='greater'?pAbove:1-pAbove;
+  for(const side of ['YES','NO']){
+   const price=side==='YES'?m.yes:m.no,pw=side==='YES'?pYes:1-pYes;
+   const c=calc(['',price,'taker'],bet);
+   out.push({m,side,k,price,pw,edge:(pw*100-c.be),c,hrs:T*8760});
+  }
+ }
+ return out;
+}
+function special(){
+ const el=$('special');
+ if(CATS[cat]!=='Crypto'){el.innerHTML='';return}
+ const bet=Math.max(1,parseFloat($('amt').value)||0);
+ if(!BTC.spot){el.innerHTML='<div class="panel"><b>Bitcoin</b><div class="m">live BTC price loading…</div></div>';return}
+ const rows=btcRows(bet).filter(r=>r.c.n>0);
+ const best=rows.filter(r=>r.edge>0).sort((a,b)=>b.edge-a.edge).slice(0,5);
+ const near=rows.filter(r=>r.side==='YES'&&Math.abs(Math.log(BTC.spot/r.k))<0.004).sort((a,b)=>a.hrs-b.hrs).slice(0,3);
+ const line=r=>'<div class="s" style="cursor:default"><div class="top"><span class="nm">'+r.side+' · BTC '+(r.m.stype==='greater'?'above':'below')+' $'+Math.round(r.k).toLocaleString()+'</span><span>'+r.hrs.toFixed(1)+'h left</span></div><div class="m"><span>Ask <b>$'+money(r.price)+'</b></span><span>Model win <b>'+(r.pw*100).toFixed(1)+'%</b></span><span>Needs <b>'+r.c.be.toFixed(1)+'%</b></span><span>Win pays <b>+$'+r.c.profit.toFixed(2)+'</b></span></div></div>';
+ el.innerHTML='<div class="panel"><div class="top"><span class="nm">Bitcoin</span><span style="font-size:20px;font-weight:700">$'+BTC.spot.toLocaleString(undefined,{maximumFractionDigits:0})+'</span></div>'
+ +'<div class="m"><span>'+BTC.source+' spot</span><span>vol '+(BTC.vol*100).toFixed(0)+'% ('+BTC.volSource+')</span></div>'
+ +'<div style="font-size:13px;font-weight:600;margin:10px 0 2px">Model edge: Kalshi price vs fair value</div>'
+ +(best.length?best.map(line).join(''):'<div class="m">No BTC markets priced below model fair value right now.</div>')
+ +'<div style="font-size:13px;font-weight:600;margin:10px 0 2px">Near the money (strike within 0.4% of spot)</div>'
+ +(near.length?near.map(line).join(''):'<div class="m">None right now.</div>')
+ +'<div class="foot" style="margin:8px 0 0">Fair value assumes a lognormal price with the volatility shown. Kalshi settles on the CF Benchmarks BRTI average, which can differ from this spot price. A model edge is an estimate, not a backtested win rate, and can be wrong.</div></div>';
+}
+async function pullBtc(){try{BTC=await (await fetch('/api/btc')).json();}catch(e){}special()}
+
 function liveHtml(s){
  if(!LIVE.markets.length)return '<div class="m">no live data yet</div>';
  const no=/NO/.test(s[0]),pool=LIVE.markets.filter(m=>m.category===CATS[cat]);
@@ -106,5 +148,5 @@ async function pull(){
 
 
 $("amt").addEventListener("input",draw);draw();
-pull();setInterval(pull,15000);
+pull();setInterval(pull,15000);pullBtc();setInterval(pullBtc,10000);
 </script></body></html>
