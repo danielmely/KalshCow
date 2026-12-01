@@ -64,6 +64,7 @@ svg{width:100%;height:auto;display:block}.panel{background:var(--card);border:1p
 <div class="panel" id="dpick" style="display:none"><div style="font-size:13px;margin-bottom:6px"><b>Choose your markets.</b> Tap to show or hide. Add any coin (BTC, LINK, AVAX) or stock ticker (COIN, META, SPY). It gets its own 60-day backtest, about 10 seconds.</div><div id="dchips" class="row" style="flex-wrap:wrap"></div><div style="font-size:13px;margin:10px 0 6px"><b>Choose your strategies.</b> Only the ones you pick are scored and ranked. <u style="cursor:pointer;color:var(--b)" onclick="allSt(true)">All</u> · <u style="cursor:pointer;color:var(--b)" onclick="allSt(false)">None</u></div><div id="dstr" class="row" style="flex-wrap:wrap"></div><div class="row" style="margin-top:8px"><input id="dnew" placeholder="Add symbol" autocapitalize="characters" autocomplete="off" style="flex:1;min-width:0"><span class="chip on" id="dadd" onclick="addMk()">Add</span></div><div id="dperr" style="font-size:12px;color:var(--r);margin-top:4px"></div></div>
 <div class="row bar"><div><label>Position size ($)</label><br><input id="damt" type="number" inputmode="decimal" value="1000" min="1"></div><div id="dsorts" class="row scroll" style="margin:0"></div></div>
 <div id="dstatus"></div>
+<div class="row" id="dselrow" style="display:none"><label style="margin:0">Market</label><select id="dsel" onchange="lsym=this.value;drawD()" style="flex:1;min-width:0;font-size:16px;min-height:44px;border:1px solid var(--bd);border-radius:10px;background:var(--card);color:var(--tx);padding:0 10px"></select></div>
 <div id="dlist"></div>
 <div class="panel" id="ddetail"></div>
 <div class="foot" id="dfoot"></div>
@@ -261,6 +262,7 @@ function drawNow(bet){
  $('dcls').innerHTML=[['crypto','Crypto (5 coins)'],['stocks','Stocks (8 tickers)']].map(([k,l])=>'<span class="chip '+(dcls===k?'on':'')+'" onclick="dcls=\''+k+'\';lsym=null;drawD()">'+l+'</span>').join('');
  $('dsorts').innerHTML=[['lb','Best chances'],['wr','Highest win rate'],['ex','Best expectancy']].map(([k,l])=>'<span class="chip '+(lsort===k?'on':'')+'" onclick="lsort=\''+k+'\';drawD()">'+l+'</span>').join('');
  $('ddetail').innerHTML='';
+ $('dselrow').style.display='none';
  let syms=Object.values((LV&&LV.data)||{}).filter(d=>d.cls===dcls&&!d.error&&d.ranked&&d.ranked.length);
  const errs=LV&&LV.errors?Object.entries(LV.errors):[];
  let sh='';
@@ -271,6 +273,7 @@ function drawNow(bet){
  if(LV&&LV.updated&&!(bs.status==='running'))sh+='<div class="s" style="cursor:default;font-size:12px;color:var(--mut)">Updated '+ago((Date.now()-LV.updated)/1000)+' · refreshes every minute · ranked by the low end of each strategy\'s average trade</div>';
  if(errs.length)sh+='<div class="s err" style="cursor:default;font-size:12px">No live data for: '+errs.map(([k,v])=>esc(k)+' ('+esc(v.slice(0,40))+')').join(', ')+'</div>';
  $('dstatus').innerHTML=sh;
+ $('dselrow').style.display=syms.length?'':'none';
  if(!syms.length){$('dlist').innerHTML='';$('dfoot').innerHTML='';return}
  const allS=syms.map(d=>d);
  $('dstr').innerHTML=(DT.strategies||[]).map(x=>'<span class="chip '+(HIDS.has(x.id)?'':'on')+'" onclick="tgSt(\''+x.id+'\')">'+esc(x.name)+'</span>').join('');
@@ -282,13 +285,16 @@ function drawNow(bet){
  syms.sort((a,b)=>(b.ranked[0].lb)-(a.ranked[0].lb));
  if(!syms.find(d=>d.sym===lsym))lsym=syms[0].sym;
  const money=v=>(v>=0?'+':'−')+'$'+Math.abs(v).toFixed(2);
- $('dlist').innerHTML=syms.map(d=>{const b=d.ranked[0],sig=d.ranked.filter(x=>x.signal&&x.edge);
+ const card=(d)=>{const b=d.ranked[0],sig=d.ranked.filter(x=>x.signal&&x.edge);
   const rg=d.regime==='trend'?'Trending '+(d.bias==='up'?'up':'down'):d.regime==='range'?'Ranging':'Unclear';
   const badge=d.stale?'<span class="tilt ne">● market closed or data stale ('+ago(d.age)+')</span>':sig.length?'<span class="tilt '+(sig[0].signal>0?'up':'dn')+'">'+(sig[0].signal>0?'▲ LONG':'▼ SHORT')+' signal now: '+esc(sig[0].name)+'</span>':'<span class="tilt ne">● no fresh signal this bar</span>';
-  return '<div class="s '+(d.sym===lsym?'sel':'')+'" onclick="lsym=\''+d.sym+'\';drawD();$(\'ddetail\').scrollIntoView({behavior:\'smooth\'})"><div class="top"><span class="nm">'+esc(d.sym)+' · $'+(d.price>=100?d.price.toFixed(2):d.price.toPrecision(4))+'</span><span style="font-size:12px;color:var(--mut)">'+rg+' · ADX '+d.adx.toFixed(0)+'</span></div>'
+  return '<div class="s" style="cursor:default"><div class="top"><span class="nm">'+esc(d.sym)+' · $'+(d.price>=100?d.price.toFixed(2):d.price.toPrecision(4))+'</span><span style="font-size:12px;color:var(--mut)">'+rg+' · ADX '+d.adx.toFixed(0)+'</span></div>'
   +(b.edge?'<div class="m"><span>Best fit now <b>'+esc(b.name)+'</b></span></div><div class="m"><span>Win rate <b>'+pc(b.winRate,0)+'</b></span><span>Trades <b>'+b.n+'</b></span><span>Expected <b class="'+(b.expectancy>=0?'up':'dn')+'">'+money(bet*b.expectancy)+'</b> on $'+bet.toFixed(0)+'</span></div>':'<div class="m"><span><b>No clear edge right now.</b> No strategy has a positive low-end result in this regime.</span></div>')
-  +'<div style="margin-top:4px">'+badge+'</div></div>'}).join('');
- const d=syms.find(x=>x.sym===lsym),rk=[...d.ranked].sort((a,b)=>lsort==='wr'?b.winRate-a.winRate:lsort==='ex'?b.expectancy-a.expectancy:b.lb-a.lb);
+  +'<div style="margin-top:4px">'+badge+'</div></div>'};
+ const d=syms.find(x=>x.sym===lsym);
+ const sig=syms.map(x=>x.sym).join(',');const sel=$('dsel');if(sel.dataset.sig!==sig||sel.dataset.cls!==dcls){sel.innerHTML=syms.map(x=>'<option value="'+esc(x.sym)+'">'+esc(x.sym)+'</option>').join('');sel.dataset.sig=sig;sel.dataset.cls=dcls}sel.value=lsym;
+ $('dlist').innerHTML=card(d);
+ const rk=[...d.ranked].sort((a,b)=>lsort==='wr'?b.winRate-a.winRate:lsort==='ex'?b.expectancy-a.expectancy:b.lb-a.lb);
  $('ddetail').innerHTML='<div class="nm">'+esc(d.sym)+' · strategies ranked for '+(d.regime==='trend'?'a trending':d.regime==='range'?'a ranging':'the current')+' market</div>'
   +rk.map((x,k)=>{const sg=x.signal?'<span class="tilt '+(x.signal>0?'up':'dn')+'">'+(x.signal>0?'▲ LONG':'▼ SHORT')+' fired on the latest bar</span>':'';
    return '<div style="border-top:1px solid var(--bd);padding:8px 0;font-size:13px"><div class="top"><span class="nm">'+(k+1)+'. '+esc(x.name)+'</span><span class="tilt '+(x.edge?'up':'ne')+'">'+(x.edge?'▲ edge':'● no clear edge')+'</span></div>'
