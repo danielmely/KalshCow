@@ -19,24 +19,34 @@ export function flatten(events) {
   return out;
 }
 let live = { ts: 0, markets: [], done: false, err: null };
+let cryptoSeries = [], seriesAt = 0;
 async function crawlOnce() {
-  const all = []; let cursor = "", pages = 0;
-  do {
-    const u = new URL(BASE + "/events");
-    u.searchParams.set("status", "open"); u.searchParams.set("with_nested_markets", "true"); u.searchParams.set("limit", "200");
-    if (cursor) u.searchParams.set("cursor", cursor);
-    const r = await fetch(u, { headers: HEADERS, signal: AbortSignal.timeout(30000) });
-    if (!r.ok) throw new Error("Kalshi " + r.status);
-    const j = await r.json();
-    all.push(...flatten(j.events || [])); cursor = j.cursor; pages++;
-    if (!live.done && pages % 5 === 0) live = { ...live, ts: Date.now(), markets: all.slice() };
-  } while (cursor && pages < 150);
+  if (!cryptoSeries.length || Date.now() - seriesAt > 6 * 3600 * 1000) {
+    const sj = await getJson(BASE + "/series?category=" + hist.CATEGORY);
+    cryptoSeries = (sj.series || []).filter((x) => x.ticker && hist.FREQS.has(x.frequency)).map((x) => x.ticker);
+    seriesAt = Date.now();
+  }
+  const all = []; let i = 0, fails = 0;
+  const worker = async () => {
+    while (i < cryptoSeries.length) {
+      const t = cryptoSeries[i++];
+      try {
+        const u = new URL(BASE + "/events");
+        u.searchParams.set("series_ticker", t); u.searchParams.set("status", "open"); u.searchParams.set("with_nested_markets", "true"); u.searchParams.set("limit", "50");
+        const j = await getJson(u.toString());
+        for (const ev of j.events || []) ev.category = hist.CATEGORY;
+        all.push(...flatten(j.events || []));
+      } catch { fails++; }
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  if (!all.length && fails) throw new Error("Kalshi unreachable (" + fails + " series failed)");
   live = { ts: Date.now(), markets: all, done: true, err: null };
 }
 async function crawlLoop() {
   for (;;) {
     try { await crawlOnce(); } catch (e) { live.err = String(e.message || e); console.error("crawl failed:", live.err); }
-    await new Promise((r) => setTimeout(r, 20000));
+    await new Promise((r) => setTimeout(r, 15000));
   }
 }
 
@@ -62,7 +72,7 @@ async function btcLoop() {
 // ---- API ----
 const asNum = (v) => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
 export function strategyFor(query, { samples = hist.getSamples(), markets = live.markets, btcInfo = btc, now = Date.now() } = {}) {
-  const money = asNum(query.money), hours = Math.round(asNum(query.hours)), cat = String(query.cat || "ALL");
+  const money = asNum(query.money), hours = Math.round(asNum(query.hours)), cat = hist.CATEGORY;
   if (!(money >= 1 && money <= 1e7)) return { error: "Enter an amount between $1 and $10,000,000." };
   if (!(hours >= 1 && hours <= 72)) return { error: "Pick between 1 and 72 hours left." };
   const rec = strat.recommend(samples, { hours, cat });
@@ -81,7 +91,7 @@ function progress() {
   const s = hist.state;
   return { status: s.status, used: s.used, sampled: s.sampled, seriesDone: s.seriesDone, seriesTotal: s.seriesTotal, total: hist.getSamples().length, finished: s.finished, error: s.error, warn: s.warn, liveMarkets: live.markets.length, liveTs: live.ts, liveDone: live.done, btc: btc.spot ? { spot: btc.spot, vol: btc.vol, volSource: btc.volSource } : null };
 }
-app.get("/api/status", (_req, res) => res.json({ ...progress(), categories: hist.summary().categories }));
+app.get("/api/status", (_req, res) => res.json({ ...progress() }));
 app.use(express.static("public"));
 
 // ---- Boot ----

@@ -55,7 +55,7 @@ h2{font-size:17px;margin:0 0 6px}
 <div class="chips" id="mchips"></div></div>
 <div class="card"><div class="q label" style="font-weight:650;margin-bottom:2px">How much time is left on the bet?</div><div class="hint" style="margin:0 0 4px">Time until the market closes.</div>
 <div class="chips" id="tchips"></div>
-<div style="margin-top:12px"><label class="hint" for="cat" style="display:block;margin:0 0 4px">Type of bet (optional)</label><select id="cat"><option value="ALL">Any type: find the best</option></select></div></div>
+</div>
 <div id="out"></div>
 <div id="picks"></div>
 <div class="card small" id="how"></div>
@@ -66,7 +66,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const usd=v=>'$'+(v>=100?Math.round(v).toLocaleString():v.toFixed(2));
 const pc=(v,d=1)=>(v>=0?'+':'−')+Math.abs(v*100).toFixed(d)+'%';
 const MONEY=[25,100,500,1000], TIMES=[[1,'1 hour'],[3,'3 hours'],[6,'6 hours'],[12,'12 hours'],[24,'1 day'],[48,'2 days'],[72,'3 days']];
-let S={hours:null,cat:'ALL',timer:null,seq:0,catsLoaded:false};
+let S={hours:null,timer:null,seq:0};
 function chips(){
  $('mchips').innerHTML=MONEY.map(m=>`<span class="chip ${+$('money').value===m?'on':''}" onclick="setMoney(${m})">$${m.toLocaleString()}</span>`).join('');
  $('tchips').innerHTML=TIMES.map(([h,l])=>`<span class="chip ${S.hours===h?'on':''}" onclick="setHours(${h})">${l}</span>`).join('');
@@ -74,24 +74,24 @@ function chips(){
 function setMoney(m){$('money').value=m;chips();go()}
 function setHours(h){S.hours=h;chips();go()}
 let deb;$('money').addEventListener('input',()=>{chips();clearTimeout(deb);deb=setTimeout(go,450)});
-$('cat').addEventListener('change',()=>{S.cat=$('cat').value;go()});
+
 function bar(done,total,label,sub){const p=total?Math.min(100,Math.round(done/total*100)):0;return `<div class="card learn"><b>${label}</b><div class="bar"><i style="width:${p}%"></i></div><div class="small">${sub}</div></div>`}
 function ago(ms){const m=Math.round((Date.now()-ms)/60000);return m<2?'just now':m<90?m+' min ago':Math.round(m/60)+' h ago'}
 async function go(){
  clearTimeout(S.timer);const seq=++S.seq,money=parseFloat($('money').value);
  if(!(money>=1)){$('out').innerHTML='<div class="card err">Enter an amount of at least $1.</div>';$('picks').innerHTML='';return}
  if(!S.hours){$('out').innerHTML='<div class="card small">Pick how much time is left to see your strategy.</div>';$('picks').innerHTML='';status();return}
- let j;try{const r=await fetch(`/api/strategy?money=${money}&hours=${S.hours}&cat=${encodeURIComponent(S.cat)}`);j=await r.json();if(!r.ok)throw new Error(j.error||'Error')}
+ let j;try{const r=await fetch(`/api/strategy?money=${money}&hours=${S.hours}`);j=await r.json();if(!r.ok)throw new Error(j.error||'Error')}
  catch(e){if(seq===S.seq)$('out').innerHTML='<div class="card err">'+esc(e.message||'Could not reach the server.')+'</div>';S.timer=setTimeout(go,5000);return}
  if(seq!==S.seq)return;
  draw(j);S.timer=setTimeout(go,j.rec&&j.rec.learning?3000:30000)
 }
 function draw(j){
  const P=j.progress||{},rec=j.rec;
- $('learn').innerHTML=P.status==='running'?bar(P.used,4000,'Learning from Kalshi history…',`${P.used.toLocaleString()} past markets read${P.seriesTotal?` · ${P.seriesDone} of ${P.seriesTotal} market types`:''}. Results sharpen as this grows.`):'';
- loadCats(P);
+ $('learn').innerHTML=P.status==='running'?bar(P.used,6000,'Learning from Kalshi crypto history…',`${P.used.toLocaleString()} past markets read${P.seriesTotal?` · ${P.seriesDone} of ${P.seriesTotal} crypto series`:''}. Results sharpen as this grows.`):'';
+
  if(!rec.ok){
-  $('out').innerHTML=rec.learning?bar(rec.total,150,'Learning from Kalshi history…',`I need about 150 past markets before I can say anything honest. ${rec.total} so far, usually ready in a few minutes after a restart.`):`<div class="card res none"><span class="tag none">No answer</span><div>${esc(rec.reason)}</div></div>`;
+  $('out').innerHTML=rec.learning?bar(rec.total,150,'Learning from Kalshi crypto history…',`I need about 150 past markets before I can say anything honest. ${rec.total} so far, usually ready in a few minutes after a restart.`):`<div class="card res none"><span class="tag none">No answer</span><div>${esc(rec.reason)}</div></div>`;
   $('picks').innerHTML='';how(j);return}
  const sideTxt=rec.side==='yes'?'YES':'NO',[lo,hi]=rec.band,hrs=TIMES.find(t=>t[0]===j.hours)?.[1]||j.hours+' hours';
  const scope=rec.scope==='ALL'?'':' in <b>'+esc(rec.scope)+'</b>';
@@ -131,18 +131,13 @@ function how(j){
  const rec=j.rec,P=j.progress||{};
  const span=rec.from?`${new Date(rec.from*1000).toLocaleDateString([], {month:'short',day:'numeric',year:'numeric'})} to ${new Date(rec.to*1000).toLocaleDateString([], {month:'short',day:'numeric',year:'numeric'})}`:'';
  $('how').innerHTML=`<details><summary>How this was worked out</summary><div class="small">
- <p><b>Data.</b> ${rec.total?rec.total.toLocaleString()+' settled Kalshi markets':'Kalshi history'}${span?' ('+span+')':''}, with their hourly prices in the last 3 days, read from Kalshi's public history. Live prices come from Kalshi too. For Bitcoin bets, Coinbase's live price and recent volatility give an independent fair-value check.</p>
+ <p><b>Data.</b> ${rec.total?rec.total.toLocaleString()+' settled Kalshi markets':'Kalshi crypto history'}${span?' ('+span+')':''}, with their hourly prices in the last 3 days, read from Kalshi's public history. Live prices come from Kalshi too. For Bitcoin bets, Coinbase's live price and recent volatility give an independent fair-value check.</p>
  <p><b>Costs counted.</b> Kalshi's trading fee (7% × price × (1 − price)) on every trade plus 1¢ slippage each way.</p>
  <p><b>How a strategy is chosen.</b> Every side, price range and cash-out rule is tried on the older 70% of markets. Only a strategy that also made money on the newest 30%, which it never saw, gets a real recommendation. Position size is a quarter of the Kelly bet using a cautious estimate of the edge, capped at 10% of your money.</p>
  <p><b>Limits.</b> Past markets don't guarantee future ones. History covers markets Kalshi has archived, so the newest weeks aren't included. Only Bitcoin bets have a second data source so far. Most of the time the honest answer is a small edge or none. This is not financial advice, and you can lose everything you put in.</p>
  ${P.liveTs?`<p>Live market list: ${P.liveMarkets.toLocaleString()} open markets, updated ${ago(P.liveTs)}.${P.btc?` BTC $${Math.round(P.btc.spot).toLocaleString()}, volatility ${(P.btc.vol*100).toFixed(0)}% (${esc(P.btc.volSource)}).`:''}</p>`:''}
  </div></details>`;
 }
-async function loadCats(P){
- if(S.catsLoaded)return;
- try{const j=await (await fetch('/api/status')).json();const cs=Object.entries(j.categories||{}).filter(([,n])=>n>=150).sort((a,b)=>b[1]-a[1]);if(!cs.length)return;
-  $('cat').innerHTML='<option value="ALL">Any type: find the best</option>'+cs.map(([c,n])=>`<option value="${esc(c)}">${esc(c)} (${n.toLocaleString()} past markets)</option>`).join('');$('cat').value=S.cat;S.catsLoaded=true}catch(e){}
-}
-async function status(){try{const j=await (await fetch('/api/status')).json();$('learn').innerHTML=j.status==='running'?bar(j.used,4000,'Learning from Kalshi history…',`${j.used.toLocaleString()} past markets read. Results sharpen as this grows.`):'';loadCats(j);how({rec:{},progress:j})}catch(e){}}
+async function status(){try{const j=await (await fetch('/api/status')).json();$('learn').innerHTML=j.status==='running'?bar(j.used,6000,'Learning from Kalshi crypto history…',`${j.used.toLocaleString()} past markets read. Results sharpen as this grows.`):'';how({rec:{},progress:j})}catch(e){}}
 chips();status();
 </script></body></html>

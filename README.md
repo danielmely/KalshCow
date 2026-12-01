@@ -8,3 +8,6 @@ Enter your money and the time left on a bet. KalshCow gives ONE strategy: which 
 - `public/index.html` is the one-screen mobile UI.
 
 Run: `npm install && npm start`. Optional `DATA_DIR` keeps the history cache between restarts.
+
+## Scope: crypto only (for now)
+History, live markets and strategy all use only Kalshi's Crypto category (hourly, daily and weekly series). Significance uses event-clustered standard errors, since strikes in the same event resolve together. Old multi-category caches are ignored (cache v2).
