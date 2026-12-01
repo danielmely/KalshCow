@@ -11,7 +11,7 @@ html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
 main{max-width:480px;margin:0 auto}
 .top{display:flex;align-items:center;justify-content:space-between;gap:8px}.top h1{margin:4px 0 2px}h1{font-size:26px;letter-spacing:-.5px}
-.icons{display:flex;gap:6px}.ib{width:44px;height:44px;border-radius:50%;border:1.5px solid var(--bd);background:var(--card);font-size:20px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
+.icons{display:flex;gap:6px}.ib{width:44px;height:44px;border-radius:12px;border:1.5px solid var(--bd);background:var(--card);font-size:20px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
 .sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center;z-index:50}.sheet.on{display:flex}
 .sheet .pane{background:var(--bg);width:100%;max-width:480px;max-height:88vh;overflow:auto;border-radius:20px 20px 0 0;padding:16px 14px max(24px,env(safe-area-inset-bottom))}
 .pane .hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.pane .hd b{font-size:19px}
@@ -106,7 +106,7 @@ let deb;$('money').addEventListener('input',()=>{chips();clearTimeout(deb);deb=s
 function connectStream(){
  if(!window.EventSource)return;
  const es=new EventSource('/api/stream');
- es.onmessage=e=>{try{const d=JSON.parse(e.data);S.off=d.now-Date.now();S.lastTick=Date.now();if(d.src)S.src=d.src;S.ticks.push([d.now,d.spot]);if(S.ticks.length>1200)S.ticks.splice(0,S.ticks.length-1200);if(S.live){S.live.spot=d.spot;S.live.spotTs=d.ts}if(!S.raf){S.raf=requestAnimationFrame(()=>{S.raf=0;drawLive()})}}catch(_){}};
+ es.onmessage=e=>{try{const d=JSON.parse(e.data);S.off=d.now-Date.now();S.lastTick=Date.now();S.srcAge=d.now-d.ts;if(d.src)S.src=d.src;S.ticks.push([d.now,d.spot]);if(S.ticks.length>1200)S.ticks.splice(0,S.ticks.length-1200);if(S.live){S.live.spot=d.spot;S.live.spotTs=d.ts}if(!S.raf){S.raf=requestAnimationFrame(()=>{S.raf=0;drawLive()})}}catch(_){}};
  es.onerror=()=>{};
 }
 const erfJ=x=>{const t=1/(1+0.3275911*Math.abs(x)),y=1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-x*x);return x>=0?y:-y};
@@ -120,7 +120,7 @@ function drawLive(){
  const m=j.market;if(!m){$('live').innerHTML='<div class="card live"><b>Live Bitcoin 15-minute market</b><div class="small">No open market right now'+(j.err?': '+esc(j.err):'. The next one opens shortly.')+'</div></div>';return}
  const left=Math.max(0,Math.round((Date.parse(m.close)-(Date.now()+S.off))/1000)),mm=Math.floor(left/60),ss=String(left%60).padStart(2,'0');
  const gap=j.spot&&m.target?j.spot-m.target:null,above=gap!==null&&gap>=0;
- const fresh=Date.now()-S.lastTick<2000,fair=fairNow(j.spot,j.vol,left,m.target)??m.fairYes;
+ const fresh=Date.now()-S.lastTick<2500&&(S.srcAge||0)<3000,fair=fairNow(j.spot,j.vol,left,m.target)??m.fairYes;
  let avg='';if(left<=60&&S.ticks.length){const cut=Date.parse(m.close)-60000,ws=S.ticks.filter(t=>t[0]>=cut);if(ws.length){const a=ws.reduce((x,t)=>x+t[1],0)/ws.length;avg=`<div class="gap ${a>=m.target?'up':'dn'}" style="font-size:14px">Final-minute average so far: $${a.toFixed(2)} (${a>=m.target?'+':'−'}$${Math.abs(a-m.target).toFixed(2)} vs target)</div>`}}
  $('live').innerHTML=`<div class="card live"><div class="row"><b>Live Bitcoin 15-minute market</b><span class="clock ${left<=60?'dn':''}">${mm}:${ss}</span></div>
  <div class="grid3"><div><div class="l">Target (must finish at or above)</div><div class="n">${m.target?'$'+m.target.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):'…'}</div></div>
@@ -232,7 +232,7 @@ async function openSettings(){
  $('defMoney').value=CFG.money;segs();$('sheet').classList.add('on');document.body.style.overflow='hidden';
  try{const j=await (await fetch('/api/status')).json(),b=j.brti||{};
   const row=(k,v)=>`<div class="kv"><span>${k}</span><span>${v}</span></div>`;
-  $('feeds').innerHTML=row('Bitcoin price source',esc(j.btc?j.btc.src:'not connected'))+row('Kalshi index (BRTI) feed',b.fresh?'connected':b.err==='no Kalshi key set'?'no Kalshi key set':'not connected'+(b.err?' ('+esc(b.err)+')':''))+row('Past markets learned from',(j.total||0).toLocaleString())+row('History status',esc(j.status))+row('Open crypto markets',(j.liveMarkets||0).toLocaleString())}
+  $('feeds').innerHTML=row('Bitcoin price source',esc(j.btc?j.btc.src:'not connected'))+row('Kalshi index (BRTI) feed',b.fresh?'connected':b.err==='no Kalshi key set'?'no Kalshi key set':'not connected'+(b.err?' ('+esc(b.err)+')':''))+row('Past markets learned from',(j.total||0).toLocaleString())+row('History status',esc(j.status))+row('Live price feed',j.feed?(j.feed.coinbaseWs?'connected':'not connected'+(j.feed.err?' ('+esc(j.feed.err)+')':''))+(j.feed.spotAgoMs!=null?', last price '+(j.feed.spotAgoMs/1000).toFixed(1)+'s ago':''):'?')+row('Open crypto markets',(j.liveMarkets||0).toLocaleString())}
  catch(e){$('feeds').textContent='Could not load status.'}}
 function closeSettings(){$('sheet').classList.remove('on');document.body.style.overflow=''}
 function resetSettings(){try{localStorage.removeItem('kalshcow')}catch(e){}CFG.theme='auto';CFG.money=100;CFG.min=0;$('defMoney').value=100;$('money').value=100;S.min=0;saveCfg();applyTheme();segs();chips();go()}
