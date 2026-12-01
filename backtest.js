@@ -117,6 +117,27 @@ export function adx(cs, n = 14) {
   }
   return { adx: adxA, pdi, mdi };
 }
+export function supertrend(cs, n = 10, mult = 3) {
+  const a = atr(cs, n), L = cs.length, dir = NaNs(L), line = NaNs(L); let fu = NaN, fl = NaN, d = 1;
+  for (let i = 0; i < L; i++) {
+    if (!Number.isFinite(a[i])) continue;
+    const mid = (cs[i].h + cs[i].l) / 2, bu = mid + mult * a[i], bl = mid - mult * a[i];
+    if (!Number.isFinite(fu)) { fu = bu; fl = bl; d = cs[i].c >= mid ? 1 : -1; }
+    else {
+      const pc = cs[i - 1].c;
+      fu = bu < fu || pc > fu ? bu : fu; fl = bl > fl || pc < fl ? bl : fl;
+      if (d === 1 && cs[i].c < fl) d = -1; else if (d === -1 && cs[i].c > fu) d = 1;
+    }
+    dir[i] = d; line[i] = d === 1 ? fl : fu;
+  }
+  return { dir, line };
+}
+export function stoch(cs, k = 14, ds = 3) {
+  const raw = NaNs(cs.length);
+  for (let i = k - 1; i < cs.length; i++) { let hi = -Infinity, lo = Infinity; for (let j = i - k + 1; j <= i; j++) { hi = Math.max(hi, cs[j].h); lo = Math.min(lo, cs[j].l); } raw[i] = hi > lo ? (100 * (cs[i].c - lo)) / (hi - lo) : 50; }
+  const sm = (a, n) => { const o = NaNs(a.length); for (let i = 0; i < a.length; i++) { if (i < n - 1 || a.slice(i - n + 1, i + 1).some((x) => !Number.isFinite(x))) continue; o[i] = a.slice(i - n + 1, i + 1).reduce((x, y) => x + y, 0) / n; } return o; };
+  const K = sm(raw, ds); return { k: K, d: sm(K, ds) };
+}
 export function vwap(cs, days) {
   const out = NaNs(cs.length); let pv = 0, vv = 0, cur = null;
   for (let i = 0; i < cs.length; i++) {
@@ -187,6 +208,16 @@ export const STRATEGIES = [
     id: "adx_pullback", name: "ADX trend pullback", classes: ["crypto", "stocks"],
     desc: "Only when ADX(14) is above 25. In an up-trend (+DI over -DI) buy when RSI recovers above 45; in a down-trend short when RSI falls back below 55. Stop 1.5 ATR, target 2R.",
     prepare({ closes, candles }) { const a = adx(candles, 14), r = rsi(closes, 14); return { stopATR: 1.5, targetR: 2, entry: (i) => (a.adx[i] > 25 && a.pdi[i] > a.mdi[i] && i > 0 && r[i - 1] < 45 && r[i] >= 45 ? 1 : a.adx[i] > 25 && a.mdi[i] > a.pdi[i] && i > 0 && r[i - 1] > 55 && r[i] <= 55 ? -1 : 0) }; }
+  }
+  ,{
+    id: "supertrend", name: "Supertrend (10, 3)", classes: ["crypto", "stocks"],
+    desc: "Trend following. Long when price closes above the Supertrend line (ATR 10 x 3) and it flips up, short when it flips down. Exit on the next flip. Stop 3 ATR.",
+    prepare({ candles }) { const t = supertrend(candles, 10, 3); return { stopATR: 3, entry: (i) => (i > 0 && t.dir[i - 1] === -1 && t.dir[i] === 1 ? 1 : i > 0 && t.dir[i - 1] === 1 && t.dir[i] === -1 ? -1 : 0), exit: (i, p) => (p.dir > 0 ? t.dir[i] === -1 : t.dir[i] === 1) }; }
+  },
+  {
+    id: "stoch_reversion", name: "Stochastic (14,3,3) reversal", classes: ["crypto", "stocks"],
+    desc: "Counter-trend. Long when %K crosses above %D while both are below 20 (oversold), short when %K crosses below %D above 80. Exit when %K crosses 50. Stop 2 ATR.",
+    prepare({ candles }) { const st = stoch(candles, 14, 3); return { stopATR: 2, entry: (i) => (crossUp(st.k, st.d, i) && st.k[i] < 25 ? 1 : crossDn(st.k, st.d, i) && st.k[i] > 75 ? -1 : 0), exit: (i, p) => (p.dir > 0 ? st.k[i] >= 50 : st.k[i] <= 50) }; }
   }
 ];
 
@@ -298,7 +329,7 @@ export function snapshot() {
 
 // ---------------- live scoring ----------------
 const BAR = 900, MIN_REGIME_N = 30, Z = 1.645;
-export const live = { updated: 0, error: null, errors: {}, data: {} };
+export const live = { updated: 0, error: null, errors: {}, data: {}, running: false, done: 0, total: CRYPTO.length + STOCKS.length, startedAt: 0 };
 
 async function recentCrypto(product) {
   const end = Math.floor(Date.now() / 1000), start = end - 290 * BAR;
@@ -325,6 +356,8 @@ function statusText(id, ctx, i) {
     case "opening_range": return "Fires once per day on the first close outside the opening 30-minute range";
     case "donchian_breakout": { const h = prevHigh(candles, 20)[i], l = prevLow(candles, 20)[i]; return "20-bar range " + f(l, 2) + " to " + f(h, 2) + ", needs a close outside"; }
     case "macd_trend": { const e = ema(closes, 200)[i]; return "Price is " + (closes[i] > e ? "above" : "below") + " the 200 EMA, waiting for a MACD cross " + (closes[i] > e ? "up" : "down"); }
+    case "supertrend": { const t = supertrend(candles, 10, 3); return "Supertrend is " + (t.dir[i] === 1 ? "bullish" : "bearish") + " (line at " + f(t.line[i], 2) + "), waiting for a flip"; }
+    case "stoch_reversion": { const st = stoch(candles, 14, 3); return "Stochastic %K " + f(st.k[i], 0) + (st.k[i] < 25 ? ", oversold: long fires on a bullish %K/%D cross" : st.k[i] > 75 ? ", overbought: short fires on a bearish cross" : ", mid-range, no stretch to fade"); }
     case "adx_pullback": { const a = adx(candles, 14).adx[i]; return a > 25 ? "ADX " + f(a) + ", trending: waiting for an RSI pullback recovery" : "ADX " + f(a) + ", below 25: this strategy is switched off"; }
   }
   return "";
@@ -354,17 +387,17 @@ export function liveFor(sym, cls, nowSec = Date.now() / 1000) {
 }
 
 export async function refreshLive({ fetchers = { crypto: recentCrypto, stocks: recentStock }, nowSec } = {}) {
-  live.errors = {};
+  live.errors = {}; Object.assign(live, { running: true, done: 0, startedAt: Date.now() });
   for (const [cls, list] of [["crypto", CRYPTO], ["stocks", STOCKS]]) for (const sym of list) {
     try {
       const rows = await fetchers[cls](sym); let m = store.get(sym); if (!m) { m = new Map(); store.set(sym, m); }
       for (const c of rows) m.set(c.t, c);
       if (m.size > 6000) for (const k of [...m.keys()].sort((a, b) => a - b).slice(0, m.size - 6000)) m.delete(k);
     } catch (e) { live.errors[sym] = String(e.message || e).slice(0, 160); }
-    await sleep(cls === "crypto" ? 150 : 100);
+    live.done++; await sleep(cls === "crypto" ? 150 : 100);
   }
   const data = {};
   for (const [cls, list] of [["crypto", CRYPTO], ["stocks", STOCKS]]) for (const sym of list) { const r = liveFor(sym, cls, nowSec); if (r) data[sym] = r; }
-  live.data = data; live.updated = Date.now();
+  live.data = data; live.updated = Date.now(); live.running = false;
 }
-export function liveSnapshot() { return { updated: live.updated, errors: live.errors, haveBacktest: state.status === "done", data: live.data }; }
+export function liveSnapshot() { return { updated: live.updated, running: live.running, done: live.done, total: live.total, errors: live.errors, haveBacktest: state.status === "done", data: live.data }; }

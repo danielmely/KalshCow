@@ -30,7 +30,7 @@ label{font-size:13px;color:var(--mut)}input{font-size:18px;width:112px;min-heigh
 .s{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin:10px 0;cursor:pointer;min-width:0}
 .s.sel{border-color:var(--b)}.top{display:flex;justify-content:space-between;gap:8px}.nm{font-weight:600}
 .m{display:flex;gap:2px 14px;font-size:13px;color:var(--mut);margin-top:6px;flex-wrap:wrap}.m b{color:var(--tx)}
-.tilt{font-size:12px}.up{color:var(--g)}.dn{color:var(--r)}.ne{color:var(--mut)}
+.pbar{height:8px;border-radius:99px;background:var(--bd);overflow:hidden;margin:8px 0 4px}.pbar i{display:block;height:100%;background:var(--b);transition:width .4s}.tilt{font-size:12px}.up{color:var(--g)}.dn{color:var(--r)}.ne{color:var(--mut)}
 svg{width:100%;height:auto;display:block}.panel{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin:10px 0}
 .err{border-color:var(--r);color:var(--r)}.err .tap{font-size:12px;opacity:.8;margin-left:6px}
 .errd{font-size:12px;margin-top:6px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.errd.open{white-space:normal;overflow-wrap:anywhere}
@@ -204,8 +204,9 @@ function buildS(){
 let DT={state:null,results:null,strategies:[],cost:{}},dcls='crypto',dsort='wr',dsel=null,dmode='bt',LV=null,lsym=null,lsort='lb',dview=false,DERR=false;
 function view(v){$('v-m').style.display=v==='m'?'':'none';$('v-d').style.display=v==='d'?'':'none';$('tab-m').classList.toggle('on',v==='m');$('tab-d').classList.toggle('on',v==='d');dview=v==='d';window.scrollTo(0,0);if(dview){pullDT()}}
 async function pullDT(){try{DT=await (await fetch('/api/daytrade')).json()}catch(e){}try{if(dmode==='now')LV=await (await fetch('/api/daytrade/live')).json()}catch(e){}drawD()}
-setInterval(()=>{if(dview)pullDT()},20000);
+setInterval(()=>{if(dview)pullDT()},20000);setInterval(()=>{if(dview&&(dmode==='now'&&(!LV||!LV.updated||LV.running)||(DT.state&&DT.state.status==='running')))pullDT()},1500);
 const pc=(x,d=1)=>(x*100).toFixed(d)+'%';
+function pbar(done,total,label){const p=total?Math.min(100,Math.round(done/total*100)):0;return '<div class="s" style="cursor:default"><div class="top"><b>'+label+'</b><span style="white-space:nowrap">'+p+'%</span></div><div class="pbar"><i style="width:'+p+'%"></i></div><div style="font-size:12px;color:var(--mut)">'+done+' of '+total+' symbols</div></div>'}
 function drawD(){
  const bet=Math.max(1,parseFloat($('damt').value)||0);
  $('dmodes').innerHTML=[['bt','Backtest'],['now','Right now']].map(([k,l])=>'<span class="chip '+(dmode===k?'on':'')+'" onclick="dmode=\''+k+'\';pullDT()">'+l+'</span>').join('');
@@ -216,7 +217,7 @@ function drawD(){
  const ids=Object.keys(res);
  let sh='';
  if(st.status==='error'){sh='<div class="s err" onclick="DERR=!DERR;drawD()"><b>Backtest unavailable</b><span class="tap">'+(DERR?'tap to hide':'tap for details')+'</span><div class="errd '+(DERR?'open':'')+'">'+esc(st.error||'unknown error')+'</div></div>'}
- else if(st.status==='running'||!st.status||st.status==='idle'){sh='<div class="s" style="cursor:default">Downloading 15-minute candles and backtesting ('+(st.done||0)+' of '+(st.total||13)+' symbols). Results appear when it finishes.</div>'}
+ else if(st.status==='running'||!st.status||st.status==='idle'){sh=pbar(st.done||0,st.total||13,'Downloading candles and backtesting')}
  const errs=st.errors?Object.entries(st.errors):[];
  if(errs.length&&st.status==='done'){sh+='<div class="s err" style="cursor:default;font-size:12px">Skipped: '+errs.map(([k,v])=>esc(k)+' ('+esc(v.slice(0,40))+')').join(', ')+'</div>'}
  $('dstatus').innerHTML=sh;
@@ -250,8 +251,11 @@ function drawNow(bet){
  const syms=Object.values((LV&&LV.data)||{}).filter(d=>d.cls===dcls&&!d.error&&d.ranked&&d.ranked.length);
  const errs=LV&&LV.errors?Object.entries(LV.errors):[];
  let sh='';
- if(!LV||!LV.updated){sh='<div class="s" style="cursor:default">Loading the latest candles. The first reading appears about 30 seconds after the backtest finishes.</div>'}
- else sh='<div class="s" style="cursor:default;font-size:13px">Scored on the latest closed 15-minute bar, refreshed every minute (updated '+ago((Date.now()-LV.updated)/1000)+'). Each strategy is ranked by its backtested result <b>in the market regime the symbol is in right now</b> (trending = ADX 25 or higher, ranging = below), using the conservative low end of its expected trade, not the average.</div>';
+ const bs=DT.state||{};
+ if(bs.status==='running'||!bs.status||bs.status==='idle')sh=pbar(bs.done||0,bs.total||13,'Step 1 of 2: backtesting history');
+ else if(!LV||!LV.updated)sh=pbar(LV&&LV.running?LV.done:0,(LV&&LV.total)||13,'Step 2 of 2: loading the latest candles');
+ else if(LV.running)sh=pbar(LV.done,LV.total,'Refreshing latest candles');
+ if(LV&&LV.updated&&!(bs.status==='running'))sh+='<div class="s" style="cursor:default;font-size:13px">Scored on the latest closed 15-minute bar, refreshed every minute (updated '+ago((Date.now()-LV.updated)/1000)+'). Each strategy is ranked by its backtested result <b>in the market regime the symbol is in right now</b> (trending = ADX 25 or higher, ranging = below), using the conservative low end of its expected trade, not the average.</div>';
  if(errs.length)sh+='<div class="s err" style="cursor:default;font-size:12px">No live data for: '+errs.map(([k,v])=>esc(k)+' ('+esc(v.slice(0,40))+')').join(', ')+'</div>';
  $('dstatus').innerHTML=sh;
  if(!syms.length){$('dlist').innerHTML='';$('dfoot').innerHTML='';return}
