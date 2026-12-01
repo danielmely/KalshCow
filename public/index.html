@@ -65,10 +65,10 @@ h2{font-size:17px;margin:0 0 6px}
 .gap{font-weight:700;margin-top:8px}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#bbb;margin:0 4px 0 2px}.dot.on{background:#0f7b43}.prices{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
 </style></head><body><main>
 <header class="top"><h1>KalshCow</h1><div class="icons"><button class="ib" id="btnAcct" aria-label="Account and settings" onclick="openSettings()">👤</button><button class="ib" id="btnTheme" aria-label="Toggle night mode" onclick="toggleTheme()">🌙</button></div></header>
-<p class="sub">Live 15-minute crypto bets. Tell me your money and the time left, and I'll tell you the one bet to make.</p>
+<p class="sub">Live 15-minute crypto bets. Tell me your account balance and the time left, and I'll tell you the one bet to make.</p>
 <div id="live"></div>
 <div id="learn"></div>
-<div class="card"><div class="lab"><label class="q" for="money">Money to put in</label></div>
+<div class="card"><div class="lab"><label class="q" for="money">Account Balance</label></div>
 <div class="money"><span>$</span><input id="money" type="number" inputmode="decimal" min="1" value="5" aria-label="Amount in dollars"></div>
 <div class="grid4" id="mchips"></div>
 <div class="sep"></div>
@@ -82,7 +82,7 @@ h2{font-size:17px;margin:0 0 6px}
 <div class="hd"><b>Account &amp; settings</b><button class="ib" onclick="closeSettings()" aria-label="Close">✕</button></div>
 <div class="card"><div class="q label" style="font-weight:650">Appearance</div><div class="seg" id="segTheme"></div></div>
 <div class="card"><div class="q label" style="font-weight:650">Defaults</div><div class="hint">Used when the app opens.</div>
-<div class="lab" style="margin-top:10px"><span class="small">Money to put in</span></div><div class="money"><span>$</span><input id="defMoney" type="number" inputmode="decimal" min="1" aria-label="Default amount"></div>
+<div class="lab" style="margin-top:10px"><span class="small">Account Balance</span></div><div class="money"><span>$</span><input id="defMoney" type="number" inputmode="decimal" min="1" aria-label="Default amount"></div>
 <div class="lab" style="margin-top:10px"><span class="small">Quick amounts (the four buttons)</span></div><div class="grid4" id="defChips"></div>
 <div class="lab" style="margin-top:10px"><span class="small">Time left</span></div><div class="grid4" id="defTime"></div></div>
 <div class="card"><div class="q label" style="font-weight:650">Account</div><div class="small" style="margin-top:4px">There is no sign-in. Nothing is stored about you on a server. Your settings stay on this phone.</div></div>
@@ -186,7 +186,7 @@ function draw(j){
   const cash=rec.rule.id==='tp'?`Sell when your ${sideTxt} price climbs <b>${rec.rule.x}¢</b> above what you paid. If it never does, hold until the market settles.`:`<b>Don't sell early.</b> Hold until the market settles; you get $1 per contract if you're right, $0 if not.`;
   const mid=Math.round((lo+hi)/2);
   h=`<div class="card res ${rec.tier}"><span class="tag ${rec.tier}">${rec.tier==='proven'?'Your strategy':'Weak signal: small trial only'}</span>
-  <div class="big">Put in ${usd(j.stake)}</div><div class="pct">${(rec.fraction*100).toFixed(rec.fraction<0.1?1:0).replace(/\.0$/,'')}% of your ${usd(j.money)}, in one bet. Never more.</div>
+  <div class="big">Put in ${usd(j.stake)}</div><div class="pct">${(rec.fraction*100).toFixed(rec.fraction<0.1?1:0).replace(/\.0$/,'')}% of your ${usd(j.money)} balance, in one bet. Never more.</div>
   <ol class="steps">
    <li>Find a market${scope} closing in about <b>${hrs}</b> (Bitcoin and other 15-minute crypto).</li>
    <li>Buy <b>${sideTxt}</b> when it costs <b>${lo}¢ to ${hi===100?99:hi-1}¢</b> per contract. (A ${mid}¢ contract pays $1 if you're right.)</li>
