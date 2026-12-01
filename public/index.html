@@ -82,7 +82,7 @@ function detail(c,s,bet){
  <div style="font-size:13px;margin-top:6px">Expected profit is above zero only if you believe the real win chance is higher than <b>${(be*100).toFixed(1)}%</b>. At ${Math.min(99,Math.round(be*100+5))}% true odds, expected result is <b>${ev(Math.min(.99,be+.05))>=0?'+':'−'}$${Math.abs(ev(Math.min(.99,be+.05))).toFixed(2)}</b>.</div>
  <div style="font-size:12px;color:var(--mut);margin-top:6px">${tl}</div>`;
 }
-$("amt").addEventListener("input",draw);draw();
+
 let LIVE={ts:0,markets:[],err:null},baseCats=CATS.slice();
 const money=c=>(c/100).toFixed(2);
 function liveHtml(s){
@@ -103,6 +103,8 @@ async function pull(){
  $('livenote').innerHTML=LIVE.markets.length?'<b>Live odds</b> from Kalshi, '+LIVE.markets.length+' open markets. Updated '+new Date(LIVE.ts).toLocaleTimeString()+(LIVE.err?' (last refresh failed)':''):'<b>Live odds:</b> unavailable'+(LIVE.err?' ('+LIVE.err+')':'');
  draw();
 }
-pull();setInterval(pull,15000);
 
+
+$("amt").addEventListener("input",draw);draw();
+pull();setInterval(pull,15000);
 </script></body></html>

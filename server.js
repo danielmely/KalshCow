@@ -1,7 +1,7 @@
 import express from "express";
 const app = express();
 const BASE = "https://external-api.kalshi.com/trade-api/v2";
-const PAGES = 5;            // 5 x 200 events per refresh
+const PAGES = 3;            // 5 x 200 events per refresh
 const TTL_MS = 15000;
 let cache = { ts: 0, data: [] };
 let inflight = null;
@@ -38,7 +38,7 @@ async function refresh() {
     u.searchParams.set("with_nested_markets", "true");
     u.searchParams.set("limit", "200");
     if (cursor) u.searchParams.set("cursor", cursor);
-    const r = await fetch(u);
+    const r = await fetch(u, { headers: { "User-Agent": "KalshCow/0.1", Accept: "application/json" }, signal: AbortSignal.timeout(25000) });
     if (!r.ok) throw new Error("Kalshi " + r.status);
     const j = await r.json();
     events.push(...(j.events || []));
@@ -61,5 +61,6 @@ app.get("/api/live", async (_req, res) => {
 });
 
 app.use(express.static("public"));
+refresh().then((d) => (cache = { ts: Date.now(), data: d })).catch((e) => console.error("warmup failed", e.message));
 const port = process.env.PORT || 3000;
 if (process.argv[1]?.endsWith("server.js")) app.listen(port, () => console.log("Listening on " + port));
