@@ -21,3 +21,6 @@ Never put the key in the repo or the page. Check `/api/status` -> `brti` (`on`, 
 
 ## Stacking plan
 For every time-left with a strategy, `strategy.js` also tests splitting the stake into up to 3 parts (added one minute apart, only while the price stays in the strategy's cents range) and selling half at the target, holding half. A plan is used only if it beats a single entry on older markets without losing on the newest. It also replays past results (edge shrunk to a cautious level) to estimate win-in-a-row chances and 4- and 8-bet outcomes when winnings are reinvested.
+
+## Paper trading bot (stage 1, no real money)
+Toggle it on the main screen. Each 15-minute Bitcoin market it picks the best time-left strategy, buys in the planned parts at the live ask, sells at the bid when the target is hit, and settles using Kalshi's published result. Fees are counted. A daily loss limit stops new entries. State is saved to `DATA_DIR/bot.json` (set `DATA_DIR` to a Railway volume to keep it across deploys); it always restarts switched off. `bot.js` has no order-placing code; real trading would be a separate, explicit later stage.

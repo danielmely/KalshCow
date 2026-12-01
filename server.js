@@ -1,6 +1,7 @@
 import express from "express";
 import crypto from "crypto";
 import WS from "ws";
+import * as botmod from "./bot.js";
 import * as hist from "./history.js";
 import * as strat from "./strategy.js";
 
@@ -148,6 +149,39 @@ async function btcLoop() {
 }
 
 export const _setBtc = (o) => { btc = { ...btc, ...o }; }; // test hook
+// ---- Paper bot (no real money): decisions use live prices, fills are simulated ----
+export const bot = botmod.createBot({
+  recFor: (n) => strat.recommend(hist.getSamples(), { minutes: n, cat: hist.CATEGORY }),
+  state: botmod.loadState(),
+  onChange: () => botmod.saveState(bot.state)
+});
+const botResults = {}, botAsked = {};
+export function currentBtcMarket(now = Date.now(), markets = live.markets) {
+  const m = markets.filter((x) => /^KXBTC15M/.test(x.ticker) && x.close && Date.parse(x.close) > now).sort((a, b) => Date.parse(a.close) - Date.parse(b.close))[0];
+  return m ? { ticker: m.ticker, close: Date.parse(m.close), yesAsk: m.yes, noAsk: m.no } : null;
+}
+async function botLoop() {
+  for (;;) {
+    try {
+      const now = Date.now();
+      for (const l of bot.state.lots) { // ask Kalshi who won, for markets that have closed
+        if (now < l.close + 3000 || botResults[l.ticker] || now - (botAsked[l.ticker] || 0) < 5000) continue;
+        botAsked[l.ticker] = now;
+        try { const j = await getJson(BASE + "/markets/" + encodeURIComponent(l.ticker)); const r = j.market && j.market.result; if (r === "yes" || r === "no") botResults[l.ticker] = r; } catch {}
+      }
+      const before = bot.state.trades.length + bot.state.lots.length + bot.state.log.length + bot.state.cash;
+      bot.step(now, live.ts && now - live.ts < 15000 ? currentBtcMarket(now) : null, botResults);
+      if (bot.state.trades.length + bot.state.lots.length + bot.state.log.length + bot.state.cash !== before) botmod.saveState(bot.state);
+    } catch (e) { console.error("bot:", e.message || e); }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}
+app.use(express.json());
+app.get("/api/bot", (_req, res) => { const m = currentBtcMarket(); res.json(bot.summary(Date.now(), m && m.ticker)); });
+app.post("/api/bot/toggle", (req, res) => { bot.setEnabled(!!(req.body && req.body.enabled)); const m = currentBtcMarket(); res.json(bot.summary(Date.now(), m && m.ticker)); });
+app.post("/api/bot/settings", (req, res) => { const b = req.body || {}; bot.setSettings({ startBalance: Number(b.startBalance), dailyLossPct: Number(b.dailyLossPct) }); const m = currentBtcMarket(); res.json(bot.summary(Date.now(), m && m.ticker)); });
+app.post("/api/bot/reset", (req, res) => { bot.reset(Number(req.body && req.body.startBalance)); res.json(bot.summary(Date.now(), null)); });
+
 // ---- API ----
 const asNum = (v) => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
 export function strategyFor(query, { samples = hist.getSamples(), markets = live.markets, btcInfo = btc, now = Date.now() } = {}) {
@@ -219,5 +253,5 @@ if (process.argv[1]?.endsWith("server.js")) {
   const stale = !hist.state.finished || Date.now() - hist.state.finished > 12 * 3600 * 1000;
   if (stale) setTimeout(() => hist.run(), 3000);
   setInterval(() => hist.run(), 12 * 3600 * 1000);
-  startFeed(); startBrti(); crawlLoop(); btcLoop(); btcMarketLoop(); seedTrace();
+  startFeed(); startBrti(); botLoop(); crawlLoop(); btcLoop(); btcMarketLoop(); seedTrace();
 }
