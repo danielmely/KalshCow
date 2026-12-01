@@ -192,6 +192,8 @@ function startKalshiWs(keyId, pem) {
 }
 app.get("/api/calibration", (_req, res) => res.json(cal.summary()));
 app.get("/api/daytrade", (_req, res) => res.json(bt.snapshot()));
+app.post("/api/daytrade/add", express.json(), async (req, res) => { try { res.json(await bt.addSymbol(req.body?.sym, req.body?.cls)); } catch (e) { res.status(400).json({ error: String(e.message || e) }); } });
+app.post("/api/daytrade/remove", express.json(), (req, res) => res.json({ ok: bt.removeSymbol(String(req.body?.sym || "")) }));
 app.get("/api/daytrade/live", (_req, res) => res.json(bt.liveSnapshot()));
 app.get("/api/calibration/debug", (_req, res) => res.json({ state: cal.state }));
 app.get("/api/ws-status", (_req, res) => res.json({ kalshiWs: kws.status, messages: kws.count, samples: kws.samples, clients: clients.size }));

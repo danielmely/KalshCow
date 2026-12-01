@@ -7,6 +7,9 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 export const CRYPTO = ["BTC-USD", "ETH-USD", "SOL-USD", "XRP-USD", "DOGE-USD"];
 export const STOCKS = ["SPY", "QQQ", "AAPL", "MSFT", "NVDA", "TSLA", "AMD", "AMZN"];
+export const extra = { crypto: [], stocks: [] }; // user-added symbols (analysed per symbol, not pooled)
+export const symRes = {}; // symbol -> { strategyId: { all, trend, range } }
+export const MAX_EXTRA = 12;
 export const COST = { crypto: 0.001, stocks: 0.0002 }; // per side, as a fraction (0.10% / 0.02%)
 
 // ---------------- data feeds (public, no keys) ----------------
@@ -221,6 +224,7 @@ export const STRATEGIES = [
   }
 ];
 
+const symStats = (tr) => ({ all: stats(tr), trend: stats(tr.filter((t) => t.reg === "trend")), range: stats(tr.filter((t) => t.reg === "range")) });
 export const regimeOf = (a) => (Number.isFinite(a) ? (a >= 25 ? "trend" : "range") : "n/a");
 
 // ---------------- engine ----------------
@@ -290,12 +294,12 @@ export const store = new Map(); // symbol -> candles (kept for live scoring)
 
 export async function run({ fetchers = { crypto: fetchCrypto, stocks: fetchStock } } = {}) {
   if (state.status === "running") return;
-  const jobs = [...CRYPTO.map((s) => ["crypto", s]), ...STOCKS.map((s) => ["stocks", s])];
+  const jobs = [...CRYPTO.map((s) => ["crypto", s, false]), ...STOCKS.map((s) => ["stocks", s, false]), ...extra.crypto.map((s) => ["crypto", s, true]), ...extra.stocks.map((s) => ["stocks", s, true])];
   Object.assign(state, { status: "running", done: 0, total: jobs.length, started: Date.now(), error: null, errors: {}, counts: {}, from: null, to: null });
   const pooled = { crypto: {}, stocks: {} }, perSym = { crypto: {}, stocks: {} };
   for (const s of STRATEGIES) for (const k of ["crypto", "stocks"]) { pooled[k][s.id] = []; perSym[k][s.id] = {}; }
   try {
-    for (const [cls, sym] of jobs) {
+    for (const [cls, sym, isExtra] of jobs) {
       try {
         const cs = await fetchers[cls](sym);
         if (cs.length < 300) throw new Error("only " + cs.length + " candles returned");
@@ -305,7 +309,8 @@ export async function run({ fetchers = { crypto: fetchCrypto, stocks: fetchStock
         for (const s of STRATEGIES) {
           if (!s.classes.includes(cls)) continue;
           const tr = simulate(cs, s, cfg);
-          pooled[cls][s.id].push(...tr); perSym[cls][s.id][sym] = stats(tr);
+          (symRes[sym] ||= {})[s.id] = symStats(tr);
+          if (!isExtra) { pooled[cls][s.id].push(...tr); perSym[cls][s.id][sym] = stats(tr); }
         }
       } catch (e) { state.errors[sym] = String(e.message || e).slice(0, 200); }
       state.done++;
@@ -330,6 +335,7 @@ export function snapshot() {
 // ---------------- live scoring ----------------
 const BAR = 900, MIN_REGIME_N = 30, Z = 1.645;
 export const live = { updated: 0, error: null, errors: {}, data: {}, running: false, done: 0, total: CRYPTO.length + STOCKS.length, startedAt: 0 };
+const liveTotal = () => CRYPTO.length + STOCKS.length + extra.crypto.length + extra.stocks.length;
 
 async function recentCrypto(product) {
   const end = Math.floor(Date.now() / 1000), start = end - 290 * BAR;
@@ -376,19 +382,22 @@ export function liveFor(sym, cls, nowSec = Date.now() / 1000) {
   for (const s of STRATEGIES) {
     if (!s.classes.includes(cls)) continue;
     const R = results[cls]?.[s.id]; if (!R) continue;
-    const reg = R.regimes?.[regime];
-    const useReg = reg && reg.n >= MIN_REGIME_N, st = useReg ? reg : R;
+    const own = symRes[sym]?.[s.id]?.[regime], pr = R.regimes?.[regime];
+    let st, basis;
+    if (own && own.n >= MIN_REGIME_N) { st = own; basis = sym + " " + regime + " market"; }
+    else if (pr && pr.n >= MIN_REGIME_N) { st = pr; basis = "all " + cls + " in a " + regime + " market"; }
+    else { st = R; basis = "all conditions"; }
     let signal = 0; try { signal = stale ? 0 : s.prepare(ctx).entry(li) || 0; } catch { signal = 0; }
     const lb = st.expectancy - Z * (st.se || 0);
-    ranked.push({ id: s.id, name: s.name, signal, status: statusText(s.id, ctx, li), basis: useReg ? regime : "all conditions", n: st.n, winRate: st.winRate, expectancy: st.expectancy, avgWin: st.avgWin, avgLoss: st.avgLoss, lb, edge: lb > 0 });
+    ranked.push({ id: s.id, name: s.name, signal, status: statusText(s.id, ctx, li), basis, n: st.n, winRate: st.winRate, expectancy: st.expectancy, avgWin: st.avgWin, avgLoss: st.avgLoss, lb, edge: lb > 0 });
   }
   ranked.sort((x, y) => y.lb - x.lb);
-  return { sym, cls, price: candles[li].c, barT: candles[li].t, age, stale, regime, adx: a.adx[li], bias: a.pdi[li] > a.mdi[li] ? "up" : "down", best: ranked[0]?.edge ? ranked[0].id : null, ranked };
+  return { sym, cls, custom: extra[cls].includes(sym), price: candles[li].c, barT: candles[li].t, age, stale, regime, adx: a.adx[li], bias: a.pdi[li] > a.mdi[li] ? "up" : "down", best: ranked[0]?.edge ? ranked[0].id : null, ranked };
 }
 
 export async function refreshLive({ fetchers = { crypto: recentCrypto, stocks: recentStock }, nowSec } = {}) {
-  live.errors = {}; Object.assign(live, { running: true, done: 0, startedAt: Date.now() });
-  for (const [cls, list] of [["crypto", CRYPTO], ["stocks", STOCKS]]) for (const sym of list) {
+  live.errors = {}; Object.assign(live, { running: true, done: 0, total: liveTotal(), startedAt: Date.now() });
+  for (const [cls, list] of [["crypto", [...CRYPTO, ...extra.crypto]], ["stocks", [...STOCKS, ...extra.stocks]]]) for (const sym of list) {
     try {
       const rows = await fetchers[cls](sym); let m = store.get(sym); if (!m) { m = new Map(); store.set(sym, m); }
       for (const c of rows) m.set(c.t, c);
@@ -397,7 +406,37 @@ export async function refreshLive({ fetchers = { crypto: recentCrypto, stocks: r
     live.done++; await sleep(cls === "crypto" ? 150 : 100);
   }
   const data = {};
-  for (const [cls, list] of [["crypto", CRYPTO], ["stocks", STOCKS]]) for (const sym of list) { const r = liveFor(sym, cls, nowSec); if (r) data[sym] = r; }
+  for (const [cls, list] of [["crypto", [...CRYPTO, ...extra.crypto]], ["stocks", [...STOCKS, ...extra.stocks]]]) for (const sym of list) { const r = liveFor(sym, cls, nowSec); if (r) data[sym] = r; }
   live.data = data; live.updated = Date.now(); live.running = false;
 }
 export function liveSnapshot() { return { updated: live.updated, running: live.running, done: live.done, total: live.total, errors: live.errors, haveBacktest: state.status === "done", data: live.data }; }
+
+// ---------------- user-chosen markets ----------------
+export function normalizeSymbol(raw, cls) {
+  let s = String(raw || "").trim().toUpperCase().replace(/\s+/g, "");
+  if (cls === "crypto") { if (!s.includes("-")) s += "-USD"; return /^[A-Z0-9]{2,10}-(USD)$/.test(s) ? s : null; }
+  return /^[A-Z][A-Z0-9.\-]{0,9}$/.test(s) ? s : null;
+}
+let adding = Promise.resolve();
+export function addSymbol(raw, cls, { fetchers = { crypto: fetchCrypto, stocks: fetchStock } } = {}) {
+  const job = adding.then(async () => {
+    if (!["crypto", "stocks"].includes(cls)) throw new Error("class must be crypto or stocks");
+    const sym = normalizeSymbol(raw, cls); if (!sym) throw new Error("That does not look like a valid " + (cls === "crypto" ? "coin (try BTC, LINK, AVAX)" : "ticker (try SPY, COIN, META)"));
+    if ([...CRYPTO, ...STOCKS, ...extra.crypto, ...extra.stocks].includes(sym)) return { sym, existed: true };
+    if (extra.crypto.length + extra.stocks.length >= MAX_EXTRA) throw new Error("Limit of " + MAX_EXTRA + " added markets reached. Remove one first.");
+    let cs; try { cs = await fetchers[cls](sym); } catch (e) { throw new Error("Could not load " + sym + ": " + String(e.message || e).slice(0, 100)); }
+    if (cs.length < 300) throw new Error(sym + " returned only " + cs.length + " 15-minute candles (need 300+). Check the symbol.");
+    const cfg = { cost: COST[cls], dayOf: cls === "crypto" ? dayOfCrypto : dayOfStock };
+    symRes[sym] = {}; for (const st of STRATEGIES) symRes[sym][st.id] = symStats(simulate(cs, st, cfg));
+    store.set(sym, new Map(cs.map((c) => [c.t, c])));
+    extra[cls].push(sym);
+    const r = liveFor(sym, cls); if (r) live.data[sym] = r;
+    return { sym, existed: false };
+  });
+  adding = job.catch(() => {});
+  return job;
+}
+export function removeSymbol(sym) {
+  for (const cls of ["crypto", "stocks"]) { const i = extra[cls].indexOf(sym); if (i >= 0) { extra[cls].splice(i, 1); store.delete(sym); delete symRes[sym]; delete live.data[sym]; return true; } }
+  return false;
+}
