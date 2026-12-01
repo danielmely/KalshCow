@@ -48,7 +48,7 @@ details{margin-top:6px}summary{color:var(--b);cursor:pointer;min-height:36px;dis
 h2{font-size:17px;margin:0 0 6px}
 .live{border:2px solid var(--b)}.row{display:flex;justify-content:space-between;align-items:center;gap:8px}.clock{font-variant-numeric:tabular-nums;font-size:30px;font-weight:800;letter-spacing:-1px}
 .grid3{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.grid3 .l{font-size:12px;color:var(--mut)}.grid3 .n{font-size:19px;font-weight:750;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
-.gap{font-weight:700;margin-top:8px}.prices{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.gap{font-weight:700;margin-top:8px}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#bbb;margin:0 4px 0 2px}.dot.on{background:#0f7b43}.prices{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
 </style></head><body><main>
 <h1>KalshCow</h1>
 <p class="sub">Live 15-minute crypto bets. Tell me your money and the time left, and I'll tell you the one bet to make.</p>
@@ -70,7 +70,7 @@ const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&g
 const usd=v=>'$'+(v>=100?Math.round(v).toLocaleString():v.toFixed(2));
 const pc=(v,d=1)=>(v>=0?'+':'−')+Math.abs(v*100).toFixed(d)+'%';
 const MONEY=[25,100,500,1000], TIMES=[[0,'Live'],[2,'2 min'],[4,'4 min'],[6,'6 min'],[8,'8 min'],[10,'10 min'],[12,'12 min'],[14,'14 min']];
-let S={min:0,timer:null,seq:0,live:null,off:0};
+let S={ticks:[],lastTick:0,min:0,timer:null,seq:0,live:null,off:0};
 function chips(){
  $('mchips').innerHTML=MONEY.map(m=>`<span class="chip ${+$('money').value===m?'on':''}" onclick="setMoney(${m})">$${m.toLocaleString()}</span>`).join('');
  $('tchips').innerHTML=TIMES.map(([h,l])=>`<span class="chip ${S.min===h?'on':''}" onclick="setHours(${h})">${l}</span>`).join('');
@@ -80,21 +80,31 @@ function setHours(h){S.min=h;chips();go()}
 let deb;$('money').addEventListener('input',()=>{chips();clearTimeout(deb);deb=setTimeout(go,450)});
 
 
+function connectStream(){
+ if(!window.EventSource)return;
+ const es=new EventSource('/api/stream');
+ es.onmessage=e=>{try{const d=JSON.parse(e.data);S.off=d.now-Date.now();S.lastTick=Date.now();S.ticks.push([d.now,d.spot]);if(S.ticks.length>1200)S.ticks.splice(0,S.ticks.length-1200);if(S.live){S.live.spot=d.spot;S.live.spotTs=d.ts}if(!S.raf){S.raf=requestAnimationFrame(()=>{S.raf=0;drawLive()})}}catch(_){}};
+ es.onerror=()=>{};
+}
+const erfJ=x=>{const t=1/(1+0.3275911*Math.abs(x)),y=1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-x*x);return x>=0?y:-y};
+function fairNow(spot,vol,secs,target){if(!(spot>0&&target>0&&vol>0))return null;const T=Math.max(secs,0.5)/31536000,sd=vol*Math.sqrt(T);return Math.round(100*0.5*(1+erfJ((Math.log(spot/target)-0.5*vol*vol*T)/sd/Math.SQRT2)))}
 function liveMin(){const m=S.live&&S.live.market;if(!m)return 0;const s=m.secondsLeft-(Date.now()-S.live.at)/1000;return s<=45?0:Math.min(14,Math.max(1,Math.round(s/60)))}
 async function pollLive(){
- try{const j=await (await fetch('/api/live')).json();j.at=Date.now();S.off=j.now-Date.now();S.live=j}catch(e){}
+ try{const j=await (await fetch('/api/live')).json();j.at=Date.now();S.off=j.now-Date.now();const keep=S.live&&Date.now()-S.lastTick<3000?S.live.spot:null;S.live=j;if(keep)S.live.spot=keep}catch(e){}
  drawLive();setTimeout(pollLive,3000)}
 function drawLive(){
  const j=S.live;if(!j){$('live').innerHTML='<div class="card small">Loading live Bitcoin…</div>';return}
  const m=j.market;if(!m){$('live').innerHTML='<div class="card live"><b>Live Bitcoin 15-minute market</b><div class="small">No open market right now'+(j.err?': '+esc(j.err):'. The next one opens shortly.')+'</div></div>';return}
  const left=Math.max(0,Math.round((Date.parse(m.close)-(Date.now()+S.off))/1000)),mm=Math.floor(left/60),ss=String(left%60).padStart(2,'0');
  const gap=j.spot&&m.target?j.spot-m.target:null,above=gap!==null&&gap>=0;
+ const fresh=Date.now()-S.lastTick<2000,fair=fairNow(j.spot,j.vol,left,m.target)??m.fairYes;
+ let avg='';if(left<=60&&S.ticks.length){const cut=Date.parse(m.close)-60000,ws=S.ticks.filter(t=>t[0]>=cut);if(ws.length){const a=ws.reduce((x,t)=>x+t[1],0)/ws.length;avg=`<div class="gap ${a>=m.target?'up':'dn'}" style="font-size:14px">Final-minute average so far: $${a.toFixed(2)} (${a>=m.target?'+':'−'}$${Math.abs(a-m.target).toFixed(2)} vs target)</div>`}}
  $('live').innerHTML=`<div class="card live"><div class="row"><b>Live Bitcoin 15-minute market</b><span class="clock ${left<=60?'dn':''}">${mm}:${ss}</span></div>
  <div class="grid3"><div><div class="l">Target (must finish at or above)</div><div class="n">${m.target?'$'+m.target.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):'…'}</div></div>
  <div><div class="l">Bitcoin now (Coinbase)</div><div class="n">${j.spot?'$'+j.spot.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):'…'}</div></div></div>
- ${gap!==null?`<div class="gap ${above?'up':'dn'}">${above?'▲':'▼'} $${Math.abs(gap).toFixed(2)} ${above?'above':'below'} target</div>`:''}
+ ${gap!==null?`<div class="gap ${above?'up':'dn'}">${above?'▲':'▼'} $${Math.abs(gap).toFixed(2)} ${above?'above':'below'} target <span class="small" style="font-weight:400">(${(Math.abs(gap)/m.target*100).toFixed(3)}%)</span> <span class="dot ${fresh?'on':''}"></span><span class="small" style="font-weight:400">${fresh?'live':'delayed'}</span></div>`:''}${avg}
  ${chart(j,m,left)}
- <div class="prices"><span class="buy yes">YES ${m.yes}¢</span><span class="buy no">NO ${m.no}¢</span>${m.fairYes!==null?`<span class="small">Coinbase model: YES worth about ${m.fairYes}¢</span>`:''}</div>
+ <div class="prices"><span class="buy yes">YES ${m.yes}¢</span><span class="buy no">NO ${m.no}¢</span>${fair!==null?`<span class="small">Coinbase model: YES worth about ${fair}¢</span>`:''}</div>
  <div class="hint">Settles on the average Bitcoin price over the final 60 seconds. ${esc(m.ticker)}</div></div>`}
 
 function chart(j,m,left){
@@ -183,5 +193,5 @@ function how(j){
  </div></details>`;
 }
 async function status(){try{const j=await (await fetch('/api/status')).json();$('learn').innerHTML=j.status==='running'?bar(j.used,6000,'Learning from Kalshi crypto history…',`${j.used.toLocaleString()} past markets read. Results sharpen as this grows.`):'';how({rec:{},progress:j})}catch(e){}}
-chips();pollLive();go();
+chips();pollLive();connectStream();go();
 </script></body></html>

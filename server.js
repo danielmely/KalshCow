@@ -78,10 +78,23 @@ async function btcMarketLoop() {
 // ---- Bitcoin spot + volatility from Coinbase, an independent check on crypto bets ----
 let btc = { spot: null, vol: 0.5, volSource: "assumed 50%", ts: 0 };
 async function getJson(url) { const r = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(10000) }); if (!r.ok) throw new Error(url + " " + r.status); return r.json(); }
+// Real-time Coinbase ticker over WebSocket (many updates per second). The REST poll below is only a fallback.
+let feedAlive = false;
+function startFeed() {
+  if (typeof WebSocket === "undefined") return;
+  let ws;
+  try { ws = new WebSocket("wss://ws-feed.exchange.coinbase.com"); } catch { return setTimeout(startFeed, 5000); }
+  ws.onopen = () => ws.send(JSON.stringify({ type: "subscribe", product_ids: ["BTC-USD"], channels: ["ticker"] }));
+  ws.onmessage = (ev) => {
+    try { const d = JSON.parse(ev.data); const p = Number(d.price); if (d.type === "ticker" && p > 0) { btc = { ...btc, spot: p, ts: Date.now(), tick: (btc.tick || 0) + 1 }; feedAlive = true; } } catch {}
+  };
+  const again = () => { feedAlive = false; setTimeout(startFeed, 2000); };
+  ws.onclose = again; ws.onerror = () => { try { ws.close(); } catch {} };
+}
 async function btcLoop() {
   let lastVol = 0;
   for (;;) {
-    try { const s = Number((await getJson("https://api.coinbase.com/v2/prices/BTC-USD/spot")).data.amount); if (s > 0) btc = { ...btc, spot: s, ts: Date.now() }; } catch {}
+    if (Date.now() - btc.ts > 4000) { try { const s = Number((await getJson("https://api.coinbase.com/v2/prices/BTC-USD/spot")).data.amount); if (s > 0) btc = { ...btc, spot: s, ts: Date.now() }; } catch {} }
     if (Date.now() - lastVol > 120000) {
       try {
         const c = (await getJson("https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60")).map((x) => x[4]).reverse();
@@ -94,6 +107,7 @@ async function btcLoop() {
   }
 }
 
+export const _setBtc = (o) => { btc = { ...btc, ...o }; }; // test hook
 // ---- API ----
 const asNum = (v) => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
 export function strategyFor(query, { samples = hist.getSamples(), markets = live.markets, btcInfo = btc, now = Date.now() } = {}) {
@@ -131,6 +145,15 @@ export function liveBtc({ markets = live.markets, btcInfo = btc, now = Date.now(
   const pts = m ? points.filter((p) => p.t >= openMs - 60000 && p.t <= now).map((p) => [p.t, p.spot, p.yes]) : [];
   return { now, openMs, trace: pts, spot: btcInfo.spot, spotTs: btcInfo.ts, vol: btcInfo.vol, market, liveTs: live.ts, err: live.err };
 }
+// Server-sent events: pushes the newest Bitcoin price up to 4 times a second.
+app.get("/api/stream", (req, res) => {
+  res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
+  res.flushHeaders?.();
+  let lastTs = 0;
+  const send = () => { if (btc.spot && btc.ts !== lastTs) { lastTs = btc.ts; res.write("data: " + JSON.stringify({ spot: btc.spot, ts: btc.ts, now: Date.now() }) + "\n\n"); } };
+  const iv = setInterval(send, 250), hb = setInterval(() => res.write(": hb\n\n"), 15000);
+  send(); req.on("close", () => { clearInterval(iv); clearInterval(hb); });
+});
 app.get("/api/live", (_req, res) => res.json(liveBtc()));
 app.get("/api/status", (_req, res) => res.json({ ...progress() }));
 app.use(express.static("public"));
@@ -145,5 +168,5 @@ if (process.argv[1]?.endsWith("server.js")) {
   const stale = !hist.state.finished || Date.now() - hist.state.finished > 12 * 3600 * 1000;
   if (stale) setTimeout(() => hist.run(), 3000);
   setInterval(() => hist.run(), 12 * 3600 * 1000);
-  crawlLoop(); btcLoop(); btcMarketLoop(); seedTrace();
+  startFeed(); crawlLoop(); btcLoop(); btcMarketLoop(); seedTrace();
 }
