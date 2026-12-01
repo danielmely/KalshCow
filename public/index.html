@@ -79,6 +79,7 @@ table.ses{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px}tabl
 .kfoot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px}.kpast{display:flex;align-items:center;gap:8px;border:1.5px solid var(--bd);border-radius:999px;padding:8px 14px;font-weight:700;font-size:15px}.kpast i{font-style:normal;margin-right:5px;font-size:15px}.kpast i:last-child{margin-right:0}.pa.up{color:var(--g)}.pa.dn{color:var(--r)}
 .ktabs{display:flex;gap:2px}.kt{border:0;background:transparent;color:var(--mut);font:inherit;font-size:13px;font-weight:800;letter-spacing:1.4px;padding:0 8px;min-height:44px;cursor:pointer}.kt.on{color:var(--tx)}
 .tvbox{height:300px;border-radius:12px;overflow:hidden;position:relative;margin-top:4px;background:var(--card)}.tvbox .tvfail{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;z-index:0}.tvbox .tradingview-widget-container{position:relative;z-index:1}.ktabs[hidden]{display:none}
+.pacebox{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--soft);font-size:13.5px;line-height:1.45}
 .ydet{margin-top:8px}.ydet summary{font-size:13px;min-height:32px}
 h2{font-size:17px;margin:0 0 6px}
 .live{border:2px solid var(--b)}.row{display:flex;justify-content:space-between;align-items:center;gap:8px}.clock{font-variant-numeric:tabular-nums;font-size:30px;font-weight:800;letter-spacing:-1px}
@@ -291,6 +292,13 @@ function frame(ts){
 
 function bar(done,total,label,sub){const p=total?Math.min(100,Math.round(done/total*100)):0;return `<div class="card learn"><b>${label}</b><div class="bar"><i style="width:${p}%"></i></div><div class="small">${sub}</div></div>`}
 function ago(ms){const m=Math.round((Date.now()-ms)/60000);return m<2?'just now':m<90?m+' min ago':Math.round(m/60)+' h ago'}
+function paceBox(j,sideTxt){const p=j.pace;if(!p)return '';
+ const $d=v=>'$'+(v>=100?Math.round(v).toLocaleString():v.toFixed(0));
+ let l=`Bitcoin is moving about <b>${$d(p.perMin)} a minute</b> right now, so roughly <b>${$d(p.over)}</b> either way over ${p.minutes} min.`;
+ if(p.gap!=null){const up=p.gap>=0;l+=` It is <b>${$d(Math.abs(p.gap))} ${up?'above':'below'}</b> this market's target (${Math.abs(p.typical).toFixed(1)} typical moves).`}
+ if(p.need!=null)l+=` This strategy needs Bitcoin at least <b>${$d(p.need)}</b> on the ${sideTxt} side.`;
+ if(p.met!=null)l+=p.met?` <b class="up">Condition met right now.</b>`:` <b class="dn">Condition not met right now.</b>`;
+ return `<div class="pacebox">${l}</div>`}
 async function go(){
  clearTimeout(S.timer);const seq=++S.seq,money=parseFloat($('money').value);
  if(!(money>=1)){$('out').innerHTML='<div class="card err">Enter an amount of at least $1.</div>';$('picks').innerHTML='';return}
@@ -314,7 +322,7 @@ function draw(j){
  if(rec.tier==='none'){
   h=`<div class="card res none"><span class="tag none">Skip this one</span><div class="big">Put in $0</div><div class="pct">0% of your money</div>
   <div>${esc(rec.why)} With ${hrs} left, the fees and the gap between buy and sell prices beat every pattern I could find in ${rec.total.toLocaleString()} past markets.</div>
-  <div class="small" style="margin-top:8px">Not betting is a real answer. ${altTimes(j.minutes)}</div></div>`;
+  <div class="small" style="margin-top:8px">Not betting is a real answer. ${altTimes(j.minutes)}</div>${paceBox(j,sideTxt)}</div>`;
  }else{
   const pctTxt=(rec.fraction*100).toFixed(rec.fraction<0.1?1:0).replace(/\.0$/,'')+'%';
   const cash=rec.rule.id==='tp'?`Sell when your ${sideTxt} price climbs <b>${rec.rule.x}¢</b> above what you paid. If it never does, hold until the market settles.`:`<b>Don't sell early.</b> Hold until the market settles; you get $1 per contract if you're right, $0 if not.`;
@@ -323,10 +331,11 @@ function draw(j){
   <div class="big">Put in ${usd(j.stake)}</div><div class="pct">${(rec.fraction*100).toFixed(rec.fraction<0.1?1:0).replace(/\.0$/,'')}% of your ${usd(j.money)} balance, in one bet. Never more.</div>
   <ol class="steps">
    <li>Find a market${scope} closing in about <b>${hrs}</b> (Bitcoin and other 15-minute crypto).</li>
-   ${rec.filterText?`<li><b>Only if</b> ${esc(rec.filterText)}. (Checked live below.)</li>`:''}
+   ${rec.filterText?`<li><b>Condition:</b> ${esc(rec.filterText)}. (Checked live below.)</li>`:''}
    <li>Buy <b>${sideTxt}</b> when it costs <b>${lo}¢ to ${hi===100?99:hi-1}¢</b> per contract. (A ${mid}¢ contract pays $1 if you're right.)</li>
    <li>${cash}</li>
    <li>If it goes against you, take the loss. Don't add more to try to win it back.</li></ol>
+  ${paceBox(j,sideTxt)}
   ${j.tooSmall?`<div class="hint" style="color:var(--r)">${usd(j.stake)} is less than one contract at these prices. You need about ${usd((mid+1+1.75)/100)}+ per contract.</div>`:''}
   <div class="proof"><div><div class="n">${(rec.profitable*100).toFixed(0)}%</div><div class="l">of ${rec.n.toLocaleString()} similar past bets made money</div></div>
   <div><div class="n ${rec.test.avgReturn>=0?'up':'dn'}">${pc(rec.test.avgReturn)}</div><div class="l">average per bet on the newest ${rec.test.n.toLocaleString()} (after fees)</div></div></div>

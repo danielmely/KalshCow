@@ -198,16 +198,28 @@ app.post("/api/bot/reset", (req, res) => { bot.reset(Number(req.body && req.body
 
 // ---- API ----
 const asNum = (v) => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
+// How fast Bitcoin is moving right now, in dollars, and where it stands against the open market's target.
+export function pace(minutes, rec, btcInfo, markets, now) {
+  const v = btcInfo.vol30 || btcInfo.vol, spot = btcInfo.spot;
+  if (!(spot > 0 && v > 0)) return null;
+  const perMin = (spot * v) / Math.sqrt(525600), over = perMin * Math.sqrt(minutes), out = { spot, perMin, over, minutes, target: null, gap: null, typical: null, need: null, met: null };
+  const m = markets.filter((x) => /^KXBTC15M/.test(x.ticker) && x.close && Date.parse(x.close) > now && x.floor > 0).sort((a, b) => Date.parse(a.close) - Date.parse(b.close))[0];
+  if (m) { out.target = m.floor; out.gap = spot - m.floor; out.typical = out.gap / (spot * v * Math.sqrt(Math.max(0.5, (Date.parse(m.close) - now) / 60000) / 525600)); }
+  const f = rec && rec.filter;
+  if (f && f.id === "far") out.need = f.z * over;
+  if (f && f.id !== "any" && m) { const c = strat.ctxOf(spot, m.floor, v, Math.max(0.5, (Date.parse(m.close) - now) / 60000)); out.met = strat.passes(f, rec.side, c, (rec.side === "yes" ? m.yes : m.no) - strat.SLIP); }
+  return out;
+}
 export function strategyFor(query, { samples = hist.getSamples(), markets = live.markets, btcInfo = btc, now = Date.now() } = {}) {
   const money = asNum(query.money), minutes = Math.round(asNum(query.minutes)), cat = hist.CATEGORY;
   if (!(money >= 1 && money <= 1e7)) return { error: "Enter an amount between $1 and $10,000,000." };
   if (!(minutes >= 1 && minutes <= 14)) return { error: "Pick between 1 and 14 minutes left." };
   const rec = strat.recommend(samples, { minutes, cat });
-  if (!rec.ok) return { money, minutes, rec };
+  if (!rec.ok) return { money, minutes, rec, pace: pace(minutes, null, btcInfo, markets, now) };
   const stake = money * rec.fraction;
   const picks = strat.matchLive(markets, rec, { stake, btc: btcInfo.spot ? btcInfo : null, now });
   const oneContract = rec.tier === "none" ? null : (() => { const mid = (rec.band[0] + rec.band[1]) / 2 + strat.SLIP; return (mid + strat.feeC(mid)) / 100; })();
-  return { money, minutes, cat, rec, stake, tooSmall: oneContract !== null && stake > 0 && stake < oneContract, picks };
+  return { money, minutes, cat, rec, pace: pace(minutes, rec, btcInfo, markets, now), stake, tooSmall: oneContract !== null && stake > 0 && stake < oneContract, picks };
 }
 app.get("/api/strategy", (req, res) => {
   const out = strategyFor(req.query);
