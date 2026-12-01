@@ -60,6 +60,9 @@ details{margin-top:6px}summary{color:var(--b);cursor:pointer;min-height:36px;dis
 .vd{display:inline-block;width:8px;height:8px;border-radius:50%;margin:0 5px 0 4px;background:#bbb}.vd.g{background:var(--g)}.vd.a{background:var(--amb)}.vd.n{background:var(--mut);opacity:.5}.vd.x{background:transparent;border:1.5px solid var(--mut)}
 .grid4 .chip{justify-content:center;padding:0 4px;min-height:42px;font-size:15px;border-radius:12px}
 .card .money input{font-size:24px;padding:8px 0}
+.st-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.st-grid>div{background:var(--soft);border-radius:12px;padding:10px}.st-grid .n{font-size:19px;font-weight:750}.st-grid .l{font-size:12px;color:var(--mut)}
+table.ses{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px}table.ses th{font-weight:600;color:var(--mut);text-align:right;font-size:12px;padding:4px 0 4px 12px}table.ses th:first-child,table.ses td:first-child{text-align:left}table.ses td{padding:7px 0 7px 12px;border-top:1px solid var(--bd);text-align:right;font-variant-numeric:tabular-nums}table.ses td:first-child{color:var(--tx);text-align:left;padding-right:8px}
+.streak{display:flex;gap:8px;margin-top:8px}.streak>div{flex:1;background:var(--soft);border-radius:12px;padding:8px;text-align:center}.streak .n{font-size:18px;font-weight:750}.streak .l{font-size:11px;color:var(--mut)}
 h2{font-size:17px;margin:0 0 6px}
 .live{border:2px solid var(--b)}.row{display:flex;justify-content:space-between;align-items:center;gap:8px}.clock{font-variant-numeric:tabular-nums;font-size:30px;font-weight:800;letter-spacing:-1px}
 .grid3{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.grid3 .l{font-size:12px;color:var(--mut)}.grid3 .n{font-size:19px;font-weight:750;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
@@ -76,6 +79,7 @@ h2{font-size:17px;margin:0 0 6px}
 <div class="lab"><span class="q">Time left</span><span class="hint">"Live" follows the clock above</span></div>
 <div class="grid4" id="tchips"></div><div class="hint" id="ovnote" style="margin-top:8px"></div></div>
 <div id="out"></div>
+<div id="stack"></div>
 <div id="picks"></div>
 <div class="card small" id="how"></div>
 </main>
@@ -254,7 +258,7 @@ function draw(j){
 
  if(!rec.ok){
   $('out').innerHTML=rec.learning?bar(rec.total,150,'Learning from Kalshi crypto history…',`I need about 150 past markets before I can say anything honest. ${rec.total} so far, usually ready in a few minutes after a restart.`):`<div class="card res none"><span class="tag none">No answer</span><div>${esc(rec.reason)}</div></div>`;
-  $('picks').innerHTML='';how(j);return}
+  $('picks').innerHTML='';$('stack').innerHTML='';how(j);return}
  const sideTxt=rec.side==='yes'?'YES':'NO',[lo,hi]=rec.band,hrs=j.minutes+' min';
  const scope=rec.scope==='ALL'?'':' in <b>'+esc(rec.scope)+'</b>';
  let h='';
@@ -279,6 +283,7 @@ function draw(j){
   <div class="small" style="margin-top:8px">${rec.tier==='proven'?'This pattern was found on older markets, then confirmed on newer ones it had never seen.':esc(rec.why)+' Treat it as a trial, not a sure thing.'}</div></div>`;
  }
  $('out').innerHTML=h;
+ $('stack').innerHTML=rec.tier==='none'?'':stackCard(j);
  const pk=j.picks||[];
  if(rec.tier==='none'){$('picks').innerHTML=''}
  else $('picks').innerHTML=`<div class="card"><h2>Bets that fit right now</h2>${pk.length?pk.map(pick).join(''):`<div class="small">${liveWhen(j.minutes)}</div>`}</div>`;
@@ -288,6 +293,34 @@ function liveWhen(N){const m=S.live&&S.live.market;if(!m)return 'No open 15-minu
  const left=Math.max(0,m.secondsLeft-(Date.now()-S.live.at)/1000),mm=Math.floor(left/60),ss=String(Math.floor(left%60)).padStart(2,'0');
  if(Math.abs(left/60-N)<=1)return 'No open market is in the price range for this strategy right now. Check back as prices move.';
  const wait=left/60-N;return `The open Bitcoin market closes in ${mm}:${ss}. This strategy is for about ${N} min left, so it ${wait>0?'starts in about '+Math.ceil(wait*60/5)*5+' seconds':'has passed for this market; the next one opens soon'}. Tap Live to follow the clock.`}
+const bal=v=>v>=1000?'$'+Math.round(v).toLocaleString():'$'+v.toFixed(2);
+const pct0=v=>Math.round(v*100)+'%';
+function stackCard(j){
+ const rec=j.rec,st=rec.stack;if(!st)return '';
+ const N=rec.minutes,[lo,hi]=rec.band,hiT=hi===100?99:hi-1,sideTxt=rec.side==='yes'?'YES':'NO',T=st.parts;
+ const rangeTxt=`${lo}¢ to ${hiT}¢`;
+ let steps='';
+ if(T>1){
+  const parts=[];for(let i=0;i<T;i++)parts.push(i===0?`<li><b>Part 1 (${usd(j.stake/T)})</b> at <b>${N} min</b> left: buy ${sideTxt} at ${rangeTxt}.</li>`:`<li><b>Part ${i+1} (${usd(j.stake/T)})</b> at <b>${N-i} min</b> left, only if ${sideTxt} still costs ${rangeTxt}. If not, skip this part.</li>`);
+  const ex=rec.rule.id==='tp'?(st.exit==='half'?`<li>Cash out in stages: sell <b>half</b> of each part when its price is <b>${rec.rule.x}¢</b> above what you paid. Hold the other half until the market settles.</li>`:`<li>Sell each part when its price climbs <b>${rec.rule.x}¢</b> above what you paid, otherwise hold to settle.</li>`):`<li>Hold every part until the market settles.</li>`;
+  steps=`<ol class="steps">${parts.join('')}${ex}</ol>`;
+ }
+ const cmp=T>1?`Stacked average per bet on the newest ${st.test.n.toLocaleString()} markets: <b class="${st.test.avgReturn>=0?'up':'dn'}">${pc(st.test.avgReturn)}</b>, against <b>${pc(st.single.testAvg)}</b> for one entry${Math.abs(st.delta)<0.005?'. About the same, so stacking mainly spreads your timing.':'.'}`:`Splitting into parts, or selling in stages, did not beat a single entry on the newest markets, so one bet is the plan. Stacking helps in the next section: chaining bets across markets.`;
+ const s4=st.sessions[4],s8=st.sessions[8],m=j.money;
+ const row=(l,f)=>`<tr><td>${l}</td><td>${f(s4)}</td><td>${f(s8)}</td></tr>`;
+ return `<div class="card"><h2>Stacking plan</h2>
+ <div class="small" style="margin:0 0 4px"><b>${T>1?'Add in '+T+' parts':'One part'}</b> · ${esc(rec.tier==='proven'?'based on the proven strategy':'weak signal, keep it small')}</div>
+ ${steps}<div class="small" style="margin-top:8px">${cmp}</div>
+ <h2 style="margin-top:16px">Stacking wins across markets</h2>
+ <div class="small">Each new 15-minute market, bet the same ${(rec.fraction*100).toFixed(rec.fraction<0.1?1:0).replace(/\.0$/,'')}% of your <i>current</i> balance, so wins build on wins and losses shrink the next bet.</div>
+ <div class="st-grid"><div><div class="n">${pct0(st.pWin)}</div><div class="l">chance one bet wins</div></div><div><div class="n">${pct0(st.pWinLow)}</div><div class="l">cautious estimate</div></div></div>
+ <div class="small" style="margin-top:10px">Chance of winning in a row</div>
+ <div class="streak">${st.streak.map(x=>`<div><div class="n">${pct0(x.p)}</div><div class="l">${x.n} wins<br>(cautious ${pct0(x.low)})</div></div>`).join('')}</div>
+ <table class="ses"><tr><th></th><th>Next 4 bets</th><th>Next 8 bets</th></tr>
+ ${row('At least one loss',s=>pct0(s.anyLoss))}${row('Finish above start',s=>pct0(s.up))}${row('Every bet wins',s=>pct0(s.allWin))}
+ ${row('Typical balance',s=>bal(m*s.median))}${row('Bad case (1 in 10)',s=>bal(m*s.p10))}${row('Good case (1 in 10)',s=>bal(m*s.p90))}${row('Typical, same size each time',s=>bal(m*s.flatMedian))}</table>
+ <div class="small" style="margin-top:8px">Worked out by replaying past results with the edge shrunk to a cautious level. It assumes each market is independent and behaves like the past ones. Real losing streaks can be worse than shown. Starting balance ${usd(m)}.</div></div>`;
+}
 function pick(p){
  const left=Math.floor(p.left)+':'+String(Math.round((p.left%1)*60)%60).padStart(2,'0')+' left';
  let m='';if(p.model){const e=p.model.edge;m=`<div class="model ${e>=2?'up':e<=-2?'dn':''}">Coinbase check: BTC price implies ${p.model.fair}¢ fair value, ${e>=2?`about ${e}¢ cheaper than the ask. Agrees.`:e<=-2?`about ${-e}¢ pricier than the ask. Disagrees: skip.`:'close to the ask.'}</div>`}

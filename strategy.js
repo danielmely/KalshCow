@@ -111,11 +111,68 @@ function compute(samples, minutes, cat) {
   const kelly = proven ? kellyFraction(e.all.map((x) => x.r), Number.isFinite(lb) ? a.mean - lb : a.mean) : 0;
   const fraction = proven ? Math.min(KELLY_FRACTION * kelly, MAX_FRACTION) : leaning ? LEAN_FRACTION : 0;
   const why = proven ? null : leaning ? "Positive on old and new markets, but not strongly enough to be sure it is more than luck." : best.score <= 0 ? "No pattern beat the fees by a safe margin." : te.n < MIN_TEST ? "Too few recent markets to double-check the best pattern." : "The best-looking patterns lost money on the newest markets.";
+  const stack = tier === "none" ? null : buildStack(sorted, split, minutes, { scope: e.scope, side: e.side, bi: e.bi, ri: e.ri }, fraction);
   return {
-    ok: true, proven, tier, minutes, scope: e.scope, side: e.side, band, rule: { id: rule.id, x: rule.x || null }, why,
+    ok: true, proven, tier, minutes, stack, scope: e.scope, side: e.side, band, rule: { id: rule.id, x: rule.x || null }, why,
     n: a.n, events: a.g, profitable, hitRate: rule.id === "tp" ? e.hits / e.all.length : null, avgReturn: a.mean, lowReturn: lb,
     test: { n: te.n, avgReturn: te.mean, se: te.se, events: te.g }, train: { n: best.train.n, avgReturn: best.train.mean },
     kelly, fraction, total: sorted.length, from: sorted[0].close, to: sorted[sorted.length - 1].close
+  };
+}
+
+// ---- Stacking: add in several parts and cash out in stages, and chain wins across markets ----
+const mulberry32 = (a) => () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+function wilsonLow(p, n, z = 1.645) { if (!n) return 0; const d = 1 + z * z / n, c = p + z * z / (2 * n), m = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)); return Math.max(0, (c - m) / d); }
+const quantile = (arr, q) => { const a = [...arr].sort((x, y) => x - y); return a[Math.min(a.length - 1, Math.max(0, Math.floor(q * (a.length - 1))))]; };
+
+// The base strategy (side, price band, cash-out rule) is the first part. Extra parts are added one minute apart,
+// each only if the price is still in the same band. Return is measured on the whole budget, so a plan that only
+// fills one part is not flattered. Plans are chosen on the older markets and checked on the newer ones.
+export function buildStack(sorted, split, minutes, st, fraction) {
+  const rule = RULES[st.ri], maxT = Math.min(3, minutes), plans = [];
+  for (let T = 1; T <= maxT; T++) for (const mode of (rule.id === "tp" ? ["rule", "half"] : ["rule"])) plans.push({ T, mode, train: [], test: [], all: [], filled: 0 });
+  const part = (s, k, mode) => {
+    const o = simulate(s, k, st.side, rule); if (!o || o.bi !== st.bi) return null;
+    if (mode === "half") { const h = simulate(s, k, st.side, RULES[0]); if (!h) return null; return (o.r + h.r) / 2; }
+    return o.r;
+  };
+  let markets = 0;
+  sorted.forEach((s, idx) => {
+    if (st.scope !== "ALL" && s.cat !== st.scope) return;
+    if (part(s, minutes, "rule") === null) return;
+    markets++;
+    for (const pl of plans) {
+      let sum = 0, filled = 0;
+      for (let j = 0; j < pl.T; j++) { const r = part(s, minutes - j, pl.mode); if (r !== null) { sum += r; filled++; } }
+      const it = { r: sum / pl.T, c: s.ev || s.close }; pl.filled += filled / pl.T;
+      (idx >= split ? pl.test : pl.train).push(it); pl.all.push(it);
+    }
+  });
+  if (!markets) return null;
+  const stat = (pl) => { const t = meanSeCluster(pl.train), te = meanSeCluster(pl.test), a = meanSeCluster(pl.all); return { pl, t, te, a, score: t.mean - Z_SEL * t.se }; };
+  const all = plans.map(stat), base = all[0];
+  const ok = (x) => Number.isFinite(x.score) && x.te.n >= MIN_TEST && x.te.mean > 0;
+  const better = all.filter((x) => x !== base && ok(x) && x.score > base.score + 0.002 && x.te.mean >= base.te.mean - 0.002 && x.te.mean - Z_TEST * x.te.se > 0);
+  better.sort((x, y) => y.score - x.score);
+  const pick = better[0] || base, pl = pick.pl;
+  // chance model: re-draw past results, with the edge shrunk to a cautious level
+  const lb = pick.a.mean - Z_SIZE * pick.a.se, shift = Number.isFinite(lb) ? Math.max(0, pick.a.mean - lb) : Math.max(0, pick.a.mean);
+  const rs = pl.all.map((x) => x.r - shift), pHat = pl.all.filter((x) => x.r > 0).length / pl.all.length, nEff = Math.max(2, pick.a.g || 2), pLow = wilsonLow(pHat, nEff);
+  const rnd = mulberry32(12345), sessions = {};
+  for (const K of [4, 8]) {
+    const comp = [], flat = []; let anyLoss = 0, up = 0, down25 = 0;
+    for (let i = 0; i < 3000; i++) {
+      let b = 1, f = 1, loss = false;
+      for (let k = 0; k < K; k++) { const r = rs[Math.floor(rnd() * rs.length)]; b *= Math.max(0, 1 + fraction * r); f += fraction * r; if (r < 0) loss = true; }
+      comp.push(b); flat.push(f); if (loss) anyLoss++; if (b >= 1) up++; if (b <= 0.75) down25++;
+    }
+    sessions[K] = { anyLoss: anyLoss / 3000, up: up / 3000, down25: down25 / 3000, median: quantile(comp, .5), p10: quantile(comp, .1), p90: quantile(comp, .9), flatMedian: quantile(flat, .5), allWin: Math.pow(pHat, K) };
+  }
+  return {
+    parts: pl.T, exit: pl.mode, stacked: pl !== base.pl, delta: pick.te.mean - base.te.mean, markets,
+    avgReturn: pick.a.mean, lowReturn: lb, test: { n: pick.te.n, avgReturn: pick.te.mean }, single: { avgReturn: base.a.mean, testAvg: base.te.mean, testN: base.te.n },
+    fillRate: pl.filled / pl.all.length,
+    pWin: pHat, pWinLow: pLow, streak: [2, 3, 4].map((n) => ({ n, p: Math.pow(pHat, n), low: Math.pow(pLow, n) })), sessions
   };
 }
 

@@ -18,3 +18,6 @@ Kalshi settles Bitcoin markets on CF Benchmarks' BRTI index. With a Kalshi API k
 - `KALSHI_PRIVATE_KEY` - the private key PEM text (newlines may be written as `\n`)
 
 Never put the key in the repo or the page. Check `/api/status` -> `brti` (`on`, `fresh`, `err`). Without the key, or if the feed drops, the app falls back to Coinbase and labels the source on screen.
+
+## Stacking plan
+For every time-left with a strategy, `strategy.js` also tests splitting the stake into up to 3 parts (added one minute apart, only while the price stays in the strategy's cents range) and selling half at the target, holding half. A plan is used only if it beats a single entry on older markets without losing on the newest. It also replays past results (edge shrunk to a cautious level) to estimate win-in-a-row chances and 4- and 8-bet outcomes when winnings are reinvested.
