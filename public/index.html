@@ -59,6 +59,7 @@ svg{width:100%;height:auto;display:block}.panel{background:var(--card);border:1p
 
 <div id="v-d" style="display:none">
 <div class="note"><b>Read this first.</b> Each strategy is backtested on the last ~60 days of real 15-minute candles: signals fire on a bar's close and trade at the next bar's open, stops and targets use each bar's high and low, and every position is closed by the end of the day. Costs are included. Parameters are the standard textbook ones, not tuned. Sixty days is a short, single-regime sample, so treat results as a screen, not a promise. Nothing here is financial advice.</div>
+<div class="row scroll" id="dmodes"></div>
 <div class="row scroll" id="dcls"></div>
 <div class="row bar"><div><label>Position size ($)</label><br><input id="damt" type="number" inputmode="decimal" value="1000" min="1"></div><div id="dsorts" class="row scroll" style="margin:0"></div></div>
 <div id="dstatus"></div>
@@ -200,13 +201,15 @@ function buildS(){
  for(const s of S){const q=s[1]/100,unit=q+0.07*q*(1-q),m=s[5];s[3]=m.lo>unit?1:m.hi<unit?-1:0}
 }
 
-let DT={state:null,results:null,strategies:[],cost:{}},dcls='crypto',dsort='wr',dsel=null,dview=false,DERR=false;
+let DT={state:null,results:null,strategies:[],cost:{}},dcls='crypto',dsort='wr',dsel=null,dmode='bt',LV=null,lsym=null,lsort='lb',dview=false,DERR=false;
 function view(v){$('v-m').style.display=v==='m'?'':'none';$('v-d').style.display=v==='d'?'':'none';$('tab-m').classList.toggle('on',v==='m');$('tab-d').classList.toggle('on',v==='d');dview=v==='d';window.scrollTo(0,0);if(dview){pullDT()}}
-async function pullDT(){try{DT=await (await fetch('/api/daytrade')).json()}catch(e){}drawD()}
+async function pullDT(){try{DT=await (await fetch('/api/daytrade')).json()}catch(e){}try{if(dmode==='now')LV=await (await fetch('/api/daytrade/live')).json()}catch(e){}drawD()}
 setInterval(()=>{if(dview)pullDT()},20000);
 const pc=(x,d=1)=>(x*100).toFixed(d)+'%';
 function drawD(){
  const bet=Math.max(1,parseFloat($('damt').value)||0);
+ $('dmodes').innerHTML=[['bt','Backtest'],['now','Right now']].map(([k,l])=>'<span class="chip '+(dmode===k?'on':'')+'" onclick="dmode=\''+k+'\';pullDT()">'+l+'</span>').join('');
+ if(dmode==='now'){drawNow(bet);return}
  $('dcls').innerHTML=[['crypto','Crypto (5 coins)'],['stocks','Stocks (8 tickers)']].map(([k,l])=>'<span class="chip '+(dcls===k?'on':'')+'" onclick="dcls=\''+k+'\';dsel=null;drawD()">'+l+'</span>').join('');
  $('dsorts').innerHTML=[['wr','Highest win rate'],['aw','Highest avg win'],['ex','Best expectancy']].map(([k,l])=>'<span class="chip '+(dsort===k?'on':'')+'" onclick="dsort=\''+k+'\';drawD()">'+l+'</span>').join('');
  const st=DT.state||{},res=(DT.results||{})[dcls]||{};
@@ -238,6 +241,36 @@ function drawD(){
   +'<table class="tbl"><tr><th>Symbol</th><th>Trades</th><th>Win</th><th>Avg trade</th></tr>'+syms.map(([k,s])=>'<tr><td>'+esc(k)+'</td><td>'+s.n+'</td><td>'+pc(s.winRate,0)+'</td><td class="'+(s.expectancy>=0?'up':'dn')+'">'+(s.expectancy>=0?'+':'')+pc(s.expectancy,2)+'</td></tr>').join('')+'</table>';
  const cst=(DT.cost||{})[dcls],from=st.from?new Date(st.from*1000).toLocaleDateString():'',to=st.to?new Date(st.to*1000).toLocaleDateString():'';
  $('dfoot').innerHTML='Data: '+(dcls==='crypto'?'Coinbase':'Yahoo Finance')+' 15-minute candles, '+from+' to '+to+'. Costs charged: '+(cst!==undefined?(cst*100).toFixed(2):'?')+'% per side (fees plus slippage). Long and short, flat by day end (stocks: US session; crypto: UTC day). "t" is the average trade divided by its standard error; above 2 or below −2 is a stronger signal. Past results do not predict future ones.';
+}
+function ago(sec){return sec<90?'just now':sec<5400?Math.round(sec/60)+' min ago':Math.round(sec/3600)+' h ago'}
+function drawNow(bet){
+ $('dcls').innerHTML=[['crypto','Crypto (5 coins)'],['stocks','Stocks (8 tickers)']].map(([k,l])=>'<span class="chip '+(dcls===k?'on':'')+'" onclick="dcls=\''+k+'\';lsym=null;drawD()">'+l+'</span>').join('');
+ $('dsorts').innerHTML=[['lb','Best chances'],['wr','Highest win rate'],['ex','Best expectancy']].map(([k,l])=>'<span class="chip '+(lsort===k?'on':'')+'" onclick="lsort=\''+k+'\';drawD()">'+l+'</span>').join('');
+ $('ddetail').innerHTML='';
+ const syms=Object.values((LV&&LV.data)||{}).filter(d=>d.cls===dcls&&!d.error&&d.ranked&&d.ranked.length);
+ const errs=LV&&LV.errors?Object.entries(LV.errors):[];
+ let sh='';
+ if(!LV||!LV.updated){sh='<div class="s" style="cursor:default">Loading the latest candles. The first reading appears about 30 seconds after the backtest finishes.</div>'}
+ else sh='<div class="s" style="cursor:default;font-size:13px">Scored on the latest closed 15-minute bar, refreshed every minute (updated '+ago((Date.now()-LV.updated)/1000)+'). Each strategy is ranked by its backtested result <b>in the market regime the symbol is in right now</b> (trending = ADX 25 or higher, ranging = below), using the conservative low end of its expected trade, not the average.</div>';
+ if(errs.length)sh+='<div class="s err" style="cursor:default;font-size:12px">No live data for: '+errs.map(([k,v])=>esc(k)+' ('+esc(v.slice(0,40))+')').join(', ')+'</div>';
+ $('dstatus').innerHTML=sh;
+ if(!syms.length){$('dlist').innerHTML='';$('dfoot').innerHTML='';return}
+ syms.sort((a,b)=>(b.ranked[0].lb)-(a.ranked[0].lb));
+ if(!syms.find(d=>d.sym===lsym))lsym=syms[0].sym;
+ const money=v=>(v>=0?'+':'−')+'$'+Math.abs(v).toFixed(2);
+ $('dlist').innerHTML=syms.map(d=>{const b=d.ranked[0],sig=d.ranked.filter(x=>x.signal&&x.edge);
+  const rg=d.regime==='trend'?'Trending '+(d.bias==='up'?'up':'down'):d.regime==='range'?'Ranging':'Unclear';
+  const badge=d.stale?'<span class="tilt ne">● market closed or data stale ('+ago(d.age)+')</span>':sig.length?'<span class="tilt '+(sig[0].signal>0?'up':'dn')+'">'+(sig[0].signal>0?'▲ LONG':'▼ SHORT')+' signal now: '+esc(sig[0].name)+'</span>':'<span class="tilt ne">● no fresh signal this bar</span>';
+  return '<div class="s '+(d.sym===lsym?'sel':'')+'" onclick="lsym=\''+d.sym+'\';drawD();$(\'ddetail\').scrollIntoView({behavior:\'smooth\'})"><div class="top"><span class="nm">'+esc(d.sym)+' · $'+(d.price>=100?d.price.toFixed(2):d.price.toPrecision(4))+'</span><span style="font-size:12px;color:var(--mut)">'+rg+' · ADX '+d.adx.toFixed(0)+'</span></div>'
+  +(b.edge?'<div class="m"><span>Best fit now <b>'+esc(b.name)+'</b></span></div><div class="m"><span>Win rate <b>'+pc(b.winRate,0)+'</b></span><span>Trades <b>'+b.n+'</b></span><span>Expected <b class="'+(b.expectancy>=0?'up':'dn')+'">'+money(bet*b.expectancy)+'</b> on $'+bet.toFixed(0)+'</span></div>':'<div class="m"><span><b>No clear edge right now.</b> No strategy has a positive low-end result in this regime.</span></div>')
+  +'<div style="margin-top:4px">'+badge+'</div></div>'}).join('');
+ const d=syms.find(x=>x.sym===lsym),rk=[...d.ranked].sort((a,b)=>lsort==='wr'?b.winRate-a.winRate:lsort==='ex'?b.expectancy-a.expectancy:b.lb-a.lb);
+ $('ddetail').innerHTML='<div class="nm">'+esc(d.sym)+' · strategies ranked for '+(d.regime==='trend'?'a trending':d.regime==='range'?'a ranging':'the current')+' market</div>'
+  +rk.map((x,k)=>{const sg=x.signal?'<span class="tilt '+(x.signal>0?'up':'dn')+'">'+(x.signal>0?'▲ LONG':'▼ SHORT')+' fired on the latest bar</span>':'';
+   return '<div style="border-top:1px solid var(--bd);padding:8px 0;font-size:13px"><div class="top"><span class="nm">'+(k+1)+'. '+esc(x.name)+'</span><span class="tilt '+(x.edge?'up':'ne')+'">'+(x.edge?'▲ edge':'● no clear edge')+'</span></div>'
+   +'<div class="m"><span>Win rate <b>'+pc(x.winRate,0)+'</b></span><span>Trades <b>'+x.n+'</b></span><span>Avg trade <b class="'+(x.expectancy>=0?'up':'dn')+'">'+(x.expectancy>=0?'+':'')+pc(x.expectancy,2)+'</b></span><span>'+money(bet*x.expectancy)+'</span></div>'
+   +'<div style="color:var(--mut)">'+esc(x.status)+'</div><div style="color:var(--mut);font-size:12px">Based on '+esc(x.basis)+' trades</div>'+sg+'</div>'}).join('');
+ $('dfoot').innerHTML='Live prices: '+(dcls==='crypto'?'Coinbase':'Yahoo Finance (can lag a few minutes; stocks only trade US market hours)')+'. A signal means the strategy rule fired on the last closed bar; the backtest would enter at the next bar\'s open. Regime-specific numbers come from about 60 days of history and can rest on few trades, so check the trade count. "No clear edge" is a normal, common answer. Past results do not predict future ones. Not financial advice.';
 }
 $('damt').addEventListener('input',drawD);
 async function pullBtc(){try{BTC=await (await fetch('/api/btc')).json();}catch(e){}special()}

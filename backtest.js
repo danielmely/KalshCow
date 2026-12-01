@@ -190,12 +190,14 @@ export const STRATEGIES = [
   }
 ];
 
+export const regimeOf = (a) => (Number.isFinite(a) ? (a >= 25 ? "trend" : "range") : "n/a");
+
 // ---------------- engine ----------------
 export function simulate(candles, strat, { cost, dayOf }) {
   const n = candles.length, days = candles.map((c) => dayOf(c.t)), closes = candles.map((c) => c.c), atrA = atr(candles, 14);
-  const S = strat.prepare({ candles, closes, days, atr: atrA });
+  const S = strat.prepare({ candles, closes, days, atr: atrA }); const adxA = adx(candles, 14).adx;
   const trades = []; let pos = null; const tradedDay = new Set();
-  const close = (i, price) => { trades.push({ t0: pos.t0, t1: candles[i].t, dir: pos.dir, ret: pos.dir * (price / pos.entry - 1) - 2 * cost }); pos = null; };
+  const close = (i, price) => { trades.push({ t0: pos.t0, t1: candles[i].t, dir: pos.dir, reg: pos.reg, ret: pos.dir * (price / pos.entry - 1) - 2 * cost }); pos = null; };
   for (let i = 0; i < n; i++) {
     const c = candles[i], last = i === n - 1 || days[i + 1] !== days[i];
     if (pos && pos.idx <= i) {
@@ -214,7 +216,7 @@ export function simulate(candles, strat, { cost, dayOf }) {
         else if (Number.isFinite(atrA[i])) stop = e - dir * S.stopATR * atrA[i];
         if (Number.isFinite(stop) && (dir > 0 ? stop < e : stop > e)) {
           const R = Math.abs(e - stop);
-          pos = { dir, idx: i + 1, entry: e, stop, target: S.targetR ? e + dir * S.targetR * R : null, t0: candles[i + 1].t };
+          pos = { dir, idx: i + 1, entry: e, stop, target: S.targetR ? e + dir * S.targetR * R : null, t0: candles[i + 1].t, reg: regimeOf(adxA[i]) };
           tradedDay.add(days[i]);
         }
       }
@@ -238,7 +240,7 @@ export function stats(trades) {
     n, winRate: w.length / n, wins: w.length,
     avgWin: w.length ? sw / w.length : 0, avgLoss: l.length ? sl / l.length : 0,
     pf: sl > 0 ? Math.min(99, sw / sl) : sw > 0 ? 99 : 0,
-    expectancy: mean, tstat: sd > 0 ? mean / (sd / Math.sqrt(n)) : 0,
+    expectancy: mean, se: sd / Math.sqrt(n), tstat: sd > 0 ? mean / (sd / Math.sqrt(n)) : 0,
     total: cum, maxDD: dd
   };
 }
@@ -253,6 +255,7 @@ export function curve(trades, points = 90) {
 // ---------------- orchestration ----------------
 export const state = { status: "idle", done: 0, total: 0, started: 0, finished: 0, error: null, errors: {}, counts: {}, from: null, to: null };
 export let results = { crypto: {}, stocks: {} };
+export const store = new Map(); // symbol -> candles (kept for live scoring)
 
 export async function run({ fetchers = { crypto: fetchCrypto, stocks: fetchStock } } = {}) {
   if (state.status === "running") return;
@@ -265,7 +268,7 @@ export async function run({ fetchers = { crypto: fetchCrypto, stocks: fetchStock
       try {
         const cs = await fetchers[cls](sym);
         if (cs.length < 300) throw new Error("only " + cs.length + " candles returned");
-        state.counts[sym] = cs.length;
+        state.counts[sym] = cs.length; store.set(sym, new Map(cs.map((c) => [c.t, c])));
         state.from = Math.min(state.from ?? Infinity, cs[0].t); state.to = Math.max(state.to ?? 0, cs[cs.length - 1].t);
         const cfg = { cost: COST[cls], dayOf: cls === "crypto" ? dayOfCrypto : dayOfStock };
         for (const s of STRATEGIES) {
@@ -279,7 +282,8 @@ export async function run({ fetchers = { crypto: fetchCrypto, stocks: fetchStock
     const out = { crypto: {}, stocks: {} };
     for (const cls of ["crypto", "stocks"]) for (const s of STRATEGIES) {
       if (!s.classes.includes(cls) || !pooled[cls][s.id].length) continue;
-      out[cls][s.id] = { ...stats(pooled[cls][s.id]), curve: curve(pooled[cls][s.id]), symbols: perSym[cls][s.id] };
+      const P = pooled[cls][s.id];
+      out[cls][s.id] = { ...stats(P), curve: curve(P), symbols: perSym[cls][s.id], regimes: { trend: stats(P.filter((t) => t.reg === "trend")), range: stats(P.filter((t) => t.reg === "range")) } };
     }
     results = out;
     state.status = Object.keys(out.crypto).length + Object.keys(out.stocks).length ? "done" : "error";
@@ -291,3 +295,76 @@ export async function run({ fetchers = { crypto: fetchCrypto, stocks: fetchStock
 export function snapshot() {
   return { state, cost: COST, strategies: STRATEGIES.map(({ id, name, desc, classes }) => ({ id, name, desc, classes })), results };
 }
+
+// ---------------- live scoring ----------------
+const BAR = 900, MIN_REGIME_N = 30, Z = 1.645;
+export const live = { updated: 0, error: null, errors: {}, data: {} };
+
+async function recentCrypto(product) {
+  const end = Math.floor(Date.now() / 1000), start = end - 290 * BAR;
+  const rows = await getJson(`https://api.exchange.coinbase.com/products/${product}/candles?granularity=900&start=${new Date(start * 1000).toISOString()}&end=${new Date(end * 1000).toISOString()}`);
+  if (!Array.isArray(rows)) throw new Error("unexpected Coinbase response");
+  return rows.filter((r) => Array.isArray(r) && r.length >= 6).map((r) => ({ t: r[0], o: +r[3], h: +r[2], l: +r[1], c: +r[4], v: +r[5] }));
+}
+async function recentStock(symbol) {
+  const j = await getJson(`https://query1.finance.yahoo.com/v8/finance/chart/${symbol}?interval=15m&range=10d&includePrePost=false`);
+  const r = j?.chart?.result?.[0], q = r?.indicators?.quote?.[0];
+  if (!r || !q || !Array.isArray(r.timestamp)) throw new Error("unexpected Yahoo response");
+  const out = [];
+  r.timestamp.forEach((t, i) => { const o = q.open[i], h = q.high[i], l = q.low[i], c = q.close[i]; if ([o, h, l, c].every((x) => Number.isFinite(x))) out.push({ t, o, h, l, c, v: q.volume?.[i] || 0 }); });
+  return out;
+}
+
+function statusText(id, ctx, i) {
+  const { closes, candles, days } = ctx, f = (x, d = 1) => (Number.isFinite(x) ? x.toFixed(d) : "n/a");
+  switch (id) {
+    case "ema_cross": { const a = ema(closes, 9)[i], b = ema(closes, 21)[i]; return a > b ? "9 EMA is above 21 EMA (up-trend), waiting for a cross" : "9 EMA is below 21 EMA (down-trend), waiting for a cross"; }
+    case "rsi_reversion": { const r = rsi(closes, 14)[i]; return "RSI " + f(r) + (r < 30 ? ", oversold: long fires when it climbs back above 30" : r > 70 ? ", overbought: short fires when it falls back below 70" : ", mid-range, no stretch to fade"); }
+    case "bollinger_reversion": { const b = boll(closes, 20, 2); return closes[i] < b.lo[i] ? "Below the lower band, long fires on a close back inside" : closes[i] > b.up[i] ? "Above the upper band, short fires on a close back inside" : "Inside the bands, nothing to fade"; }
+    case "vwap_pullback": { const v = vwap(candles, days)[i]; return "Price is " + (closes[i] > v ? "above" : "below") + " day VWAP, " + (ema(closes, 20)[i] > ema(closes, 50)[i] ? "20 EMA over 50 EMA" : "20 EMA under 50 EMA"); }
+    case "opening_range": return "Fires once per day on the first close outside the opening 30-minute range";
+    case "donchian_breakout": { const h = prevHigh(candles, 20)[i], l = prevLow(candles, 20)[i]; return "20-bar range " + f(l, 2) + " to " + f(h, 2) + ", needs a close outside"; }
+    case "macd_trend": { const e = ema(closes, 200)[i]; return "Price is " + (closes[i] > e ? "above" : "below") + " the 200 EMA, waiting for a MACD cross " + (closes[i] > e ? "up" : "down"); }
+    case "adx_pullback": { const a = adx(candles, 14).adx[i]; return a > 25 ? "ADX " + f(a) + ", trending: waiting for an RSI pullback recovery" : "ADX " + f(a) + ", below 25: this strategy is switched off"; }
+  }
+  return "";
+}
+
+export function liveFor(sym, cls, nowSec = Date.now() / 1000) {
+  const m = store.get(sym); if (!m) return null;
+  const candles = [...m.values()].filter((c) => c.t + BAR <= nowSec).sort((a, b) => a.t - b.t); // closed bars only
+  if (candles.length < 220) return { sym, cls, error: "only " + candles.length + " closed bars available" };
+  const dayOf = cls === "crypto" ? dayOfCrypto : dayOfStock;
+  const closes = candles.map((c) => c.c), days = candles.map((c) => dayOf(c.t)), atrA = atr(candles, 14), li = candles.length - 1;
+  const a = adx(candles, 14), regime = regimeOf(a.adx[li]);
+  const age = nowSec - (candles[li].t + BAR), stale = age > 2 * BAR;
+  const ctx = { candles, closes, days, atr: atrA };
+  const ranked = [];
+  for (const s of STRATEGIES) {
+    if (!s.classes.includes(cls)) continue;
+    const R = results[cls]?.[s.id]; if (!R) continue;
+    const reg = R.regimes?.[regime];
+    const useReg = reg && reg.n >= MIN_REGIME_N, st = useReg ? reg : R;
+    let signal = 0; try { signal = stale ? 0 : s.prepare(ctx).entry(li) || 0; } catch { signal = 0; }
+    const lb = st.expectancy - Z * (st.se || 0);
+    ranked.push({ id: s.id, name: s.name, signal, status: statusText(s.id, ctx, li), basis: useReg ? regime : "all conditions", n: st.n, winRate: st.winRate, expectancy: st.expectancy, avgWin: st.avgWin, avgLoss: st.avgLoss, lb, edge: lb > 0 });
+  }
+  ranked.sort((x, y) => y.lb - x.lb);
+  return { sym, cls, price: candles[li].c, barT: candles[li].t, age, stale, regime, adx: a.adx[li], bias: a.pdi[li] > a.mdi[li] ? "up" : "down", best: ranked[0]?.edge ? ranked[0].id : null, ranked };
+}
+
+export async function refreshLive({ fetchers = { crypto: recentCrypto, stocks: recentStock }, nowSec } = {}) {
+  live.errors = {};
+  for (const [cls, list] of [["crypto", CRYPTO], ["stocks", STOCKS]]) for (const sym of list) {
+    try {
+      const rows = await fetchers[cls](sym); let m = store.get(sym); if (!m) { m = new Map(); store.set(sym, m); }
+      for (const c of rows) m.set(c.t, c);
+      if (m.size > 6000) for (const k of [...m.keys()].sort((a, b) => a - b).slice(0, m.size - 6000)) m.delete(k);
+    } catch (e) { live.errors[sym] = String(e.message || e).slice(0, 160); }
+    await sleep(cls === "crypto" ? 150 : 100);
+  }
+  const data = {};
+  for (const [cls, list] of [["crypto", CRYPTO], ["stocks", STOCKS]]) for (const sym of list) { const r = liveFor(sym, cls, nowSec); if (r) data[sym] = r; }
+  live.data = data; live.updated = Date.now();
+}
+export function liveSnapshot() { return { updated: live.updated, errors: live.errors, haveBacktest: state.status === "done", data: live.data }; }

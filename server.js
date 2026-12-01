@@ -192,6 +192,7 @@ function startKalshiWs(keyId, pem) {
 }
 app.get("/api/calibration", (_req, res) => res.json(cal.summary()));
 app.get("/api/daytrade", (_req, res) => res.json(bt.snapshot()));
+app.get("/api/daytrade/live", (_req, res) => res.json(bt.liveSnapshot()));
 app.get("/api/calibration/debug", (_req, res) => res.json({ state: cal.state }));
 app.get("/api/ws-status", (_req, res) => res.json({ kalshiWs: kws.status, messages: kws.count, samples: kws.samples, clients: clients.size }));
 
@@ -200,4 +201,6 @@ const port = process.env.PORT || 3000;
 if (process.argv[1]?.endsWith("server.js")) { app.listen(port, () => console.log("Listening on " + port)); loop(); btcLoop(); startBtcWs(); hotPoll();
   setTimeout(() => { cal.run(); setInterval(() => cal.run(), 6 * 3600 * 1000); }, 20000);
   setTimeout(() => { bt.run(); setInterval(() => bt.run(), 3600 * 1000); }, 5000);
+  let liveBusy = false; const liveTick = async () => { if (liveBusy || bt.state.status === "running") return; liveBusy = true; try { await bt.refreshLive(); } catch {} liveBusy = false; };
+  setInterval(liveTick, 60 * 1000); setTimeout(liveTick, 20000);
   if (process.env.KALSHI_API_KEY_ID && process.env.KALSHI_PRIVATE_KEY) startKalshiWs(process.env.KALSHI_API_KEY_ID, process.env.KALSHI_PRIVATE_KEY.replace(/\\n/g, "\n")); }
