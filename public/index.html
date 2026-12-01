@@ -4,35 +4,43 @@
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#fafaf7">
 <title>KalshCow</title>
 <style>
-:root{--bg:#fafaf7;--card:#fff;--tx:#1b1b18;--mut:#6b6b64;--bd:#e6e5de;--g:#0f7b43;--gbg:#e8f5ee;--a:#9a5b00;--abg:#fff3dc;--r:#b3261e;--rbg:#fdeceb;--b:#2457d6}
+:root{--bg:#fafaf7;--card:#fff;--tx:#1b1b18;--mut:#6b6b64;--bd:#e6e5de;--g:#0f7b43;--gbg:#e8f5ee;--a:#9a5b00;--abg:#fff3dc;--r:#b3261e;--rbg:#fdeceb;--b:${cv('--b')};--soft:#f4f3ee;--lbg:#f3f6ff;--lbd:#c9d5f7;--rbd:#f2c4c0;--amb:#e0a030;color-scheme:light}
+:root[data-theme=dark]{--bg:#0f1113;--card:#1a1d20;--tx:#f1f1ee;--mut:#9d9d96;--bd:#2f3338;--g:#3ecf8e;--gbg:#12301f;--a:#f0b44c;--abg:#3a2c10;--r:#ff7b72;--rbg:#3a1816;--b:#7aa0ff;--soft:#23272b;--lbg:#161e33;--lbd:#2c3a66;--rbd:#6b2a26;--amb:#f0b44c;color-scheme:dark}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 html{-webkit-text-size-adjust:100%}
 body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.4 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;padding:max(14px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(28px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left))}
 main{max-width:480px;margin:0 auto}
-h1{font-size:26px;margin:4px 0 2px;letter-spacing:-.5px}
+.top{display:flex;align-items:center;justify-content:space-between;gap:8px}.top h1{margin:4px 0 2px}h1{font-size:26px;letter-spacing:-.5px}
+.icons{display:flex;gap:6px}.ib{width:44px;height:44px;border-radius:50%;border:1.5px solid var(--bd);background:var(--card);font-size:20px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
+.sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center;z-index:50}.sheet.on{display:flex}
+.sheet .pane{background:var(--bg);width:100%;max-width:480px;max-height:88vh;overflow:auto;border-radius:20px 20px 0 0;padding:16px 14px max(24px,env(safe-area-inset-bottom))}
+.pane .hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.pane .hd b{font-size:19px}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}.seg .chip{justify-content:center;padding:0 4px;min-height:42px;font-size:15px;border-radius:12px}
+.kv{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--bd);font-size:14px}.kv:first-of-type{border-top:0}.kv span:last-child{text-align:right;font-weight:600}
+.btn2{width:100%;min-height:44px;border-radius:12px;border:1.5px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;margin-top:8px;cursor:pointer}
 .sub{color:var(--mut);margin:0 0 14px;font-size:15px}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:14px;margin:10px 0}
 label.q{display:block;font-weight:650;margin-bottom:8px}
-.money{display:flex;align-items:center;gap:8px;border:1.5px solid var(--bd);border-radius:12px;padding:0 12px;background:#fff}
+.money{display:flex;align-items:center;gap:8px;border:1.5px solid var(--bd);border-radius:12px;padding:0 12px;background:var(--card)}
 .money span{font-size:22px;color:var(--mut)}
 .money input{flex:1;min-width:0;border:0;outline:0;font:inherit;font-size:26px;font-weight:650;padding:10px 0;background:transparent;color:var(--tx)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin-top:10px}
-.chip{border:1.5px solid var(--bd);border-radius:999px;padding:0 15px;min-height:44px;display:inline-flex;align-items:center;background:#fff;font-size:16px;cursor:pointer;user-select:none}
-.chip.on{background:var(--tx);color:#fff;border-color:var(--tx)}
-select{width:100%;min-height:44px;font:inherit;border:1.5px solid var(--bd);border-radius:12px;padding:0 10px;background:#fff;color:var(--tx)}
+.chip{border:1.5px solid var(--bd);border-radius:999px;padding:0 15px;min-height:44px;display:inline-flex;align-items:center;background:var(--card);font-size:16px;cursor:pointer;user-select:none}
+.chip.on{background:var(--tx);color:var(--bg);border-color:var(--tx)}
+select{width:100%;min-height:44px;font:inherit;border:1.5px solid var(--bd);border-radius:12px;padding:0 10px;background:var(--card);color:var(--tx)}
 .hint{color:var(--mut);font-size:13px;margin-top:6px}
 .res{border-width:2px}
-.res.proven{border-color:var(--g)}.res.leaning{border-color:#e0a030}.res.none{border-color:var(--bd)}
+.res.proven{border-color:var(--g)}.res.leaning{border-color:var(--amb)}.res.none{border-color:var(--bd)}
 .tag{display:inline-block;font-size:12px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;border-radius:999px;padding:3px 10px;margin-bottom:8px}
-.tag.proven{background:var(--gbg);color:var(--g)}.tag.leaning{background:var(--abg);color:var(--a)}.tag.none{background:#eee;color:var(--mut)}
+.tag.proven{background:var(--gbg);color:var(--g)}.tag.leaning{background:var(--abg);color:var(--a)}.tag.none{background:var(--soft);color:var(--mut)}
 .big{font-size:28px;font-weight:750;letter-spacing:-.6px;line-height:1.15;margin:2px 0 4px}
 .pct{color:var(--mut);font-size:15px;margin-bottom:10px}
 ol.steps{list-style:none;padding:0;margin:10px 0 0;counter-reset:s}
 ol.steps li{counter-increment:s;position:relative;padding:10px 0 10px 40px;border-top:1px solid var(--bd)}
-ol.steps li::before{content:counter(s);position:absolute;left:0;top:10px;width:28px;height:28px;border-radius:50%;background:var(--tx);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px}
+ol.steps li::before{content:counter(s);position:absolute;left:0;top:10px;width:28px;height:28px;border-radius:50%;background:var(--tx);color:var(--bg);display:flex;align-items:center;justify-content:center;font-weight:700;font-size:14px}
 ol.steps b{font-weight:700}
 .proof{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:12px}
-.proof div{background:#f4f3ee;border-radius:12px;padding:10px}
+.proof div{background:var(--soft);border-radius:12px;padding:10px}
 .proof .n{font-size:20px;font-weight:750}.proof .l{font-size:12px;color:var(--mut)}
 .up{color:var(--g)}.dn{color:var(--r)}
 .pick{border-top:1px solid var(--bd);padding:12px 0}.pick:first-of-type{border-top:0}
@@ -41,10 +49,10 @@ ol.steps b{font-weight:700}
 .buy.yes{background:var(--gbg);color:var(--g)}.buy.no{background:var(--rbg);color:var(--r)}
 .model{font-size:13px;margin-top:4px}
 .bar{height:8px;border-radius:99px;background:var(--bd);overflow:hidden;margin:8px 0 4px}.bar i{display:block;height:100%;background:var(--b);transition:width .4s}
-.learn{border-color:#c9d5f7;background:#f3f6ff}
+.learn{border-color:var(--lbd);background:var(--lbg)}
 details{margin-top:6px}summary{color:var(--b);cursor:pointer;min-height:36px;display:flex;align-items:center}
 .small{font-size:13px;color:var(--mut)}.small p{margin:6px 0}
-.err{background:var(--rbg);border-color:#f2c4c0;color:var(--r)}
+.err{background:var(--rbg);border-color:var(--rbd);color:var(--r)}
 .lab{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px}.lab .q{font-weight:650;margin:0}.lab .hint{margin:0}
 .sep{height:1px;background:var(--bd);margin:12px 0}
 .grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
@@ -55,7 +63,7 @@ h2{font-size:17px;margin:0 0 6px}
 .grid3{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.grid3 .l{font-size:12px;color:var(--mut)}.grid3 .n{font-size:19px;font-weight:750;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .gap{font-weight:700;margin-top:8px}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#bbb;margin:0 4px 0 2px}.dot.on{background:#0f7b43}.prices{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
 </style></head><body><main>
-<h1>KalshCow</h1>
+<header class="top"><h1>KalshCow</h1><div class="icons"><button class="ib" id="btnAcct" aria-label="Account and settings" onclick="openSettings()">👤</button><button class="ib" id="btnTheme" aria-label="Toggle night mode" onclick="toggleTheme()">🌙</button></div></header>
 <p class="sub">Live 15-minute crypto bets. Tell me your money and the time left, and I'll tell you the one bet to make.</p>
 <div id="live"></div>
 <div id="learn"></div>
@@ -64,11 +72,21 @@ h2{font-size:17px;margin:0 0 6px}
 <div class="grid4" id="mchips"></div>
 <div class="sep"></div>
 <div class="lab"><span class="q">Time left</span><span class="hint">"Live" follows the clock above</span></div>
-<div class="grid4" id="tchips"></div></div>>
+<div class="grid4" id="tchips"></div></div>
 <div id="out"></div>
 <div id="picks"></div>
 <div class="card small" id="how"></div>
 </main>
+<div class="sheet" id="sheet" onclick="if(event.target===this)closeSettings()"><div class="pane" role="dialog" aria-label="Account and settings">
+<div class="hd"><b>Account &amp; settings</b><button class="ib" onclick="closeSettings()" aria-label="Close">✕</button></div>
+<div class="card"><div class="q label" style="font-weight:650">Appearance</div><div class="seg" id="segTheme"></div></div>
+<div class="card"><div class="q label" style="font-weight:650">Defaults</div><div class="hint">Used when the app opens.</div>
+<div class="lab" style="margin-top:10px"><span class="small">Money to put in</span></div><div class="money"><span>$</span><input id="defMoney" type="number" inputmode="decimal" min="1" aria-label="Default amount"></div>
+<div class="lab" style="margin-top:10px"><span class="small">Time left</span></div><div class="grid4" id="defTime"></div></div>
+<div class="card"><div class="q label" style="font-weight:650">Account</div><div class="small" style="margin-top:4px">There is no sign-in. Nothing is stored about you on a server. Your settings stay on this phone.</div></div>
+<div class="card"><div class="q label" style="font-weight:650;margin-bottom:4px">Data &amp; connection</div><div id="feeds" class="small">Loading…</div></div>
+<div class="card small">This is not financial advice. Past results do not guarantee future ones, and you can lose everything you put in.<button class="btn2" onclick="resetSettings()">Reset settings</button></div>
+</div></div>
 <script>
 const $=id=>document.getElementById(id);
 const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -112,7 +130,9 @@ function drawLive(){
  <div class="prices"><span class="buy yes">YES ${m.yes}¢</span><span class="buy no">NO ${m.no}¢</span>${fair!==null?`<span class="small">Model: YES worth about ${fair}¢</span>`:''}</div>
  <div class="hint">Settles on the average Bitcoin price over the final 60 seconds. ${esc(m.ticker)}</div></div>`}
 
+const cv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
 function chart(j,m,left){
+ const MUT=cv('--mut');
  const W=340,H1=150,H2=64,pl=4,pr=58,pt=8,pb=16,open=j.openMs,close=Date.parse(m.close),T=[open,close];
  let pts=(j.trace||[]).filter(p=>p[1]);const nowT=Date.now()+S.off;
  if(!pts.length||!open)return '<div class="hint">Chart starts filling in a few seconds…</div>';
@@ -120,17 +140,17 @@ function chart(j,m,left){
  const vals=pts.map(p=>p[1]).concat(m.target?[m.target]:[]);let lo=Math.min(...vals),hi=Math.max(...vals);const pad=Math.max((hi-lo)*.15,5);lo-=pad;hi+=pad;
  const X=t=>pl+(t-T[0])/(T[1]-T[0])*(W-pl-pr),Y=v=>pt+(hi-v)/(hi-lo)*(H1-pt-pb);
  const line=pts.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+' '+Y(p[1]).toFixed(1)).join('');
- const last=pts[pts.length-1],above=m.target?last[1]>=m.target:true,col=above?'#0f7b43':'#b3261e';
- const ticks=[0,5,10,15].map(k=>`<text x="${X(open+k*60000).toFixed(1)}" y="${H1-3}" font-size="9" fill="#6b6b64" text-anchor="${k==0?'start':k==15?'end':'middle'}">${k==15?'close':k+'m'}</text>`).join('');
- const tg=m.target?`<line x1="${pl}" x2="${W-pr}" y1="${Y(m.target)}" y2="${Y(m.target)}" stroke="#6b6b64" stroke-dasharray="4 3"/><text x="${W-pr+3}" y="${Y(m.target)+3}" font-size="9" fill="#6b6b64">target</text>`:'';
+ const last=pts[pts.length-1],above=m.target?last[1]>=m.target:true,col=above?cv('--g'):cv('--r');
+ const ticks=[0,5,10,15].map(k=>`<text x="${X(open+k*60000).toFixed(1)}" y="${H1-3}" font-size="9" fill="${MUT}" text-anchor="${k==0?'start':k==15?'end':'middle'}">${k==15?'close':k+'m'}</text>`).join('');
+ const tg=m.target?`<line x1="${pl}" x2="${W-pr}" y1="${Y(m.target)}" y2="${Y(m.target)}" stroke="${MUT}" stroke-dasharray="4 3"/><text x="${W-pr+3}" y="${Y(m.target)+3}" font-size="9" fill="${MUT}">target</text>`:'';
  const yp=pts.filter(p=>p[2]!=null),Y2=v=>4+(100-v)/100*(H2-8);
  const yl=yp.map((p,i)=>(i?'L':'M')+X(p[0]).toFixed(1)+' '+Y2(p[2]).toFixed(1)).join('');
  return `<svg viewBox="0 0 ${W} ${H1}" width="100%" style="display:block;margin-top:10px" role="img" aria-label="Bitcoin price this window">
- <rect x="${pl}" y="${pt}" width="${W-pl-pr}" height="${H1-pt-pb}" fill="${above?'#e8f5ee':'#fdeceb'}" opacity=".35"/>${tg}
+ <rect x="${pl}" y="${pt}" width="${W-pl-pr}" height="${H1-pt-pb}" fill="${above?cv('--gbg'):cv('--rbg')}" opacity=".35"/>${tg}
  <path d="${line}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round"/><circle cx="${X(last[0]).toFixed(1)}" cy="${Y(last[1]).toFixed(1)}" r="3.5" fill="${col}"/>
  <text x="${W-pr+3}" y="${Math.min(H1-pb,Math.max(pt+8,Y(last[1])+3))}" font-size="10" font-weight="700" fill="${col}">$${Math.round(last[1]).toLocaleString()}</text>
- <text x="${W-pr+3}" y="${pt+8}" font-size="9" fill="#6b6b64">$${Math.round(hi).toLocaleString()}</text><text x="${W-pr+3}" y="${H1-pb}" font-size="9" fill="#6b6b64">$${Math.round(lo).toLocaleString()}</text>${ticks}</svg>
- ${yp.length>1?`<div class="small" style="margin-top:6px">YES price (¢), 0 to 100</div><svg viewBox="0 0 ${W} ${H2}" width="100%" style="display:block"><line x1="${pl}" x2="${W-pr}" y1="${Y2(50)}" y2="${Y2(50)}" stroke="#e6e5de"/><path d="${yl}" fill="none" stroke="#2457d6" stroke-width="2" stroke-linejoin="round"/><text x="${W-pr+3}" y="${Y2(yp[yp.length-1][2])+3}" font-size="10" font-weight="700" fill="#2457d6">${yp[yp.length-1][2]}¢</text></svg>`:''}`}
+ <text x="${W-pr+3}" y="${pt+8}" font-size="9" fill="${MUT}">$${Math.round(hi).toLocaleString()}</text><text x="${W-pr+3}" y="${H1-pb}" font-size="9" fill="${MUT}">$${Math.round(lo).toLocaleString()}</text>${ticks}</svg>
+ ${yp.length>1?`<div class="small" style="margin-top:6px">YES price (¢), 0 to 100</div><svg viewBox="0 0 ${W} ${H2}" width="100%" style="display:block"><line x1="${pl}" x2="${W-pr}" y1="${Y2(50)}" y2="${Y2(50)}" stroke="${cv('--bd')}"/><path d="${yl}" fill="none" stroke="${cv('--b')}" stroke-width="2" stroke-linejoin="round"/><text x="${W-pr+3}" y="${Y2(yp[yp.length-1][2])+3}" font-size="10" font-weight="700" fill="${cv('--b')}">${yp[yp.length-1][2]}¢</text></svg>`:''}`}
 setInterval(drawLive,1000);
 
 function bar(done,total,label,sub){const p=total?Math.min(100,Math.round(done/total*100)):0;return `<div class="card learn"><b>${label}</b><div class="bar"><i style="width:${p}%"></i></div><div class="small">${sub}</div></div>`}
@@ -143,7 +163,7 @@ async function go(){
  let j;try{const r=await fetch(`/api/strategy?money=${money}&minutes=${mins}`);j=await r.json();if(!r.ok)throw new Error(j.error||'Error')}
  catch(e){if(seq===S.seq)$('out').innerHTML='<div class="card err">'+esc(e.message||'Could not reach the server.')+'</div>';S.timer=setTimeout(go,5000);return}
  if(seq!==S.seq)return;
- draw(j);S.timer=setTimeout(go,j.rec&&j.rec.learning?3000:S.min?30000:5000)
+ S.lastOut=j;draw(j);S.timer=setTimeout(go,j.rec&&j.rec.learning?3000:S.min?30000:5000)
 }
 function draw(j){
  const P=j.progress||{},rec=j.rec;
@@ -198,5 +218,25 @@ function how(j){
  </div></details>`;
 }
 async function status(){try{const j=await (await fetch('/api/status')).json();$('learn').innerHTML=j.status==='running'?bar(j.used,6000,'Learning from Kalshi crypto history…',`${j.used.toLocaleString()} past markets read. Results sharpen as this grows.`):'';how({rec:{},progress:j})}catch(e){}}
-chips();pollLive();connectStream();go();
+// ---- settings (saved on this phone only) ----
+const CFG={theme:'auto',money:100,min:0};
+function loadCfg(){try{Object.assign(CFG,JSON.parse(localStorage.getItem('kalshcow')||'{}'))}catch(e){}}
+function saveCfg(){try{localStorage.setItem('kalshcow',JSON.stringify(CFG))}catch(e){}}
+function isDark(){return CFG.theme==='dark'||(CFG.theme==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches)}
+function applyTheme(){const d=isDark();document.documentElement.dataset.theme=d?'dark':'light';$('btnTheme').textContent=d?'☀️':'🌙';$('btnTheme').setAttribute('aria-label',d?'Switch to day mode':'Switch to night mode');document.querySelector('meta[name=theme-color]').setAttribute('content',d?'#0f1113':'#fafaf7');drawLive();if(S.lastOut)draw(S.lastOut)}
+function toggleTheme(){CFG.theme=isDark()?'light':'dark';saveCfg();applyTheme();segs()}
+function segs(){
+ $('segTheme').innerHTML=[['auto','Auto'],['light','Day'],['dark','Night']].map(([k,l])=>`<span class="chip ${CFG.theme===k?'on':''}" onclick="CFG.theme='${k}';saveCfg();applyTheme();segs()">${l}</span>`).join('');
+ $('defTime').innerHTML=TIMES.map(([h,l])=>`<span class="chip ${CFG.min===h?'on':''}" onclick="CFG.min=${h};saveCfg();segs()">${l}</span>`).join('')}
+async function openSettings(){
+ $('defMoney').value=CFG.money;segs();$('sheet').classList.add('on');document.body.style.overflow='hidden';
+ try{const j=await (await fetch('/api/status')).json(),b=j.brti||{};
+  const row=(k,v)=>`<div class="kv"><span>${k}</span><span>${v}</span></div>`;
+  $('feeds').innerHTML=row('Bitcoin price source',esc(j.btc?j.btc.src:'not connected'))+row('Kalshi index (BRTI) feed',b.fresh?'connected':b.err==='no Kalshi key set'?'no Kalshi key set':'not connected'+(b.err?' ('+esc(b.err)+')':''))+row('Past markets learned from',(j.total||0).toLocaleString())+row('History status',esc(j.status))+row('Open crypto markets',(j.liveMarkets||0).toLocaleString())}
+ catch(e){$('feeds').textContent='Could not load status.'}}
+function closeSettings(){$('sheet').classList.remove('on');document.body.style.overflow=''}
+function resetSettings(){try{localStorage.removeItem('kalshcow')}catch(e){}CFG.theme='auto';CFG.money=100;CFG.min=0;$('defMoney').value=100;$('money').value=100;S.min=0;saveCfg();applyTheme();segs();chips();go()}
+$('defMoney').addEventListener('input',()=>{const v=parseFloat($('defMoney').value);if(v>=1){CFG.money=v;saveCfg()}});
+
+loadCfg();$('money').value=CFG.money;S.min=CFG.min;applyTheme();matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(CFG.theme==='auto')applyTheme()});chips();pollLive();connectStream();go();
 </script></body></html>
