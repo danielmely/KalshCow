@@ -45,6 +45,11 @@ ol.steps b{font-weight:700}
 details{margin-top:6px}summary{color:var(--b);cursor:pointer;min-height:36px;display:flex;align-items:center}
 .small{font-size:13px;color:var(--mut)}.small p{margin:6px 0}
 .err{background:var(--rbg);border-color:#f2c4c0;color:var(--r)}
+.lab{display:flex;justify-content:space-between;align-items:baseline;gap:8px;margin-bottom:6px}.lab .q{font-weight:650;margin:0}.lab .hint{margin:0}
+.sep{height:1px;background:var(--bd);margin:12px 0}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
+.grid4 .chip{justify-content:center;padding:0 4px;min-height:42px;font-size:15px;border-radius:12px}
+.card .money input{font-size:24px;padding:8px 0}
 h2{font-size:17px;margin:0 0 6px}
 .live{border:2px solid var(--b)}.row{display:flex;justify-content:space-between;align-items:center;gap:8px}.clock{font-variant-numeric:tabular-nums;font-size:30px;font-weight:800;letter-spacing:-1px}
 .grid3{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.grid3 .l{font-size:12px;color:var(--mut)}.grid3 .n{font-size:19px;font-weight:750;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
@@ -54,12 +59,12 @@ h2{font-size:17px;margin:0 0 6px}
 <p class="sub">Live 15-minute crypto bets. Tell me your money and the time left, and I'll tell you the one bet to make.</p>
 <div id="live"></div>
 <div id="learn"></div>
-<div class="card"><label class="q" for="money">How much money do you have to put in?</label>
+<div class="card"><div class="lab"><label class="q" for="money">Money to put in</label></div>
 <div class="money"><span>$</span><input id="money" type="number" inputmode="decimal" min="1" value="100" aria-label="Amount in dollars"></div>
-<div class="chips" id="mchips"></div></div>
-<div class="card"><div class="q label" style="font-weight:650;margin-bottom:2px">How much time is left on the bet?</div><div class="hint" style="margin:0 0 4px">"Live" follows the Bitcoin market on the clock above.</div>
-<div class="chips" id="tchips"></div>
-</div>
+<div class="grid4" id="mchips"></div>
+<div class="sep"></div>
+<div class="lab"><span class="q">Time left</span><span class="hint">"Live" follows the clock above</span></div>
+<div class="grid4" id="tchips"></div></div>>
 <div id="out"></div>
 <div id="picks"></div>
 <div class="card small" id="how"></div>
