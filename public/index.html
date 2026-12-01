@@ -32,6 +32,9 @@ label{font-size:13px;color:var(--mut)}input{font-size:18px;width:112px;min-heigh
 .m{display:flex;gap:2px 14px;font-size:13px;color:var(--mut);margin-top:6px;flex-wrap:wrap}.m b{color:var(--tx)}
 .tilt{font-size:12px}.up{color:var(--g)}.dn{color:var(--r)}.ne{color:var(--mut)}
 svg{width:100%;height:auto;display:block}.panel{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:12px;margin:10px 0}
+.err{border-color:var(--r);color:var(--r)}.err .tap{font-size:12px;opacity:.8;margin-left:6px}
+.errd{font-size:12px;margin-top:6px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.errd.open{white-space:normal;overflow-wrap:anywhere}
+.panel:empty{display:none}
 .foot{font-size:12px;color:var(--mut);margin:16px 0}
 </style></head><body>
 <h1>KalshCow</h1>
@@ -50,7 +53,8 @@ svg{width:100%;height:auto;display:block}.panel{background:var(--card);border:1p
 <script>
 let CATS=["Politics","Elections","Economics","Financials","Crypto","Sports","Entertainment","Climate and Weather","Science and Technology","Companies"];
 let S=[];
-let cat=0,sort="win",sel=0;
+let cat=0,sort="win",sel=0,ERR_OPEN=false;
+const esc=t=>String(t).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const $=id=>document.getElementById(id);
 function calc(s,bet){const p=s[1]/100,fee=s[2]=="taker"?0.07*p*(1-p):0,unit=p+fee,n=Math.floor(bet/unit),cost=n*unit,payout=n,profit=payout-cost;return{n,cost,payout,profit,be:unit*100,fee}}
 function tilt(t){return t>0?'<span class="tilt up">▲ beats break-even (95% range)</span>':t<0?'<span class="tilt dn">▼ below break-even (95% range)</span>':'<span class="tilt ne">● range straddles break-even: no clear edge</span>'}
@@ -61,8 +65,14 @@ function draw(){
  buildS();
  let rows=S.map((s,i)=>({s,i,c:calc(s,bet)}));
  if(!rows.length){
-  const st=CAL.state||{},msg=st.status==='running'?'Building measured history from settled Kalshi markets. This takes a few minutes; this page refreshes by itself.':st.status==='error'?'History unavailable: '+(st.error||'unknown error'):st.status==='done'?'Kalshi returned no usable price history yet. See /api/calibration/debug.':'Waiting for the server to start building history.';
-  $("list").innerHTML='<div class="s" style="cursor:default">'+msg+'</div>';$("detail").innerHTML='';
+  const st=CAL.state||{};
+  if(st.status==='error'){
+   $("list").innerHTML='<div class="s err" onclick="ERR_OPEN=!ERR_OPEN;draw()"><b>History unavailable</b><span class="tap">'+(ERR_OPEN?'tap to hide':'tap for details')+'</span><div class="errd '+(ERR_OPEN?'open':'')+'">'+esc(st.error||'unknown error')+'</div></div>';
+  }else{
+   const msg=st.status==='running'?'Building measured history from settled Kalshi markets. This takes a few minutes; this page refreshes by itself.':st.status==='done'?'Kalshi returned no usable price history yet. See /api/calibration/debug.':'Waiting for the server to start building history.';
+   $("list").innerHTML='<div class="s" style="cursor:default">'+msg+'</div>';
+  }
+  $("detail").innerHTML='';
   if(typeof special==='function')special();return;
  }
  const evOf=r=>{const m=meas(r.s),u=r.c.be/100;return (m.lo-u)/u};
