@@ -144,6 +144,7 @@ h2{font-size:17px;margin:0 0 6px}
 <div class="small">The bet size is a share of this. Enter what you have on Kalshi.</div>
 <div class="money" style="margin-top:12px"><span>$</span><input id="money" type="number" inputmode="decimal" min="1" value="5" aria-label="Portfolio balance in dollars"></div>
 <div class="grid4" id="mchips"></div>
+<div id="acct"></div>
 <button class="btn2" style="width:100%;margin-top:14px;min-height:46px" onclick="closeBal()">Done</button>
 </div></div>
 <div class="sheet" id="sheet" onclick="if(event.target===this)closeSettings()"><div class="pane" role="dialog" aria-label="Account and settings">
@@ -184,7 +185,7 @@ function closeBal(){$('bsheet').classList.remove('on');document.body.style.overf
 function setMoney(m){$('money').value=m;saveBal();updBal();chips();go()}
 function saveBal(){const v=parseFloat($('money').value);if(v>=1){CFG.money=v;saveCfg()}}
 function setHours(h){S.min=h;chips();go()}
-let deb;$('money').addEventListener('input',()=>{saveBal();updBal();chips();clearTimeout(deb);deb=setTimeout(go,450)});
+let deb;$('money').addEventListener('input',()=>{if(CFG.balSync){CFG.balSync=false;saveCfg();acctDraw(S.acct)}saveBal();updBal();chips();clearTimeout(deb);deb=setTimeout(go,450)});
 
 
 const erfJ=x=>{const t=1/(1+0.3275911*Math.abs(x)),y=1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-x*x);return x>=0?y:-y};
@@ -639,6 +640,22 @@ function tDraw(r){const cv=r.coverage,d=r.deep||{},run=d.status==='running';S.tD
  <div class="tgrid"><div><div class="n">${r.trades}</div><div class="l">bets placed</div></div><div><div class="n">${r.winRate!=null?Math.round(r.winRate*100)+'%':'–'}</div><div class="l">won</div></div><div><div class="n dn">−${Math.round(r.maxDrawdown*100)}%</div><div class="l">worst drop from a peak</div></div><div><div class="n">${r.avgBet!=null?bal(r.avgBet):'–'}</div><div class="l">average bet</div></div></div>
  <div style="margin-top:10px">${kinds}</div>
  <div class="hint" style="margin-top:8px">Tested on ${cv.markets.toLocaleString()} real past markets${cv.spanDays>=1?' over about '+Math.round(cv.spanDays)+' days':''} (${dt(Math.max(cv.oldest,Date.now()-r.days*864e5))} to ${dt(cv.newest)}). Every bet pays Kalshi's fee and 1¢ of slippage; one bet is capped at $250. It is a sample of markets, not every one, and the rules were fixed before testing. Past results do not predict future ones.${r.haltDays?' The daily loss limit paused trading on '+r.haltDays+' day'+(r.haltDays===1?'':'s')+'.':''}</div>${dl}`))}
+
+// ---- Kalshi account (read only) ----
+function acctDraw(a){const e=$('acct');if(!e)return;const u2=v=>'$'+(+v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+ let x;
+ if(!a)x='';
+ else if(!a.keySet)x=`<div class="card small" style="margin:12px 0 0"><b>Kalshi account</b><div style="margin-top:4px">Not connected. Add <b>KALSHI_KEY_ID</b> and <b>KALSHI_PRIVATE_KEY</b> in Railway to show your real balance here. The app only reads; it cannot place orders.</div></div>`;
+ else if(!a.on)x=`<div class="card small" style="margin:12px 0 0"><b>Kalshi account</b><div style="margin-top:4px;color:var(--r)">Could not read it: ${esc(a.err||'unknown error')}</div></div>`;
+ else{const pos=(a.positions||[]).slice(0,8).map(p=>`<div class="tl"><span>${p.contracts} ${p.side.toUpperCase()} · <span class="s">${esc(p.ticker)}</span></span><span>${p.cost!=null?u2(p.cost):''}</span></div>`).join('');
+  x=`<div class="card" style="margin:12px 0 0"><div style="display:flex;justify-content:space-between;align-items:baseline"><b>Kalshi account</b><span class="small">read only · live</span></div>
+  <div class="tbig" style="font-size:28px">${u2(a.balance)}</div><div class="small">available${a.portfolioValue!=null?' · '+u2(a.portfolioValue)+' in open bets':''}</div>
+  <div class="grid4" style="grid-template-columns:1fr 1fr;margin-top:10px"><span class="chip" onclick="acctUse()">Use this balance</span><span class="chip ${CFG.balSync?'on':''}" onclick="CFG.balSync=!CFG.balSync;saveCfg();acctSync();acctDraw(S.acct)">${CFG.balSync?'✓ Keeping in sync':'Keep in sync'}</span></div>
+  ${pos?`<div class="small" style="margin-top:10px"><b>Open positions</b></div>${pos}`:'<div class="small" style="margin-top:8px">No open positions.</div>'}</div>`}
+ setIf('acct',x)}
+function acctUse(){const a=S.acct;if(!a||!a.on||!(a.balance>=1))return;$('money').value=a.balance;saveBal();updBal();chips()}
+function acctSync(){const a=S.acct;if(CFG.balSync&&a&&a.on&&a.balance>=1&&Math.abs((+CFG.money||0)-a.balance)>=0.005){$('money').value=a.balance;saveBal();updBal();chips()}}
+async function acctPoll(){try{S.acct=await (await fetch('/api/account')).json();acctSync();acctDraw(S.acct)}catch(e){}setTimeout(acctPoll,15000)}
 function toggleBot(){CFG.botOpen=!CFG.botOpen;saveCfg();drawBot()}
 
 function applyTheme(){const d=isDark();if(CFG.chart==='tv'&&S.built){S.built=null;setTimeout(()=>drawLive(),0)}document.documentElement.dataset.theme=d?'dark':'light';colors();$('btnTheme').textContent=d?'☀️':'🌙';$('themeLbl').textContent=d?'Day mode':'Night mode';document.querySelector('meta[name=theme-color]').setAttribute('content',d?'#0f1113':'#fafaf7');drawLive();if(S.lastOut)draw(S.lastOut)}
@@ -668,5 +685,5 @@ function closeSettings(){$('sheet').classList.remove('on');document.body.style.o
 function resetSettings(){try{localStorage.removeItem('kalshcow')}catch(e){}CFG.theme='auto';CFG.money=5;CFG.min=0;CFG.chips=DEF_CHIPS.slice();$('defMoney').value=5;$('money').value=5;updBal();chipInputs();S.min=0;saveCfg();applyTheme();segs();chips();go()}
 $('defMoney').addEventListener('input',()=>{const v=parseFloat($('defMoney').value);if(v>=1){CFG.money=v;saveCfg();$('money').value=v;updBal();chips()}});
 
-loadCfg();dlPoll(1);initTester();$('money').value=CFG.money;updBal();S.min=CFG.min;S.view=CFG.view||'15M';applyTheme();matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(CFG.theme==='auto')applyTheme()});chips();loadOv();botGet();pollLive();connectStream();requestAnimationFrame(frame);go();
+loadCfg();acctPoll();dlPoll(1);initTester();$('money').value=CFG.money;updBal();S.min=CFG.min;S.view=CFG.view||'15M';applyTheme();matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(CFG.theme==='auto')applyTheme()});chips();loadOv();botGet();pollLive();connectStream();requestAnimationFrame(frame);go();
 </script></body></html>

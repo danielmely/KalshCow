@@ -194,6 +194,31 @@ export function signKalshi(pem, text) {
     : crypto.sign("sha256", msg, { key, padding: crypto.constants.RSA_PKCS1_PSS_PADDING, saltLength: crypto.constants.RSA_PSS_SALTLEN_DIGEST });
   return sig.toString("base64");
 }
+// ---- Kalshi account (READ ONLY): balance and open positions, signed with the same key as the price feed. No order code exists in this app. ----
+export async function kalshiGet(pathAndQuery, { id = process.env.KALSHI_KEY_ID, pem = process.env.KALSHI_PRIVATE_KEY, fetchFn = fetch, base = BASE } = {}) {
+  if (!id || !pem) throw new Error("no Kalshi key set");
+  const url = new URL(base + pathAndQuery), ts = String(Date.now());
+  const r = await fetchFn(url.toString(), { headers: { ...HEADERS, "KALSHI-ACCESS-KEY": id, "KALSHI-ACCESS-SIGNATURE": signKalshi(pem, ts + "GET" + url.pathname), "KALSHI-ACCESS-TIMESTAMP": ts }, signal: AbortSignal.timeout(10000) });
+  const text = await r.text();
+  if (!r.ok) throw new Error("Kalshi said HTTP " + r.status + (r.status === 401 || r.status === 403 ? " (the key may not be allowed to read the account)" : "") + " " + text.slice(0, 100));
+  return JSON.parse(text);
+}
+const dol = (v) => { const n = Number(v); return Number.isFinite(n) ? n : null; };
+export function parseAccount(bal, pos) {
+  const balance = bal && Number.isFinite(Number(bal.balance)) ? Number(bal.balance) / 100 : dol(bal && bal.balance_dollars);
+  const pv = bal && Number.isFinite(Number(bal.portfolio_value)) ? Number(bal.portfolio_value) / 100 : null;
+  const positions = ((pos && pos.market_positions) || []).map((p) => { const n = dol(p.position_fp ?? p.position); return { ticker: p.ticker, side: n > 0 ? "yes" : "no", contracts: Math.abs(n || 0), cost: dol(p.market_exposure_dollars) ?? (p.market_exposure != null ? Number(p.market_exposure) / 100 : null), pnl: dol(p.realized_pnl_dollars) }; }).filter((p) => p.contracts > 0);
+  return { balance, portfolioValue: pv, positions };
+}
+export const account = { on: false, err: "no Kalshi key set", at: 0, balance: null, portfolioValue: null, positions: [] };
+export async function refreshAccount(opts) {
+  try {
+    const bal = await kalshiGet("/portfolio/balance", opts), pos = await kalshiGet("/portfolio/positions?limit=100&count_filter=position", opts).catch(() => ({ market_positions: [] }));
+    Object.assign(account, parseAccount(bal, pos), { on: true, err: null, at: Date.now() });
+  } catch (e) { Object.assign(account, { on: false, err: String(e.message || e).slice(0, 200) }); }
+  return account;
+}
+async function accountLoop() { for (;;) { await refreshAccount(); await new Promise((r) => setTimeout(r, account.on ? 20000 : 60000)); } }
 export function parseBrti(raw) {
   try { const d = JSON.parse(raw); if (d.type === "cfbenchmarks_value_5hz" && d.msg && d.msg.index_id === "BRTI") { const v = Number(d.msg.value_usd); if (v > 0) return v; } if (d.type === "error") return { error: JSON.stringify(d.msg || d).slice(0, 200) }; } catch {}
   return null;
@@ -383,6 +408,7 @@ export function overview(samples = hist.getSamples()) {
   return out;
 }
 app.get("/api/overview", (_req, res) => res.json({ total: hist.getSamples().length, minutes: overview() }));
+app.get("/api/account", (_req, res) => res.json({ ...account, keySet: !!(process.env.KALSHI_KEY_ID && process.env.KALSHI_PRIVATE_KEY) }));
 app.get("/api/status", (_req, res) => res.json({ ...progress() }));
 app.use(express.static("public"));
 
@@ -397,5 +423,5 @@ if (process.argv[1]?.endsWith("server.js")) {
   // (for example Kalshi answers "too many requests"), try again until it completes.
   const loadHistory = async () => { await hist.run(); if (!hist.state.finished) setTimeout(loadHistory, 60000); };
   setTimeout(loadHistory, 3000);
-  hist.loadDeep(); hist.loadBrti(); setInterval(() => { hist.saveBrti(); if (biasEma !== null) hist.setBtcBias(biasEma); }, 60000); startFeed(); startBrti(); botLoop(); pastLoop(); crawlLoop(); btcLoop(); btcMarketLoop(); seedTrace();
+  hist.loadDeep(); hist.loadBrti(); setInterval(() => { hist.saveBrti(); if (biasEma !== null) hist.setBtcBias(biasEma); }, 60000); startFeed(); startBrti(); accountLoop(); botLoop(); pastLoop(); crawlLoop(); btcLoop(); btcMarketLoop(); seedTrace();
 }

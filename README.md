@@ -48,3 +48,6 @@ Fine-tune the strategy (Bot tester): side (either/YES/NO), sell-early and stop-l
 
 ## One token at a time
 The app only learns from and trades one token's 15-minute series (Bitcoin, `KXBTC15M`). `history.js` has an `ASSETS` table and `setAsset(code)`; no other series is ever downloaded until another token is added there and switched to (that clears the learned history and downloads the new token's). Recent settled markets come from the live endpoint and older ones from the historical endpoint, so there is no gap near today.
+
+## Kalshi account (stage 1, read only)
+`GET /api/account` shows your real balance and open positions, read with the same `KALSHI_KEY_ID` / `KALSHI_PRIVATE_KEY` as the price feed (signed GET requests only; there is no order code in the app). The balance sheet shows it, with "Use this balance" and "Keep in sync" (the balance box then follows your Kalshi balance).
