@@ -98,13 +98,18 @@ async function getJson(url) {
 
 export const feeds = { getJson }; // overridable in tests
 
+// By default the history lives in memory only: downloaded once when the app starts, kept until it closes, downloaded again on the next start.
+// Set HISTORY_PERSIST=1 (and DATA_DIR on a volume) to keep a disk copy between restarts instead.
+const PERSIST = process.env.HISTORY_PERSIST === "1";
 export function save() {
+  if (!PERSIST) return;
   try {
     fs.mkdirSync(path.dirname(FILE), { recursive: true });
     fs.writeFileSync(FILE, JSON.stringify({ v: 4, at: Date.now(), s: samples.map((x) => [x.cat, x.close, x.won ? 1 : 0, Buffer.from(x.p).toString("base64"), x.ev || null, x.tg ?? null, x.b ? Buffer.from(x.b.buffer, x.b.byteOffset, x.b.byteLength).toString("base64") : null]) }));
   } catch {}
 }
 export function load() {
+  if (!PERSIST) return 0;
   try {
     const j = JSON.parse(fs.readFileSync(FILE, "utf8"));
     if ((j.v !== 3 && j.v !== 4) || !Array.isArray(j.s)) return 0;

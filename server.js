@@ -374,8 +374,9 @@ if (process.argv[1]?.endsWith("server.js")) {
   app.listen(PORT, () => console.log("KalshCow on " + PORT));
   const loaded = hist.load();
   console.log("history from disk:", loaded);
-  const stale = !hist.state.finished || Date.now() - hist.state.finished > 12 * 3600 * 1000 || !hist.getSamples().some((s) => s.b); // also refetch once to add the Bitcoin prices the new strategies need
-  if (stale) setTimeout(() => hist.run(), 3000);
-  setInterval(() => hist.run(), 12 * 3600 * 1000);
+  // Download the crypto history once, right after the app starts, and keep it in memory until the app closes. If a download is cut short
+  // (for example Kalshi answers "too many requests"), try again until it completes.
+  const loadHistory = async () => { await hist.run(); if (!hist.state.finished) setTimeout(loadHistory, 60000); };
+  setTimeout(loadHistory, 3000);
   hist.loadBrti(); setInterval(() => { hist.saveBrti(); if (biasEma !== null) hist.setBtcBias(biasEma); }, 60000); startFeed(); startBrti(); botLoop(); pastLoop(); crawlLoop(); btcLoop(); btcMarketLoop(); seedTrace();
 }

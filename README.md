@@ -7,7 +7,7 @@ Enter your money and the time left on a bet. KalshCow gives ONE strategy: which 
 - `server.js` serves `/api/strategy?money=&hours=&cat=` and `/api/status`, lists live Kalshi bets that fit, and checks Bitcoin bets against Coinbase.
 - `public/index.html` is the one-screen mobile UI.
 
-Run: `npm install && npm start`. Optional `DATA_DIR` keeps the history cache between restarts.
+Run: `npm install && npm start`. The Kalshi crypto history is downloaded once when the app starts and kept in memory until it closes (no refresh while it runs; a restart downloads it again, retrying if Kalshi rate-limits). Set `HISTORY_PERSIST=1` plus `DATA_DIR` on a volume to keep a disk copy instead.
 
 ## Scope: 15-minute crypto markets
 History (minute-by-minute prices for the last 15 minutes before close), live markets and strategy use only Kalshi's Crypto `fifteen_min` series. Time options are 1-14 minutes, or "Live", which follows the open Bitcoin market (KXBTC15M). `/api/live` returns its target, time left, YES/NO prices, Coinbase spot and model value (refreshed every 3s). Significance uses event-clustered standard errors. Cache v3.
@@ -39,4 +39,4 @@ condition before each purchase.
   remaining seconds to settle YES.
 - The server measures how much Coinbase reads above the Kalshi index (shown in `/api/status` → `brti.bias`) and removes it when only Coinbase is available.
 - Once the Kalshi feed is connected, the server saves one index reading per minute (`DATA_DIR/brti.json`). Strategy history uses those readings wherever
-  it has them and bias-corrected Coinbase otherwise, so it gradually becomes tested on the real settlement index. Use a Railway volume for `DATA_DIR`.
+  it has them and bias-corrected Coinbase otherwise, so it gradually becomes tested on the real settlement index. (That index file only survives restarts if `DATA_DIR` is on a volume.)
