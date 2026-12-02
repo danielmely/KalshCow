@@ -535,7 +535,7 @@ const setIf=(id,html)=>{const e=$(id);if(e&&e.dataset.h!==html){e.dataset.h=html
 const sgn=v=>(v>=0?"+":"−")+"$"+Math.abs(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 const tm=t=>new Date(t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
 let botSync=false;
-async function botGet(){try{S.bots=await (await fetch('/api/bots')).json();S.bot=S.bots.custom;if(!botSync){botSync=true;if(CFG.botOn===true&&!S.bot.enabled)await botPost('/toggle',{enabled:true});else if(CFG.botOn===undefined)CFG.botOn=!!S.bot.enabled}drawBot();drawPresets()}catch(e){}setTimeout(botGet,3000)}
+async function botGet(){try{S.bots=await (await fetch('/api/bots')).json();S.bot=S.bots.custom;if(!botSync){botSync=true;CFG.botOn=!!S.bot.enabled} /* the server runs the bots and is the source of truth: opening the app never switches one on */drawBot();drawPresets()}catch(e){}setTimeout(botGet,3000)}
 async function botFetch(){try{S.bots=await (await fetch('/api/bots')).json();S.bot=S.bots.custom;drawBot();drawPresets()}catch(e){}}
 async function botPost(path,body,id='custom'){if(path==='/toggle'&&id==='custom'){CFG.botOn=!!(body&&body.enabled);saveCfg()}try{const r=await (await fetch('/api/bot'+path+'?b='+id,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body||{})})).json();(S.bots||(S.bots={}))[id]=r;if(id==='custom')S.bot=r;drawBot();drawPresets()}catch(e){}}
 // the stats, open positions, trades, log and settings of one paper bot (shared by the custom bot and every preset bot)
