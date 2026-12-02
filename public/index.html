@@ -49,7 +49,7 @@ ol.steps b{font-weight:700}
 .buy.yes{background:var(--gbg);color:var(--g)}.buy.no{background:var(--rbg);color:var(--r)}
 .model{font-size:13px;margin-top:4px}
 .bar{height:8px;border-radius:99px;background:var(--bd);overflow:hidden;margin:8px 0 4px}.bar i{display:block;height:100%;background:var(--b);transition:width .4s}
-.learn{border-color:var(--lbd);background:var(--lbg)}
+.learn{border-color:var(--lbd);background:var(--lbg)}.learn.slim{padding:8px 12px;margin:0 0 8px}.learn.slim .lrow{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:13.5px}.learn.slim .lp{font-weight:800;font-variant-numeric:tabular-nums;font-size:13px}.learn.slim .bar{margin:5px 0 4px}.learn.slim .small{font-size:12px;line-height:1.3}
 details{margin-top:6px}summary{color:var(--b);cursor:pointer;min-height:36px;display:flex;align-items:center}
 .small{font-size:13px;color:var(--mut)}.small p{margin:6px 0}
 .err{background:var(--rbg);border-color:var(--rbd);color:var(--r)}
@@ -84,8 +84,9 @@ table.ses{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px}tabl
 .cmpgo{margin-top:10px}.pbar{height:6px;border-radius:3px;background:var(--soft);overflow:hidden;margin-bottom:8px}.pbar i{display:block;height:100%;width:0;background:#f0932b;transition:width .4s linear}
 .cmpgo .btn{width:100%;min-height:46px;border-radius:12px;border:0;background:var(--tx);color:var(--bg);font:inherit;font-weight:700;font-size:15px;cursor:pointer}.cmpgo .btn:disabled{background:var(--soft);color:var(--mut);cursor:default}
 .scores{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}.scr{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:10px 6px;text-align:center}.scr .n{font-size:30px;font-weight:800;letter-spacing:-1px;line-height:1.1}.scr .t{font-weight:700;font-size:13px;margin-top:2px}.scr .s{font-size:11px;color:var(--mut);margin-top:2px;line-height:1.2}
-.sw{display:inline-block;width:12px;height:4px;border-radius:2px;margin:0 4px 2px 8px}.rt{width:100%;border-collapse:collapse;font-size:13.5px}.rt th{text-align:right;color:var(--mut);font-weight:600;padding:4px 0}.rt td{padding:6px 0;border-top:1px solid var(--bd);text-align:right}.rt td:first-child,.rt th:first-child{text-align:left}
+.swc{display:inline-block;width:12px;height:4px;border-radius:2px;margin:0 4px 2px 8px}.rt{width:100%;border-collapse:collapse;font-size:13.5px}.rt th{text-align:right;color:var(--mut);font-weight:600;padding:4px 0}.rt td{padding:6px 0;border-top:1px solid var(--bd);text-align:right}.rt td:first-child,.rt th:first-child{text-align:left}
 .avgbox{margin-top:8px;padding:10px 12px;border-radius:12px;background:var(--soft);font-size:14px;line-height:1.45}
+.bothd{display:flex;align-items:center;gap:10px;cursor:pointer;min-height:44px;flex:1;min-width:0}.chev{font-size:30px;line-height:1;color:var(--mut);transition:transform .2s;display:inline-block;width:18px;text-align:center}.chev.open{transform:rotate(90deg)}
 .ydet{margin-top:8px}.ydet summary{font-size:13px;min-height:32px}
 h2{font-size:17px;margin:0 0 6px}
 .live{border:2px solid var(--b)}.row{display:flex;justify-content:space-between;align-items:center;gap:8px}.clock{font-variant-numeric:tabular-nums;font-size:30px;font-weight:800;letter-spacing:-1px}
@@ -94,8 +95,8 @@ h2{font-size:17px;margin:0 0 6px}
 </style></head><body><main>
 <header class="top"><h1>KalshCow</h1><div class="icons"><button class="ib" id="btnAcct" aria-label="Account and settings" onclick="openSettings()">👤</button><button class="ib" id="btnTheme" aria-label="Toggle night mode" onclick="toggleTheme()">🌙</button></div></header>
 <p class="sub">Live 15-minute crypto bets. Tell me your account balance and the time left, and I'll tell you the one bet to make.</p>
-<div id="live"></div>
 <div id="learn"></div>
+<div id="live"></div>
 <div class="card"><div class="lab"><label class="q" for="money">Account Balance</label></div>
 <div class="money"><span>$</span><input id="money" type="number" inputmode="decimal" min="1" value="5" aria-label="Amount in dollars"></div>
 <div class="grid4" id="mchips"></div>
@@ -131,7 +132,7 @@ function chips(){
  const has=m=>{const o=S.ov&&S.ov[m];return o&&(o.tier==='proven'||o.tier==='leaning')};
  let ts=S.ov?TIMES.filter(([h])=>h===0?has(liveMin()):has(h)):TIMES;
  if(S.ov&&!ts.some(([h])=>h===S.min)&&ts.length&&!S.pickWait){S.min=ts[0][0];setTimeout(()=>{try{setHours(S.min)}catch(_){}},0)}
- $('tchips').innerHTML=ts.length?ts.map(([h,l])=>`<span class="chip ${S.min===h?'on':''}" onclick="setHours(${h})">${l}${vdot(h||liveMin())}</span>`).join(''):'<span class="small">No time frame has a strategy yet. Check back as more history comes in.</span>';
+ $('tchips').innerHTML=ts.length?ts.map(([h,l])=>`<span class="chip ${S.min===h?'on':''}" onclick="setHours(${h})">${l}${vdot(h||liveMin())}</span>`).join(''):'<span class="small" style="grid-column:1/-1">No time frame has a strategy yet. Check back as more history comes in.</span>';
 }
 const VT={proven:['g','Strategy found'],leaning:['a','Weak signal'],none:['n','Skip: no edge'],nodata:['x','Not enough data'],learning:['x','Still learning']};
 function vdot(min){const o=S.ov&&S.ov[min];if(!o)return '';return `<i class="vd ${VT[o.tier]?VT[o.tier][0]:'x'}"></i>`}
@@ -303,7 +304,7 @@ function frame(ts){
 }
 
 
-function bar(done,total,label,sub){const p=total?Math.min(100,Math.round(done/total*100)):0;return `<div class="card learn"><b>${label}</b><div class="bar"><i style="width:${p}%"></i></div><div class="small">${sub}</div></div>`}
+function bar(done,total,label,sub){const p=total?Math.min(100,Math.round(done/total*100)):0;return `<div class="card learn slim"><div class="lrow"><b>${label}</b><span class="lp">${p}%</span></div><div class="bar"><i style="width:${p}%"></i></div><div class="small">${sub}</div></div>`}
 function ago(ms){const m=Math.round((Date.now()-ms)/60000);return m<2?'just now':m<90?m+' min ago':Math.round(m/60)+' h ago'}
 let cmpData=null,cmpTimer=0;
 async function cmpPoll(){clearTimeout(cmpTimer);const d=$('cmpDet');if(!d||!d.open)return;
@@ -334,7 +335,7 @@ async function openResults(){let r;try{r=await (await fetch('/api/compare/result
  <div class="small">Last ${r.secs} seconds, measured on the server.</div>
  <div class="scores">${sc('speed, smoothness, no stalls','Coinbase',r.cb.score)}${sc('speed, smoothness, no stalls','Kalshi index',r.br.score)}${P?sc('how closely Coinbase matches Kalshi','Match',P.track):''}</div>
  <div class="card" style="margin-top:10px">${esc(r.verdict)}</div>
- <div class="card"><b>Price lines</b><div class="small"><span class="sw" style="background:${OR}"></span>Coinbase <span class="sw" style="background:#4a78e8"></span>Kalshi index</div><canvas id="cvR1" class="cv" style="height:170px"></canvas>
+ <div class="card"><b>Price lines</b><div class="small"><span class="swc" style="background:${OR}"></span>Coinbase <span class="swc" style="background:#4a78e8"></span>Kalshi index</div><canvas id="cvR1" class="cv" style="height:170px"></canvas>
  <b style="display:block;margin-top:10px">Gap (Coinbase minus Kalshi)</b><canvas id="cvR2" class="cv" style="height:110px"></canvas></div>
  <div class="card"><table class="rt"><tr><th></th><th>Coinbase</th><th>Kalshi</th></tr>
  ${row('Updates per second',r.cb.rate.toFixed(1),r.br.rate.toFixed(1))}${row('Price changes',r.cb.changes??'–',r.br.changes??'–')}${row('Average gap between updates',ms(r.cb.meanGap),ms(r.br.meanGap))}${row('Slowest 5% of gaps',ms(r.cb.p95Gap),ms(r.br.p95Gap))}${row('Longest silence',ms(r.cb.maxGap),ms(r.br.maxGap))}${row('Pauses over 1 s',r.cb.stalls??'–',r.br.stalls??'–')}
@@ -449,9 +450,12 @@ function drawBot(){
  const lg=b.log.length?`<details><summary>Activity log</summary><div class="small">${b.log.map(x=>`<div class="tl"><span>${esc(x.msg)}</span><span class="s">${tm(x.t)}</span></div>`).join('')}</div></details>`:'';
  const locked=st.n>0||b.lots.length>0;
  const exp=st.expectedReturn!=null?`<div class="l">backtest expected ${pc(st.expectedReturn)}</div>`:'';
- box.innerHTML=`<div class="card"><div class="botrow"><div><h2 style="margin:0">Paper trading bot</h2><span class="tag paper" style="margin:4px 0 0">No real money</span></div>
+ const open=!!CFG.botOpen;
+ box.innerHTML=`<div class="card"><div class="botrow"><div class="bothd" role="button" tabindex="0" aria-expanded="${open}" aria-controls="botBody" onclick="toggleBot()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleBot()}"><span class="chev ${open?'open':''}" aria-hidden="true">›</span><div><h2 style="margin:0">Paper trading bot</h2><span class="tag paper" style="margin:4px 0 0">No real money</span></div></div>
  <button class="sw ${b.enabled?'on':''}" role="switch" aria-checked="${b.enabled}" aria-label="Turn paper bot on or off" onclick="botPost('/toggle',{enabled:${!b.enabled}})"></button></div>
  <div class="small" style="margin-top:8px">${status}</div>
+ ${open?'':`<div class="small" style="margin-top:6px"><b>${bal(b.equity)}</b> paper balance · <span class="${b.pnl>=0?'up':'dn'}">${sgn(b.pnl)}</span> · ${st.n} trade${st.n===1?'':'s'}</div>`}
+ <div id="botBody" ${open?'':'hidden'}>
  ${b.day&&b.day.halted?'<div class="hint" style="color:var(--r)">Daily loss limit reached. No new entries until tomorrow.</div>':''}
  <div class="st-grid"><div><div class="n">${bal(b.equity)}</div><div class="l">paper balance (started ${bal(b.startBalance)})</div></div>
  <div><div class="n ${b.pnl>=0?'up':'dn'}">${sgn(b.pnl)}</div><div class="l">${pc(pnlPct)} profit / loss</div></div>
@@ -462,8 +466,9 @@ function drawBot(){
  <div class="lab" style="margin-top:6px"><span>Starting paper balance${locked?' (reset to change)':''}</span></div><input class="mini" id="botStart" type="number" min="1" inputmode="decimal" value="${b.startBalance}" ${locked?'disabled':''} onchange="botPost('/settings',{startBalance:+this.value})">
  <div class="lab" style="margin-top:10px"><span>Stop for the day after losing (% of balance)</span></div><input class="mini" id="botLoss" type="number" min="1" max="100" inputmode="decimal" value="${b.dailyLossPct}" onchange="botPost('/settings',{dailyLossPct:+this.value})">
  <button class="btn2" onclick="if(confirm('Erase all paper trades and start over?'))botPost('/reset',{startBalance:+($('botStart').value)||100})">Reset paper account</button></div></details>
- <div class="hint">Trades use live Kalshi prices: buys at the ask, sells at the bid, with fees. Results are the honest test of the strategy before any real money.</div></div>`;
+ <div class="hint">Trades use live Kalshi prices: buys at the ask, sells at the bid, with fees. Results are the honest test of the strategy before any real money.</div></div></div>`;
 }
+function toggleBot(){CFG.botOpen=!CFG.botOpen;saveCfg();drawBot()}
 
 function applyTheme(){const d=isDark();if(CFG.chart==='tv'&&S.built){S.built=null;setTimeout(()=>drawLive(),0)}document.documentElement.dataset.theme=d?'dark':'light';colors();$('btnTheme').textContent=d?'☀️':'🌙';$('btnTheme').setAttribute('aria-label',d?'Switch to day mode':'Switch to night mode');document.querySelector('meta[name=theme-color]').setAttribute('content',d?'#0f1113':'#fafaf7');drawLive();if(S.lastOut)draw(S.lastOut)}
 function setChart(k){CFG.chart=k;saveCfg();segs();S.built=null;if(typeof drawLive==='function')drawLive()}
