@@ -104,12 +104,12 @@ h2{font-size:17px;margin:0 0 6px}
 .drawer.r{left:auto;right:0;transform:translateX(100%);width:min(340px,90vw)}.drawerbg.on .drawer.r{transform:none}.mk{border:1px solid var(--bd);background:var(--card);border-radius:14px;padding:10px 12px;margin:0 0 8px}.mk .t{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.mk b{font-size:16px}.mk .s{font-size:12.5px;color:var(--mut);margin-top:3px;font-variant-numeric:tabular-nums}.mk .p{font-weight:750;font-variant-numeric:tabular-nums}
 .coin{flex:none;display:inline-flex;align-items:center;justify-content:center;width:60px;height:24px;border-radius:8px;border:2px solid currentColor;font-size:12px;line-height:1;font-weight:800;letter-spacing:.2px;margin-right:10px;box-sizing:border-box}.coin.BTC{color:#b8860b;background:rgba(212,160,23,.16)}.coin.ETH{color:#2f6fe0;background:rgba(47,111,224,.14)}.coin.SOL{color:#8a4fe0;background:rgba(138,79,224,.15)}[data-theme=dark] .coin.BTC,.dark .coin.BTC{color:#f2c744}[data-theme=dark] .coin.ETH,.dark .coin.ETH{color:#6ea2ff}[data-theme=dark] .coin.SOL,.dark .coin.SOL{color:#b98cff}
 .coinpick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}.cpk{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 6px;border-radius:14px;border:1.5px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;font-size:13px;font-weight:650;cursor:pointer;min-height:44px}.cpk.on{border-color:var(--b);box-shadow:0 0 0 1.5px var(--b)}.cpk .coin{margin:0}
+#home{margin-top:8px;display:flex;flex-direction:column;gap:14px;min-height:calc(100dvh - 118px);padding-bottom:max(14px,env(safe-area-inset-bottom))}.bigc{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:8px;padding:22px 18px;border-radius:24px;border:1.5px solid var(--bd);color:var(--tx);font:inherit;cursor:pointer;min-height:170px}.bigc.pre{background:linear-gradient(160deg,var(--gbg),var(--card) 75%);border-color:color-mix(in srgb,var(--g) 35%,var(--bd))}.bigc.cus{background:linear-gradient(160deg,var(--lbg),var(--card) 75%);border-color:color-mix(in srgb,var(--b) 35%,var(--bd))}.bigc .bi{font-size:64px;line-height:1}.bigc .bt{font-size:30px;letter-spacing:-.6px;margin:0!important;display:block;width:100%;text-align:center}.bigc .bd{font-size:15px;line-height:1.4;color:var(--mut);max-width:30ch}.bigc .bs{max-width:100%;white-space:normal;text-align:center;font-size:13px;font-weight:700;border-radius:999px;padding:5px 12px;background:var(--card);border:1px solid var(--bd)}.bigc .bgo{font-size:15px;font-weight:700;margin-top:2px}.bigc.pre .bgo{color:var(--g)}.bigc.cus .bgo{color:var(--b)}.bigc:active{transform:scale(.99)}
 </style></head><body><main>
 <header class="top"><button class="menub" id="btnMenu" onclick="openMenu()" aria-label="Open menu" aria-haspopup="dialog"><i></i><i></i><i></i></button><h1>KalshCow</h1><button class="mktb" onclick="openMkts()" aria-label="Other 15-minute crypto markets" aria-haspopup="dialog">Coins</button></header>
-<section id="home" aria-label="Home"><h2 class="th">Paper-trade Kalshi Bitcoin bots</h2>
-<div class="small">Bots that trade pretend money on live 15-minute Bitcoin markets, so you can see what works before risking anything real.</div>
-<button class="card hub" onclick="openPresets()"><span class="hi">💸</span><span><b>Preset Bots</b><span class="s" id="hubP">Ready-made strategies tested on a year of real history</span></span><span class="chev" aria-hidden="true">›</span></button>
-<button class="card hub" onclick="openCustom()"><span class="hi">🛠️</span><span><b>Custom Bot</b><span class="s" id="hubC">Build your own and test it on past data</span></span><span class="chev" aria-hidden="true">›</span></button>
+<section id="home" aria-label="Bots">
+<button class="bigc pre" onclick="openPresets()"><span class="bi" aria-hidden="true">💸</span><b class="bt">Presets</b><span class="bd">Ready-made bots, tested on a year of real Kalshi history. Switch one on and it paper-trades by itself.</span><span class="bs" id="hubP">Ready-made and saved bots</span><span class="bgo" aria-hidden="true">Open ›</span></button>
+<button class="bigc cus" onclick="openCustom()"><span class="bi" aria-hidden="true">🤖</span><b class="bt">Custom</b><span class="bd">Pick a coin, build your own strategy and test it on past data. Save it as a bot.</span><span class="bs" id="hubC">Build your own and test it on past data</span><span class="bgo" aria-hidden="true">Open ›</span></button>
 </section>
 <div id="legacy" hidden><div class="card"><div class="lab"><span class="q">Time left</span><span class="hint">"Live" follows the clock above</span></div>
 <div class="grid4" id="tchips"></div><div class="hint" id="ovnote" style="margin-top:8px"></div></div>
@@ -125,8 +125,7 @@ h2{font-size:17px;margin:0 0 6px}
 <div class="drawerbg" id="drawer" onclick="if(event.target===this)closeMenu()"><nav class="drawer" role="dialog" aria-label="Menu">
 <div class="dh"><span class="dl">🐮 <b>KalshCow</b></span><button class="ib" onclick="closeMenu()" aria-label="Close menu">✕</button></div>
 <button class="mi balrow" id="balBtn" onclick="closeMenu();openBal()" aria-label="Account balance. Tap to change"><span class="mie">💰</span><span>Balance</span><b id="balTxt">$5</b></button>
-<button class="mi" onclick="closeMenu();openPresets()"><span class="mie">🤖</span><span>Preset Bots 💸</span></button>
-<button class="mi" onclick="closeMenu();openCustom()"><span class="mie">🛠️</span><span>Custom Bot</span></button>
+<button class="mi" onclick="closeMenu();showBots()"><span class="mie">🤖</span><span>Bots</span></button>
 <button class="mi" onclick="closeMenu();openLive()"><span class="mie">🔴</span><span>LIVE</span></button>
 <button class="mi" onclick="closeMenu();openSettings()"><span class="mie">👤</span><span>Account &amp; settings</span></button>
 <button class="mi" onclick="toggleTheme()"><span class="mie" id="btnTheme">🌙</span><span id="themeLbl">Night mode</span></button>
@@ -601,7 +600,7 @@ function drawPresets(){const box=$('presets');if(!box||!S.bots)return;
   <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn2" onclick="savedToTester('${id}')">Open in tester</button><button class="btn2" onclick="savedDelete('${id}')">Delete</button></div></div>`}).join(''):`<div class="small">Nothing saved yet. Set up a bot in <b>Custom Bot</b>, then tap <b>Save bot</b> at the bottom and it will show up here.</div>`;
  x+='<div class="hint" style="margin-top:12px">Past results do not guarantee future ones. The edge is small, so use these to test, not to bet real money yet.</div>';
  setIf('presets',x);
- const on=all.filter(k=>S.bots[k].enabled).length,hp=$('hubP');if(hp)hp.textContent=on+' of '+all.length+' running · ready-made and saved bots'}
+ const on=all.filter(k=>S.bots[k].enabled).length,hp=$('hubP');if(hp)hp.textContent=on+' of '+all.length+' running'}
 function renameOpen(id){renId=id;drawPresets();setTimeout(()=>{const i=$('rn_'+id);if(i){i.focus();i.select()}},30)}
 async function renameSave(id){const el=$('rn_'+id),n=(el||{}).value;if(el)el.blur();if(!n||!n.trim()){renId=null;drawPresets();return}
  try{await fetch('/api/saved/rename',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id,name:n})})}catch(e){}renId=null;await botFetch()}
@@ -630,7 +629,7 @@ function drawBot(){
  const pre=b.mode==='preset',kn=pre&&b.cfg?b.cfg.kinds.map(k=>(T_KINDS.find(t=>t[0]===k)||[0,k])[1]).join(' + '):'',mn=pre&&b.cfg?b.cfg.minutes.slice().sort((x,y)=>y-x).join(', '):'',nm=pre?(b.preset&&b.presets&&b.presets[b.preset]?b.presets[b.preset].label:'Custom'):'Automatic';
  let status=!b.enabled?'Off. Turn it on and it watches each 15-minute Bitcoin market and trades paper money by the strategy.':pre?`On. <b>${esc(nm)}</b>: checks ${esc(kn||'no bet kinds')} at ${esc(mn)} min left in every market.${p&&p.bought?' Bought in this market.':''}`:!p?'On. Waiting for the next market.':p.skip?`This market: skipping (${esc(p.reason||'no plan')}).`:`This market: buy <b>${p.side.toUpperCase()}</b> at ${p.lo}¢ to ${p.hi===100?99:p.hi-1}¢ with <b>${p.minutes} min</b> left${p.parts>1?', in '+p.parts+' parts':''}.`;
  const tvb=$('tv_bot');if(tvb)tvb.textContent=(b.enabled?'On':'Off')+' · '+sgn(b.pnl);
- const open=!!CFG.botOpen,hc=$('hubC');if(hc)hc.textContent=(b.enabled?'Paper bot on':'Paper bot off')+' · '+sgn(b.pnl)+' · build your own and test it on past data';
+ const open=!!CFG.botOpen,hc=$('hubC');if(hc)hc.textContent=(b.enabled?'Paper bot on':'Paper bot off')+' · '+sgn(b.pnl);
  setIf('bot',`<div class="card"><div class="botrow"><div class="bothd" role="button" tabindex="0" aria-expanded="${open}" aria-controls="botBody" onclick="toggleBot()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleBot()}"><span class="chev ${open?'open':''}" aria-hidden="true">›</span><div><h2 style="margin:0">Paper trading bot</h2><span class="tag paper" style="margin:4px 0 0">Paper trading</span></div></div>
  <button class="sw ${b.enabled?'on':''}" role="switch" aria-checked="${b.enabled}" aria-label="Turn paper bot on or off" onclick="botPost('/toggle',{enabled:${!b.enabled}})"></button></div>
  <div class="small" style="margin-top:8px">${status}</div>
@@ -831,6 +830,7 @@ async function mktsLoad(){try{const j=await (await fetch('/api/crypto15')).json(
  setIf('mlist',x||'<div class="small">No markets right now.</div>')}catch(e){}}
 function openMkts(){$('mdrawer').classList.add('on');document.body.style.overflow='hidden';mktsLoad();clearInterval(mkTimer);mkTimer=setInterval(mktsLoad,4000)}
 function closeMkts(){$('mdrawer').classList.remove('on');document.body.style.overflow='';clearInterval(mkTimer)}
+function showBots(){document.querySelectorAll('.sheet.on').forEach(e=>e.classList.remove('on'));document.body.style.overflow='';window.scrollTo(0,0)}
 function openMenu(){$('drawer').classList.add('on');document.body.style.overflow='hidden'}
 function closeMenu(){$('drawer').classList.remove('on');document.body.style.overflow=''}
 function closeSettings(){$('sheet').classList.remove('on');document.body.style.overflow=''}
