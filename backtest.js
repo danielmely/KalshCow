@@ -59,6 +59,7 @@ export function normalize(o = {}) {
     sides: ["yes", "no"].includes(o.sides) ? o.sides : "both",
     sizeMode: o.sizeMode === "fixed" ? "fixed" : "pct", pct: clamp(o.pct, 1, 100, 5), fixed: clamp(o.fixed, 1, 1e6, 5),
     maxBet: clamp(o.maxBet, 1, 1e6, MAX_BET), slip: clamp(o.slip, 0, 5, SLIP),
+    stack: { on: !!(o.stack && o.stack.on), z: clamp((o.stack || {}).z, 0.1, 10, 1.8), pct: clamp((o.stack || {}).pct, 1, 100, 5) },
     tp: o.tp === null || o.tp === undefined || o.tp === "" ? null : clamp(o.tp, 0, 60, 0), sl: clamp(o.sl, 0, 90, 0), dayStop: clamp(o.dayStop, 0, 100, 0),
   };
 }
@@ -70,18 +71,19 @@ export function backtest(samples, opts = {}) {
   cov.spanDays = cov.oldest ? Math.max(0, (Math.min(now, cov.newest) - Math.max(cov.oldest, from * 1000)) / (DAY * 1000)) : 0;
   const per = Object.fromEntries(kinds.map((k) => [k, { kind: k, label: KINDS[k].label, trades: 0, wins: 0, pnl: 0, staked: 0 }]));
   let bal = amount, peak = amount, maxDd = 0, trades = 0, wins = 0, staked = 0, dayKey = -1, dayStart = amount, halted = false, haltDays = 0; const curve = [[win.length ? win[0].close * 1000 : now, amount]];
+  const tiers = []; for (const kd of kinds) { tiers.push({ kd, oo: o, pct: o.pct }); if (kd === "trend" && o.stack.on) tiers.push({ kd, oo: { ...o, kp: { ...o.kp, trend: { ...o.kp.trend, z: o.stack.z } } }, pct: o.stack.pct }); }
   for (const s of win) {
     const dk = Math.floor(s.close / DAY); if (dk !== dayKey) { dayKey = dk; dayStart = bal; halted = false; }
     if (halted) continue;
-    for (const kd of kinds) {
+    for (const { kd, oo, pct } of tiers) {
       let placed = null;
       for (const k of minutes) {
-        const pk = pick(kd, s, k, o); if (!pk) continue;
+        const pk = pick(kd, s, k, oo); if (!pk) continue;
         const tp = o.tp === null ? (pk.tp || 0) : o.tp, r = settle(s, k, pk.side, tp, o.sl, o.slip); if (!r) continue;
         placed = r; break;
       }
       if (!placed) continue;
-      const r = placed, unit = r.cost / 100, stake = Math.min(o.sizeMode === "fixed" ? Math.min(o.fixed, bal) : bal * o.pct / 100, o.maxBet), n = Math.floor(stake / unit);
+      const r = placed, unit = r.cost / 100, stake = Math.min(o.sizeMode === "fixed" ? Math.min(o.fixed, bal) : bal * pct / 100, o.maxBet), n = Math.floor(stake / unit);
       if (n < 1) continue; // stake smaller than one contract
       const pnl = n * r.pnl / 100, used = n * unit;
       bal += pnl; trades++; staked += used; if (r.win) wins++;

@@ -553,7 +553,13 @@ function drawBot(){
  <div class="hint">Trades use live Kalshi prices: buys at the ask, sells at the bid, with fees. Results are the honest test of the strategy before any real money.</div></div></div>`);
 }
 
-const zSel=(v,fn)=>{const cur=Number.isFinite(+v)?Math.round(+v*100)/100:1.5,list=[];for(let i=10;i<=50;i++)list.push(i/10);if(!list.includes(cur))list.push(cur);list.sort((a,b)=>a-b);return `<select class="tsel" style="width:100%;max-width:none;flex:none" aria-label="Trend size in typical moves" onchange="${fn}">${list.map(z=>`<option value="${z}" ${z===cur?'selected':''}>${z.toFixed(1)}x typical move${z===1.5?' (preset)':''}</option>`).join('')}</select>`};
+const zSel=(v,fn,mark=true)=>{const cur=Number.isFinite(+v)?Math.round(+v*100)/100:1.5,list=[];for(let i=10;i<=50;i++)list.push(i/10);if(!list.includes(cur))list.push(cur);list.sort((a,b)=>a-b);return `<select class="tsel" style="width:100%;max-width:none;flex:none" aria-label="Trend size in typical moves" onchange="${fn}">${list.map(z=>`<option value="${z}" ${z===cur?'selected':''}>${z.toFixed(1)}x typical move${mark&&z===1.5?' (preset)':''}</option>`).join('')}</select>`};
+const stackUI=(st,fn,fixed)=>{const chip=(on,f,l)=>`<span class="chip ${on?'on':''}" onclick="${f}">${l}</span>`;
+ let x=`<div class="lab" style="margin-top:12px"><span class="small"><b>Second bet</b>: also bet again in the same market at a higher trend size</span></div><div class="grid4" style="grid-template-columns:repeat(2,1fr)">${chip(!st.on,fn+"({on:false})",'Off')}${chip(!!st.on,fn+"({on:true})",'On')}</div>`;
+ if(st.on){x+=`<div class="lab" style="margin-top:8px"><span class="small">Second bet needs this many typical moves</span></div>`+zSel(st.z??1.8,fn+"({z:+this.value})",false);
+  x+=fixed?`<div class="hint">Each bet uses the fixed dollar amount above.</div>`:`<div class="lab" style="margin-top:8px"><span class="small">Second bet size (% of balance)</span></div><div class="grid4" style="grid-template-columns:repeat(3,1fr)">${[1,2,5,10,20,50].map(v=>chip((st.pct??5)===v,fn+`({pct:${v}})`,v+'%')).join('')}</div>`;
+  x+=`<div class="hint">Both bets lose together, so this is a bigger bet on the stronger signals, not a second chance.</div>`}
+ return x};
 // ---- paper bot: strategy chooser and fine tuning ----
 function pStrat(b){const box=$('pstrat');if(!box||!b.cfg)return;
  const a=document.activeElement;if(box.contains(a)&&(a.tagName==='INPUT'||a.tagName==='SELECT'))return;
@@ -575,6 +581,7 @@ function pStrat(b){const box=$('pstrat');if(!box||!b.cfg)return;
   C.kinds.forEach(kd=>{const d=D[kd]||{},o=C.kp[kd]||d,nm=(T_KINDS.find(t=>t[0]===kd)||[0,kd])[1];
    x+=`<div class="q label" style="font-weight:650;margin-top:16px">${nm}: settings</div><div class="lab" style="margin-top:6px"><span class="small">Price of the side you buy, from ¢ to ¢</span></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${num(o.lo,d.lo,`pKp('${kd}','lo',this.value)`)}${num(o.hi,d.hi,`pKp('${kd}','hi',this.value)`)}</div>`;
    if(kd==='trend')x+=`<div class="lab" style="margin-top:8px"><span class="small">How far from the target counts as a trend (1.0x to 5.0x typical moves)</span></div>`+zSel(o.z??d.z,`pKp('trend','z',this.value)`);
+   if(kd==='trend')x+=stackUI(C.stack||{},'pStack',C.sizeMode==='fixed');
    if(kd==='gap')x+=`<div class="lab" style="margin-top:8px"><span class="small">Price must be at least this many ¢ below the model's value</span></div>`+num(o.g,d.g,`pKp('gap','g',this.value)`);
    if(kd==='flip')x+=`<div class="lab" style="margin-top:8px"><span class="small">Sell when it gains this many ¢</span></div>`+num(o.tp,d.tp,`pKp('flip','tp',this.value)`)});
   x+=`<button class="btn2" onclick="botPost('/strategy',{preset:'${Object.keys(b.presets||{})[0]}'})">Reset to the preset</button>`;
@@ -582,18 +589,20 @@ function pStrat(b){const box=$('pstrat');if(!box||!b.cfg)return;
  x+='</div>';setIf('pstrat',x)}
 function pMode(v){if(v==='auto')botPost('/strategy',{mode:'auto'});else if(v==='custom')botPost('/strategy',{mode:'preset',cfg:{}});else botPost('/strategy',{preset:v.slice(7)})}
 function pCfg(o){botPost('/strategy',{mode:'preset',cfg:o})}
+function pStack(o){pCfg({stack:o})}
 function pKind(k){const c=S.bot.cfg.kinds.slice(),i=c.indexOf(k);if(i>=0)c.splice(i,1);else c.push(k);pCfg({kinds:c})}
 function pMin(v){const c=S.bot.cfg.minutes.slice(),i=c.indexOf(v);if(i>=0){if(c.length>1)c.splice(i,1)}else if(c.length<6)c.push(v);else return;pCfg({minutes:c})}
 function pKp(kd,k,v){if(v==='')return;pCfg({kp:{[kd]:{[k]:+v}}})}
-function pToTester(){const C=S.bot.cfg;CFG.tKinds=C.kinds.slice();CFG.tMins=C.minutes.slice();CFG.tPct=C.pct;CFG.tA={sides:C.sides,sizeMode:C.sizeMode,fixed:C.fixed,maxBet:C.maxBet,tp:C.tp,sl:C.sl,kp:JSON.parse(JSON.stringify(C.kp))};if(C.tp===null)delete CFG.tA.tp;saveCfg();closePaper();tControls();tAdv();tGo(0);window.scrollTo(0,0)}
+function pToTester(){const C=S.bot.cfg;CFG.tKinds=C.kinds.slice();CFG.tMins=C.minutes.slice();CFG.tPct=C.pct;CFG.tA={sides:C.sides,sizeMode:C.sizeMode,fixed:C.fixed,maxBet:C.maxBet,tp:C.tp,sl:C.sl,kp:JSON.parse(JSON.stringify(C.kp)),stack:{...C.stack}};if(C.tp===null)delete CFG.tA.tp;saveCfg();closePaper();tControls();tAdv();tGo(0);window.scrollTo(0,0)}
 
 // ---- Bot tester ----
 const T_KINDS=[['favorite','Favorite','Buy the side most likely to win (60-90¢) and hold to the end.'],['longshot','Long shot','Buy the cheap side (10-35¢) and hold. Wins rarely, pays a lot.'],['trend','Trend','Bet the side Bitcoin is already on, only when it is well clear of the target.'],['gap','Value gap','Bet only when a Bitcoin fair-value model says the price is at least 8¢ too low.'],['flip','Quick flip','Buy a near 50/50 side and sell as soon as it gains 6¢.']];
 const tcfg=()=>({days:CFG.tDays||30,amt:CFG.tAmt||100,kinds:CFG.tKinds||['favorite','trend'],mins:CFG.tMins&&CFG.tMins.length?CFG.tMins:[CFG.tMin||4],pct:CFG.tPct||5});
 const TDEF={favorite:{lo:60,hi:90},longshot:{lo:10,hi:35},flip:{lo:40,hi:60},trend:{z:1,lo:5,hi:95},gap:{g:8,lo:3,hi:97}};
-function tPayload(){const c=tcfg(),a=CFG.tA||{};return {days:c.days,amount:c.amt,kinds:c.kinds,minutes:c.mins,pct:c.pct,sides:a.sides||'both',sizeMode:a.sizeMode||'pct',fixed:a.fixed,maxBet:a.maxBet,slip:a.slip,tp:a.tp===undefined?null:a.tp,sl:a.sl||0,dayStop:a.dayStop||0,kp:a.kp||{}}}
+function tPayload(){const c=tcfg(),a=CFG.tA||{};return {days:c.days,amount:c.amt,kinds:c.kinds,minutes:c.mins,pct:c.pct,sides:a.sides||'both',sizeMode:a.sizeMode||'pct',fixed:a.fixed,maxBet:a.maxBet,slip:a.slip,tp:a.tp===undefined?null:a.tp,sl:a.sl||0,dayStop:a.dayStop||0,kp:a.kp||{},stack:a.stack||{on:false}}}
 function tSetA(k,v,re){const a=CFG.tA||(CFG.tA={});if(v===''||v===null||v===undefined||Number.isNaN(v))delete a[k];else a[k]=(typeof v==='string'&&isNaN(+v))?v:(typeof v==='string'?+v:v);saveCfg();if(re)tAdv();tGo()}
 function tSetK(kd,k,v){const a=CFG.tA||(CFG.tA={}),kp=a.kp||(a.kp={}),o=kp[kd]||(kp[kd]={});if(v==='')delete o[k];else o[k]=+v;saveCfg();tGo()}
+function tStack(o){const a=CFG.tA||(CFG.tA={});a.stack={on:false,z:1.8,pct:5,...(a.stack||{}),...o};saveCfg();tAdv();tGo()}
 function tReset(){delete CFG.tA;saveCfg();tAdv();tGo()}
 function tAdv(){const a=CFG.tA||{},c=tcfg(),chip=(on,fn,l)=>`<span class="chip ${on?'on':''}" onclick="${fn}">${l}</span>`;
  const row=(t,body,hint)=>`<div class="q label" style="font-weight:650;margin-top:14px">${t}</div>${body}${hint?`<div class="hint">${hint}</div>`:''}`;
@@ -609,6 +618,7 @@ function tAdv(){const a=CFG.tA||{},c=tcfg(),chip=(on,fn,l)=>`<span class="chip $
  c.kinds.forEach(kd=>{const d=TDEF[kd],o=kp[kd]||{},nm=T_KINDS.find(t=>t[0]===kd)[1];
   x+=`<div class="q label" style="font-weight:650;margin-top:16px">${nm}: settings</div><div class="lab" style="margin-top:6px"><span class="small">Price of the side you buy, from ¢ to ¢</span></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${num(o.lo,d.lo,`tSetK('${kd}','lo',this.value)`)}${num(o.hi,d.hi,`tSetK('${kd}','hi',this.value)`)}</div>`;
   if(kd==='trend')x+=`<div class="lab" style="margin-top:8px"><span class="small">How far from the target counts as a trend (1.0x to 5.0x typical moves)</span></div>`+zSel(o.z??d.z,`tSetK('trend','z',this.value)`);
+  if(kd==='trend')x+=stackUI(a.stack||{},'tStack',a.sizeMode==='fixed');
   if(kd==='gap')x+=`<div class="lab" style="margin-top:8px"><span class="small">Price must be at least this many ¢ below the model's value</span></div>`+num(o.g,d.g,`tSetK('gap','g',this.value)`)});
  x+='<button class="btn2" onclick="tReset()">Reset fine-tuning</button>';
  $('tAdv').innerHTML=x}
