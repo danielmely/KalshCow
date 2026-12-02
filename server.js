@@ -11,11 +11,22 @@ const HEADERS = { "User-Agent": "KalshCow/1.0", Accept: "application/json" };
 const cents = (s) => { const v = Number(s); return Number.isFinite(v) ? Math.round(v * 100) : null; };
 
 // ---- Live Kalshi markets (public, no key): used only to show bets that fit the strategy right now ----
-export function flatten(events) {
+// keepExtremes: a market where one side is nearly certain often has no ask on the other side (or an ask of 100¢). The live Bitcoin market
+// must still show then, so fall back to the opposite bid, then the last trade, and clamp to 1–99¢.
+export function flatten(events, { keepExtremes = false } = {}) {
   const out = [];
   for (const ev of events) for (const m of ev.markets || []) {
     if (m.status !== "active") continue;
-    const yes = cents(m.yes_ask_dollars), no = cents(m.no_ask_dollars);
+    let yes = cents(m.yes_ask_dollars), no = cents(m.no_ask_dollars);
+    const bad = (v) => v === null || v <= 0 || v >= 100;
+    if (keepExtremes && (bad(yes) || bad(no))) {
+      const yb = cents(m.yes_bid_dollars), nb = cents(m.no_bid_dollars), lp = cents(m.last_price_dollars);
+      if (bad(yes)) yes = nb !== null && nb > 0 && nb < 100 ? 100 - nb : yb !== null && yb > 0 && yb < 100 ? yb : lp !== null && lp > 0 && lp < 100 ? lp : null;
+      if (bad(no)) no = yb !== null && yb > 0 && yb < 100 ? 100 - yb : nb !== null && nb > 0 && nb < 100 ? nb : lp !== null && lp > 0 && lp < 100 ? 100 - lp : null;
+      if (yes === null && no !== null) yes = 100 - no; if (no === null && yes !== null) no = 100 - yes;
+      if (yes === null || no === null) { const f = m.floor_strike != null; if (!f) continue; yes = yes ?? 50; no = no ?? 50; }
+      yes = Math.min(99, Math.max(1, yes)); no = Math.min(99, Math.max(1, no));
+    }
     if (yes === null || no === null || yes <= 0 || yes >= 100 || no <= 0 || no >= 100) continue;
     out.push({ category: ev.category || "Other", event: ev.title || ev.event_ticker, ticker: m.ticker, title: m.title || m.yes_sub_title || m.ticker, yes, no, vol24: Number(m.volume_24h_fp) || 0, close: m.close_time || null, stype: m.strike_type || null, floor: m.floor_strike ?? null, cap: m.cap_strike ?? null });
   }
@@ -85,7 +96,7 @@ async function btcMarketLoop() {
   for (;;) {
     try {
       const j = await getJson(BASE + "/markets?series_ticker=KXBTC15M&status=open&limit=5");
-      const fresh = flatten([{ category: hist.CATEGORY, title: "BTC 15 min", markets: j.markets || [] }]);
+      const fresh = flatten([{ category: hist.CATEGORY, title: "BTC 15 min", markets: j.markets || [] }], { keepExtremes: true });
       live = { ...live, markets: live.markets.filter((m) => !/^KXBTC15M/.test(m.ticker)).concat(fresh), ts: Date.now(), err: null };
       const cur = live.markets.filter((m) => /^KXBTC15M/.test(m.ticker) && Date.parse(m.close) > Date.now()).sort((a, b) => Date.parse(a.close) - Date.parse(b.close))[0];
       if (btc.spot) pushTrace(Date.now(), btc.spot, cur ? cur.yes : null);
