@@ -21,7 +21,8 @@ function pick(kind, s, k, o) {
   if (kind === "favorite") return ok(fav) && inb(sideP(y, fav)) ? { side: fav } : null;
   if (kind === "longshot") return ok(dog) && inb(sideP(y, dog)) ? { side: dog } : null;
   if (kind === "flip") return ok(fav) && inb(sideP(y, fav)) ? { side: fav, tp: q.tp } : null;
-  const vol = s.b && volFromB(s.b, k), ctx = vol ? ctxOf(s.b[k], s.tg, vol, k) : null; if (!ctx) return null;
+  const cx = s._cx || (s._cx = []); let ctx = cx[k]; if (ctx === undefined) { const vol = s.b && volFromB(s.b, k); ctx = cx[k] = vol ? ctxOf(s.b[k], s.tg, vol, k) : null; } // computed once per market and minute
+  if (!ctx) return null;
   if (kind === "trend") { const side = ctx.d >= 0 ? "yes" : "no", sp = sideP(y, side); return ok(side) && inb(sp) && passes({ id: "far", z: q.z }, side, ctx, sp) ? { side } : null; }
   if (kind === "gap") {
     let best = null;
@@ -42,6 +43,9 @@ function settle(s, k, side, tp, sl, slip) {
   }
   return { cost, pnl: (won ? 100 : 0) - cost, win: won };
 }
+// The usable, time-sorted samples only change when the history does, so keep them between requests.
+let prepMemo = { arr: null, len: -1, all: [], lo: null };
+function prep(samples) { if (prepMemo.arr !== samples || prepMemo.len !== samples.length) { const all = usable(samples).sort((a, b) => a.close - b.close); prepMemo = { arr: samples, len: samples.length, all }; } return prepMemo.all; }
 export function usable(samples) {
   return samples.filter((s) => s.b && s.tg > 0 && s.b[1] > 0 && Math.abs(s.b[1] / s.tg - 1) < 0.03);
 }
@@ -60,9 +64,9 @@ export function normalize(o = {}) {
 }
 export function backtest(samples, opts = {}) {
   const now = opts.now || Date.now(), o = normalize(opts), { days, amount, kinds, minutes } = o;
-  const all = usable(samples), from = now / 1000 - days * DAY;
-  const win = all.filter((s) => s.close >= from && s.close <= now / 1000).sort((a, b) => a.close - b.close);
-  const cov = { eligible: all.length, markets: win.length, oldest: all.length ? Math.min(...all.map((s) => s.close)) * 1000 : null, newest: all.length ? Math.max(...all.map((s) => s.close)) * 1000 : null };
+  const all = prep(samples), from = now / 1000 - days * DAY;
+  const win = all.filter((s) => s.close >= from && s.close <= now / 1000);
+  const cov = { eligible: all.length, markets: win.length, oldest: all.length ? all[0].close * 1000 : null, newest: all.length ? all[all.length - 1].close * 1000 : null };
   cov.spanDays = cov.oldest ? Math.max(0, (Math.min(now, cov.newest) - Math.max(cov.oldest, from * 1000)) / (DAY * 1000)) : 0;
   const per = Object.fromEntries(kinds.map((k) => [k, { kind: k, label: KINDS[k].label, trades: 0, wins: 0, pnl: 0, staked: 0 }]));
   let bal = amount, peak = amount, maxDd = 0, trades = 0, wins = 0, staked = 0, dayKey = -1, dayStart = amount, halted = false, haltDays = 0; const curve = [[win.length ? win[0].close * 1000 : now, amount]];

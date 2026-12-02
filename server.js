@@ -307,9 +307,13 @@ async function botLoop() {
 }
 app.use((req, res, next) => (req.path === "/api/backtest/import" ? next() : express.json()(req, res, next)));
 import { backtest, KINDS } from "./backtest.js";
+const btCache = new Map(); // identical settings on identical history give the identical answer (for the same minute)
 app.get("/api/backtest", (req, res) => {
   let o = {}; try { o = JSON.parse(String(req.query.p || "{}")) || {}; } catch {}
-  res.json({ ...backtest(hist.getSamples(), o), deep: hist.deepInfo(), kindInfo: KINDS });
+  const samples = hist.getSamples(), d = hist.deepInfo(), key = JSON.stringify(o) + "|" + samples.length + "|" + d.finished + "|" + Math.floor(Date.now() / 60000);
+  let r = btCache.get(key);
+  if (!r) { r = backtest(samples, o); btCache.set(key, r); if (btCache.size > 60) btCache.delete(btCache.keys().next().value); }
+  res.json({ ...r, deep: d, kindInfo: KINDS });
 });
 app.post("/api/backtest/history", (req, res) => { hist.deepRun(Number(req.body && req.body.days) || 30); res.json(hist.deepInfo()); });
 app.get("/api/backtest/history", (_req, res) => res.json(hist.deepInfo()));
