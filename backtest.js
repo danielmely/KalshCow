@@ -12,57 +12,81 @@ export const KINDS = {
   gap: { label: "Value gap", desc: "Bet only when a Bitcoin fair-value model says the price is at least 8¢ too low." },
   flip: { label: "Quick flip", desc: "Buy a near 50/50 side and sell as soon as it gains 6¢." },
 };
+export const DEF = { favorite: { lo: 60, hi: 90 }, longshot: { lo: 10, hi: 35 }, flip: { lo: 40, hi: 60, tp: 6 }, trend: { z: 1, lo: 5, hi: 95 }, gap: { g: 8, lo: 3, hi: 97 } };
 const sideP = (y, side) => (side === "yes" ? y : 100 - y);
-function pick(kind, s, k) {
+function pick(kind, s, k, o) {
   const y = s.p[k]; if (y === MISSING) return null;
+  const q = o.kp[kind], ok = (side) => o.sides === "both" || o.sides === side, inb = (sp) => sp >= q.lo && sp <= q.hi;
   const fav = y >= 50 ? "yes" : "no", dog = fav === "yes" ? "no" : "yes";
-  if (kind === "favorite") { const sp = sideP(y, fav); return sp >= 60 && sp <= 90 ? { side: fav } : null; }
-  if (kind === "longshot") { const sp = sideP(y, dog); return sp >= 10 && sp <= 35 ? { side: dog } : null; }
-  if (kind === "flip") { const sp = sideP(y, fav); return sp >= 40 && sp <= 60 ? { side: fav, tp: 6 } : null; }
+  if (kind === "favorite") return ok(fav) && inb(sideP(y, fav)) ? { side: fav } : null;
+  if (kind === "longshot") return ok(dog) && inb(sideP(y, dog)) ? { side: dog } : null;
+  if (kind === "flip") return ok(fav) && inb(sideP(y, fav)) ? { side: fav, tp: q.tp } : null;
   const vol = s.b && volFromB(s.b, k), ctx = vol ? ctxOf(s.b[k], s.tg, vol, k) : null; if (!ctx) return null;
-  if (kind === "trend") { const side = ctx.d >= 0 ? "yes" : "no", sp = sideP(y, side); return sp >= 5 && sp <= 95 && passes({ id: "far", z: 1 }, side, ctx, sp) ? { side } : null; }
+  if (kind === "trend") { const side = ctx.d >= 0 ? "yes" : "no", sp = sideP(y, side); return ok(side) && inb(sp) && passes({ id: "far", z: q.z }, side, ctx, sp) ? { side } : null; }
   if (kind === "gap") {
     let best = null;
-    for (const side of ["yes", "no"]) { const sp = sideP(y, side), g = (side === "yes" ? ctx.fair : 100 - ctx.fair) - sp; if (sp >= 3 && sp <= 97 && passes({ id: "gap", g: 8 }, side, ctx, sp) && (!best || g > best.g)) best = { side, g }; }
+    for (const side of ["yes", "no"]) { const sp = sideP(y, side), g = (side === "yes" ? ctx.fair : 100 - ctx.fair) - sp; if (ok(side) && inb(sp) && passes({ id: "gap", g: q.g }, side, ctx, sp) && (!best || g > best.g)) best = { side, g }; }
     return best;
   }
   return null;
 }
-// One bet: returns { cost (cents per contract incl. fee), pnl (cents per contract), win } or null.
-function settle(s, k, side, tp) {
-  const sp = sideP(s.p[k], side), c = sp + SLIP; if (c >= 99) return null;
+// One bet: returns { cost (cents per contract incl. fee), pnl (cents per contract), win } or null. tp = sell once it has gained this many cents; sl = sell once it has lost this many.
+function settle(s, k, side, tp, sl, slip) {
+  const sp = sideP(s.p[k], side), c = sp + slip; if (c >= 99) return null;
   const cost = c + feeC(c), won = side === "yes" ? s.won : !s.won;
-  if (tp) {
-    const goal = c + tp; if (goal > 99) return null;
-    for (let j = k - 1; j >= 1; j--) { if (s.p[j] === MISSING) continue; const sj = sideP(s.p[j], side); if (sj >= goal) { const ex = sj - SLIP; return { cost, pnl: ex - feeC(ex) - cost, win: true }; } }
+  if ((tp && c + tp > 99) ) tp = 0;
+  if (tp || sl) for (let j = k - 1; j >= 1; j--) {
+    if (s.p[j] === MISSING) continue; const sj = sideP(s.p[j], side);
+    if (sl && sj <= c - sl) { const ex = Math.max(0, sj - slip); return { cost, pnl: ex - feeC(ex) - cost, win: false }; }
+    if (tp && sj >= c + tp) { const ex = sj - slip; return { cost, pnl: ex - feeC(ex) - cost, win: true }; }
   }
   return { cost, pnl: (won ? 100 : 0) - cost, win: won };
 }
 export function usable(samples) {
   return samples.filter((s) => s.b && s.tg > 0 && s.b[1] > 0 && Math.abs(s.b[1] / s.tg - 1) < 0.03);
 }
-export function backtest(samples, { days = 30, amount = 100, kinds = ["favorite"], minutes = 4, pct = 5, now = Date.now() } = {}) {
-  days = Math.max(1, Math.min(365, Math.round(+days || 30))); amount = Math.max(1, +amount || 100); minutes = Math.max(1, Math.min(14, Math.round(+minutes || 4))); pct = Math.max(1, Math.min(100, +pct || 5));
-  kinds = (kinds || []).filter((k) => KINDS[k]);
+const clamp = (v, lo, hi, d) => { v = Number(v); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
+export function normalize(o = {}) {
+  const kinds = (o.kinds || []).filter((k) => KINDS[k]);
+  const mins = [].concat(o.minutes ?? 4).map((x) => Math.round(clamp(x, 1, 14, 4))); const minutes = [...new Set(mins)].sort((a, b) => b - a).slice(0, 6);
+  const kp = {}; for (const k of Object.keys(DEF)) { kp[k] = { ...DEF[k], ...Object.fromEntries(Object.entries((o.kp || {})[k] || {}).filter(([, v]) => Number.isFinite(Number(v))).map(([a, v]) => [a, Number(v)])) }; if (kp[k].lo > kp[k].hi) [kp[k].lo, kp[k].hi] = [kp[k].hi, kp[k].lo]; kp[k].lo = clamp(kp[k].lo, 1, 99, DEF[k].lo); kp[k].hi = clamp(kp[k].hi, 1, 99, DEF[k].hi); }
+  return {
+    days: Math.round(clamp(o.days, 1, 365, 30)), amount: clamp(o.amount, 1, 1e7, 100), kinds, minutes, kp,
+    sides: ["yes", "no"].includes(o.sides) ? o.sides : "both",
+    sizeMode: o.sizeMode === "fixed" ? "fixed" : "pct", pct: clamp(o.pct, 1, 100, 5), fixed: clamp(o.fixed, 1, 1e6, 5),
+    maxBet: clamp(o.maxBet, 1, 1e6, MAX_BET), slip: clamp(o.slip, 0, 5, SLIP),
+    tp: o.tp === null || o.tp === undefined || o.tp === "" ? null : clamp(o.tp, 0, 60, 0), sl: clamp(o.sl, 0, 90, 0), dayStop: clamp(o.dayStop, 0, 100, 0),
+  };
+}
+export function backtest(samples, opts = {}) {
+  const now = opts.now || Date.now(), o = normalize(opts), { days, amount, kinds, minutes } = o;
   const all = usable(samples), from = now / 1000 - days * DAY;
   const win = all.filter((s) => s.close >= from && s.close <= now / 1000).sort((a, b) => a.close - b.close);
   const cov = { eligible: all.length, markets: win.length, oldest: all.length ? Math.min(...all.map((s) => s.close)) * 1000 : null, newest: all.length ? Math.max(...all.map((s) => s.close)) * 1000 : null };
   cov.spanDays = cov.oldest ? Math.max(0, (Math.min(now, cov.newest) - Math.max(cov.oldest, from * 1000)) / (DAY * 1000)) : 0;
   const per = Object.fromEntries(kinds.map((k) => [k, { kind: k, label: KINDS[k].label, trades: 0, wins: 0, pnl: 0, staked: 0 }]));
-  let bal = amount, peak = amount, maxDd = 0, trades = 0, wins = 0, staked = 0; const curve = [[win.length ? win[0].close * 1000 : now, amount]];
+  let bal = amount, peak = amount, maxDd = 0, trades = 0, wins = 0, staked = 0, dayKey = -1, dayStart = amount, halted = false, haltDays = 0; const curve = [[win.length ? win[0].close * 1000 : now, amount]];
   for (const s of win) {
+    const dk = Math.floor(s.close / DAY); if (dk !== dayKey) { dayKey = dk; dayStart = bal; halted = false; }
+    if (halted) continue;
     for (const kd of kinds) {
-      const pk = pick(kd, s, minutes); if (!pk) continue;
-      const r = settle(s, minutes, pk.side, pk.tp); if (!r) continue;
-      const unit = r.cost / 100, n = Math.floor(Math.min(bal * pct / 100, MAX_BET) / unit);
+      let placed = null;
+      for (const k of minutes) {
+        const pk = pick(kd, s, k, o); if (!pk) continue;
+        const tp = o.tp === null ? (pk.tp || 0) : o.tp, r = settle(s, k, pk.side, tp, o.sl, o.slip); if (!r) continue;
+        placed = r; break;
+      }
+      if (!placed) continue;
+      const r = placed, unit = r.cost / 100, stake = Math.min(o.sizeMode === "fixed" ? Math.min(o.fixed, bal) : bal * o.pct / 100, o.maxBet), n = Math.floor(stake / unit);
       if (n < 1) continue; // stake smaller than one contract
       const pnl = n * r.pnl / 100, used = n * unit;
       bal += pnl; trades++; staked += used; if (r.win) wins++;
       const e = per[kd]; e.trades++; e.pnl += pnl; e.staked += used; if (r.win) e.wins++;
       if (bal > peak) peak = bal; maxDd = Math.max(maxDd, peak ? (peak - bal) / peak : 0);
       curve.push([s.close * 1000, bal]);
+      if (o.dayStop && bal - dayStart <= -dayStart * o.dayStop / 100) { halted = true; haltDays++; break; }
     }
   }
   const step = Math.max(1, Math.ceil(curve.length / 160)), cv = curve.filter((_, i) => i % step === 0 || i === curve.length - 1);
-  return { days, amount, minutes, pct, kinds, coverage: cov, start: amount, end: bal, pnl: bal - amount, ret: (bal - amount) / amount, trades, winRate: trades ? wins / trades : null, avgBet: trades ? staked / trades : null, maxDrawdown: maxDd, perKind: kinds.map((k) => ({ ...per[k], winRate: per[k].trades ? per[k].wins / per[k].trades : null })), curve: cv };
+  return { days, amount, minutes: minutes[0], minutesList: minutes, pct: o.pct, opts: o, haltDays, kinds, coverage: cov, start: amount, end: bal, pnl: bal - amount, ret: (bal - amount) / amount, trades, winRate: trades ? wins / trades : null, avgBet: trades ? staked / trades : null, maxDrawdown: maxDd, perKind: kinds.map((k) => ({ ...per[k], winRate: per[k].trades ? per[k].wins / per[k].trades : null })), curve: cv };
 }

@@ -287,8 +287,8 @@ async function botLoop() {
 app.use((req, res, next) => (req.path === "/api/backtest/import" ? next() : express.json()(req, res, next)));
 import { backtest, KINDS } from "./backtest.js";
 app.get("/api/backtest", (req, res) => {
-  const kinds = String(req.query.kinds || "").split(",").filter(Boolean);
-  res.json({ ...backtest(hist.getSamples(), { days: req.query.days, amount: req.query.amount, kinds, minutes: req.query.minutes, pct: req.query.pct }), deep: hist.deepInfo(), kindInfo: KINDS });
+  let o = {}; try { o = JSON.parse(String(req.query.p || "{}")) || {}; } catch {}
+  res.json({ ...backtest(hist.getSamples(), o), deep: hist.deepInfo(), kindInfo: KINDS });
 });
 app.post("/api/backtest/history", (req, res) => { hist.deepRun(Number(req.body && req.body.days) || 30); res.json(hist.deepInfo()); });
 app.get("/api/backtest/history", (_req, res) => res.json(hist.deepInfo()));
@@ -341,6 +341,7 @@ export function settleAvg(closeMs, now = Date.now(), points = trace) {
   let s = 0, n = 0; for (const p of points) if (p.t >= t0 && p.t <= now && p.spot > 0) { s += p.spot; n++; }
   return n >= 3 ? { avg: s / n, n } : { avg: null, n };
 }
+let lastLive = null; // the market that just closed, kept for a moment so the screen does not blank while the next one opens
 export function liveBtc({ markets = live.markets, btcInfo = btc, now = Date.now(), points = trace, withTrace = true } = {}) {
   const cands = markets.filter((m) => /^KXBTC15M/.test(m.ticker) && m.close && Date.parse(m.close) > now).sort((a, b) => Date.parse(a.close) - Date.parse(b.close));
   const m = cands[0] || null;
@@ -352,7 +353,9 @@ export function liveBtc({ markets = live.markets, btcInfo = btc, now = Date.now(
     if (btcInfo.spot) { const fy = strat.fairYes(btcInfo.spot, btcInfo.vol, left / 3600, m, sa.avg); if (fy !== null) fair = Math.round(fy * 100); }
     market = { ticker: m.ticker, title: m.title, target: m.floor, yes: m.yes, no: m.no, vol24: m.vol24, close: m.close, secondsLeft: Math.round(left), fairYes: fair, avgSoFar: sa.avg, avgN: sa.n };
   }
-  const openMs = m ? Date.parse(m.close) - 15 * 60000 : null;
+  if (m) lastLive = { market, closeMs: Date.parse(m.close) };
+  else if (lastLive && now - lastLive.closeMs < 150000 && now >= lastLive.closeMs - 2000) market = { ...lastLive.market, secondsLeft: 0, settling: true };
+  const openMs = m ? Date.parse(m.close) - 15 * 60000 : market ? Date.parse(market.close) - 15 * 60000 : null;
   // last 65 minutes: full detail for the newest 20, every 5th sample before that
   const recent = now - 20 * 60000, since = now - 65 * 60000;
   let lastB = -1;
