@@ -284,14 +284,16 @@ async function botLoop() {
     await new Promise((r) => setTimeout(r, 1000));
   }
 }
-app.use(express.json());
+app.use((req, res, next) => (req.path === "/api/backtest/import" ? next() : express.json()(req, res, next)));
 import { backtest, KINDS } from "./backtest.js";
 app.get("/api/backtest", (req, res) => {
   const kinds = String(req.query.kinds || "").split(",").filter(Boolean);
-  res.json({ ...backtest(hist.getSamples(), { days: req.query.days, amount: req.query.amount, kinds, minutes: req.query.minutes, pct: req.query.pct }), deep: hist.deep, kindInfo: KINDS });
+  res.json({ ...backtest(hist.getSamples(), { days: req.query.days, amount: req.query.amount, kinds, minutes: req.query.minutes, pct: req.query.pct }), deep: hist.deepInfo(), kindInfo: KINDS });
 });
-app.post("/api/backtest/history", (req, res) => { hist.deepRun(Number(req.body && req.body.days) || 30); res.json(hist.deep); });
-app.get("/api/backtest/history", (_req, res) => res.json(hist.deep));
+app.post("/api/backtest/history", (req, res) => { hist.deepRun(Number(req.body && req.body.days) || 30); res.json(hist.deepInfo()); });
+app.get("/api/backtest/history", (_req, res) => res.json(hist.deepInfo()));
+app.get("/api/backtest/export", (_req, res) => res.json(hist.deepExport()));
+app.post("/api/backtest/import", express.json({ limit: "25mb" }), (req, res) => res.json({ imported: hist.deepImport(req.body), ...hist.deepInfo() }));
 app.get("/api/bot", (_req, res) => { const m = currentBtcMarket(); res.json(bot.summary(Date.now(), m && m.ticker)); });
 app.post("/api/bot/toggle", (req, res) => { bot.setEnabled(!!(req.body && req.body.enabled)); const m = currentBtcMarket(); res.json(bot.summary(Date.now(), m && m.ticker)); });
 app.post("/api/bot/settings", (req, res) => { const b = req.body || {}; bot.setSettings({ startBalance: Number(b.startBalance), dailyLossPct: Number(b.dailyLossPct) }); const m = currentBtcMarket(); res.json(bot.summary(Date.now(), m && m.ticker)); });
@@ -396,5 +398,5 @@ if (process.argv[1]?.endsWith("server.js")) {
   // (for example Kalshi answers "too many requests"), try again until it completes.
   const loadHistory = async () => { await hist.run(); if (!hist.state.finished) setTimeout(loadHistory, 60000); };
   setTimeout(loadHistory, 3000);
-  hist.loadBrti(); setInterval(() => { hist.saveBrti(); if (biasEma !== null) hist.setBtcBias(biasEma); }, 60000); startFeed(); startBrti(); botLoop(); pastLoop(); crawlLoop(); btcLoop(); btcMarketLoop(); seedTrace();
+  hist.loadDeep(); hist.loadBrti(); setInterval(() => { hist.saveBrti(); if (biasEma !== null) hist.setBtcBias(biasEma); }, 60000); startFeed(); startBrti(); botLoop(); pastLoop(); crawlLoop(); btcLoop(); btcMarketLoop(); seedTrace();
 }

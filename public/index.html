@@ -97,6 +97,7 @@ h2{font-size:17px;margin:0 0 6px}
 </style></head><body><main>
 <header class="top"><div class="lg"><button class="menub" id="btnMenu" onclick="openMenu()" aria-label="Open menu" aria-haspopup="dialog">🐮</button><h1>KalshCow</h1></div><button class="balbtn" id="balBtn" onclick="openBal()" aria-label="Account balance. Tap to change"><span class="bl">Balance</span><b id="balTxt">$5</b></button><span></span></header>
 <p class="sub">Live 15-minute crypto bets. Tap your balance at the top, pick the time left, and I'll tell you the one bet to make.</p>
+<div id="dlbar"></div>
 <div id="learn"></div>
 <div id="best" hidden><div class="btl"><b>Best trade right now</b><span class="lvdot"></span><span>live</span></div><div class="bt"><div class="bc" id="bcA"><div class="bh"><span class="bk">Best chance</span><span class="bs" id="bsA"></span></div><div class="bbig" id="bbA"></div><canvas id="bcvA"></canvas><div class="bf" id="bfA"></div></div><div class="bc" id="bcB"><div class="bh"><span class="bk">Biggest win</span><span class="bs" id="bsB"></span></div><div class="bbig" id="bbB"></div><canvas id="bcvB"></canvas><div class="bf" id="bfB"></div></div></div></div>
 <div id="live"></div>
@@ -116,6 +117,7 @@ h2{font-size:17px;margin:0 0 6px}
 <div class="sheet" id="tsheet" onclick="if(event.target===this)closeTester()"><div class="pane" style="max-height:94vh" role="dialog" aria-label="Bot tester">
 <div class="hd"><b>Bot tester</b><button class="ib" onclick="closeTester()" aria-label="Close">✕</button></div>
 <div class="small">An automatic bot that replays real past Kalshi Bitcoin 15-minute markets and trades them for you, so you can see how a kind of bet would have done. No real money.</div>
+<div class="card"><div class="q label" style="font-weight:650">Price history</div><div class="small" id="tHistTxt" style="margin-top:4px"></div><div class="grid4" id="tHistD" style="grid-template-columns:repeat(5,1fr)"></div><button class="btn2" id="tRef" onclick="tRefresh()">Refresh history</button></div>
 <div class="card"><div class="q label" style="font-weight:650">Starting amount</div><div class="money" style="margin-top:6px"><span>$</span><input id="tAmt" type="number" inputmode="decimal" min="1" aria-label="Starting amount in dollars"></div><div class="grid4" id="tAmtC"></div>
 <div class="q label" style="font-weight:650;margin-top:14px">Look back</div><div class="grid4" id="tDays" style="grid-template-columns:repeat(5,1fr)"></div>
 <div class="q label" style="font-weight:650;margin-top:14px">Kinds of bets to test</div><div id="tKinds"></div>
@@ -535,6 +537,7 @@ const T_KINDS=[['favorite','Favorite','Buy the side most likely to win (60-90¢)
 const tcfg=()=>({days:CFG.tDays||30,amt:CFG.tAmt||100,kinds:CFG.tKinds||['favorite','trend'],min:CFG.tMin||4,pct:CFG.tPct||5});
 let tDeb=0,tPoll=0,tSeq=0;
 function tControls(){const c=tcfg(),chip=(on,fn,l)=>`<span class="chip ${on?'on':''}" onclick="${fn}">${l}</span>`;
+ $('tHistD').innerHTML=[7,30,90,180,365].map(v=>chip((CFG.tHist||30)===v,`CFG.tHist=${v};saveCfg();tControls();tHist()`,v+'d')).join('');
  $('tAmtC').innerHTML=[50,100,500,1000].map(v=>chip(c.amt===v,`tSet('tAmt',${v})`,'$'+v)).join('');
  $('tDays').innerHTML=[7,30,90,180,365].map(v=>chip(c.days===v,`tSet('tDays',${v})`,v+'d')).join('');
  $('tMin').innerHTML=[2,4,6,8,10].map(v=>chip(c.min===v,`tSet('tMin',${v})`,v+'m')).join('');
@@ -542,7 +545,7 @@ function tControls(){const c=tcfg(),chip=(on,fn,l)=>`<span class="chip ${on?'on'
  $('tKinds').innerHTML=T_KINDS.map(([k,l,d])=>`<div class="tk ${c.kinds.includes(k)?'on':''}" role="checkbox" aria-checked="${c.kinds.includes(k)}" tabindex="0" onclick="tKind('${k}')"><i>${c.kinds.includes(k)?'✓':''}</i><div><b>${l}</b><div class="s">${d}</div></div></div>`).join('')}
 function tSet(k,v){CFG[k]=v;saveCfg();if(k==='tAmt')$('tAmt').value=v;tControls();tGo()}
 function tKind(k){const c=tcfg().kinds.slice(),i=c.indexOf(k);if(i>=0)c.splice(i,1);else c.push(k);CFG.tKinds=c;saveCfg();tControls();tGo()}
-function openTester(){$('tAmt').value=tcfg().amt;tControls();$('tsheet').classList.add('on');document.body.style.overflow='hidden';tGo(0);drawBot()}
+function openTester(){$('tAmt').value=tcfg().amt;tControls();tHist();$('tsheet').classList.add('on');document.body.style.overflow='hidden';tGo(0);drawBot()}
 function closeTester(){$('tsheet').classList.remove('on');document.body.style.overflow='';clearTimeout(tPoll)}
 $('tAmt').addEventListener('input',()=>{const v=parseFloat($('tAmt').value);if(v>=1){CFG.tAmt=v;saveCfg();$('tAmtC').querySelectorAll('.chip').forEach(x=>x.classList.remove('on'));tGo()}});
 function tGo(d=350){clearTimeout(tDeb);tDeb=setTimeout(tRun,d)}
@@ -555,14 +558,32 @@ async function tRun(){clearTimeout(tPoll);const c=tcfg(),my=++tSeq;
 function tCurve(r){const W=340,H=110,c=r.curve;if(c.length<2)return '';const xs=c.map(q=>q[0]),ys=c.map(q=>q[1]),x0=xs[0],x1=xs[xs.length-1]||x0+1,lo=Math.min(r.start,...ys),hi=Math.max(r.start,...ys),sp=(hi-lo)||1,X=t=>6+(t-x0)/(x1-x0||1)*(W-12),Y=v=>H-6-(v-lo)/sp*(H-12);
  const pts=c.map(q=>X(q[0]).toFixed(1)+','+Y(q[1]).toFixed(1)).join(' '),col=r.pnl>=0?'var(--g)':'var(--r)';
  return `<svg viewBox="0 0 ${W} ${H}" style="width:100%;height:auto;display:block;margin-top:8px" role="img" aria-label="Balance over time"><line x1="6" x2="${W-6}" y1="${Y(r.start).toFixed(1)}" y2="${Y(r.start).toFixed(1)}" stroke="var(--bd)" stroke-dasharray="3 3"/><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="2" stroke-linejoin="round"/></svg>`}
-async function tMore(){const c=tcfg();try{await fetch('/api/backtest/history',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({days:c.days})})}catch(e){}S.tDeepRun=true;tGo(0)}
+async function tMore(days){days=days||CFG.tHist||30;try{S.deep=await (await fetch('/api/backtest/history',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({days})})).json()}catch(e){}dlPoll(0);tHist()}
+function tRefresh(){if(S.deep&&S.deep.status==='running')return;tMore(CFG.tHist||30)}
+function tHist(){const d=S.deep||{},t=$('tHistTxt');if(!t)return;
+ const run=d.status==='running';
+ t.textContent=run?'Downloading '+d.days+' days now…':d.count?`Saved: ${d.count.toLocaleString()} markets from the last ${d.days} days${d.finished?' · downloaded '+ago(d.finished):''}. Kept on the server and backed up on this phone, so it loads instantly next time.`:'Nothing saved yet.';
+ const b=$('tRef');if(b){b.disabled=run;b.textContent=run?'Downloading…':'Refresh to '+(CFG.tHist||30)+' days'}}
+// top-of-page download bar + saving the data on this phone
+let dlTimer=0,dlWas=false,dlAuto=false;
+const DLKEY='kalshcow_deep';
+async function dlBackup(){try{const j=await (await fetch('/api/backtest/export')).json();if(j&&j.s&&j.s.length)localStorage.setItem(DLKEY,JSON.stringify(j))}catch(e){}}
+async function dlRestore(){try{const t=localStorage.getItem(DLKEY);if(!t)return false;const r=await (await fetch('/api/backtest/import',{method:'POST',headers:{'Content-Type':'application/json'},body:t})).json();return !!r.imported}catch(e){return false}}
+async function dlPoll(first){clearTimeout(dlTimer);let d;
+ try{d=await (await fetch('/api/backtest/history')).json()}catch(e){dlTimer=setTimeout(dlPoll,5000);return}
+ S.deep=d;
+ if(first===1&&!d.count&&d.status!=='running'){ if(!(await dlRestore())&&!dlAuto){dlAuto=true;await tMore(CFG.tHist||30);return} try{S.deep=await (await fetch('/api/backtest/history')).json()}catch(e){} d=S.deep;tHist() }
+ const run=d.status==='running';
+ if(run){const p=d.total?Math.round(d.done/d.total*100):0;setIf('dlbar',`<div class="card learn slim"><div class="lrow"><b>Downloading ${d.days} days of price history…</b><span class="lp">${d.total?p+'%':''}</span></div><div class="bar"><i style="width:${p}%"></i></div><div class="small">${esc(d.phase||'')}${d.total?' · '+d.done.toLocaleString()+' of '+d.total.toLocaleString()+' markets':''}</div></div>`)}
+ else{ if(dlWas){dlBackup()} setIf('dlbar',d.status==='error'?`<div class="card learn slim"><div class="lrow"><b style="color:var(--r)">Price history download failed</b></div><div class="small">${esc(d.error||'')} <a href="#" onclick="tMore();return false">Try again</a></div></div>`:'') }
+ dlWas=run;tHist();
+ dlTimer=setTimeout(dlPoll,run?1500:8000)}
 function tDraw(r){const cv=r.coverage,d=r.deep||{},run=d.status==='running';S.tDeepRun=run;
- if((!r.coverage.markets||r.coverage.spanDays<r.days*0.85)&&d.status!=='running'&&d.status!=='error'&&S.tAuto!==r.days){S.tAuto=r.days;tMore();return}
  const short=cv.spanDays<r.days*0.85,dt=d=>new Date(d).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
  let dl='';
- if(run){const p=d.total?Math.round(d.done/d.total*100):0;dl=`<div class="card learn slim" style="margin:10px 0 0"><div class="lrow"><b>${esc(d.phase||'Downloading history')}</b><span class="lp">${d.total?p+'%':''}</span></div><div class="bar"><i style="width:${p}%"></i></div><div class="small">Downloading ${d.days} days of past markets. You can keep using the app; results update by themselves.</div></div>`}
- else if(d.status==='error')dl=`<div class="hint" style="color:var(--r)">History download failed: ${esc(d.error||'')}. Try again in a minute.</div><button class="btn2" onclick="tMore()">Try again</button>`;
- else if(short)dl=`<div class="hint">The history loaded so far only reaches back about ${Math.max(1,Math.round(cv.spanDays))} day${Math.round(cv.spanDays)<=1?'':'s'}. Download more to test the full ${r.days} days (a few minutes, runs in the background).</div><button class="btn2" onclick="tMore()">Download ${r.days} days of history</button>`;
+ if(run)dl=`<div class="hint">Downloading price history now. This updates by itself when it finishes.</div>`;
+ else if(d.status==='error')dl=`<div class="hint" style="color:var(--r)">History download failed: ${esc(d.error||'')}. Use Refresh history above to try again.</div>`;
+ else if(short)dl=`<div class="hint">Your saved history covers about ${Math.max(1,Math.round(cv.spanDays))} day${Math.round(cv.spanDays)<=1?'':'s'}, less than the ${r.days} you picked. Choose more days under Price history and tap Refresh.</div>`;
  if(!cv.markets){setIf('tres',`<div class="card"><b>Not enough history yet</b><div class="small" style="margin-top:6px">${run?'Fetching the last '+r.days+' days from Kalshi now.':cv.eligible?'No loaded markets fall in the last '+r.days+' days.':'History is still loading from Kalshi.'}</div>${dl}</div>`);return}
  const kinds=r.perKind.map(k=>`<div class="tl"><span><b>${esc(k.label)}</b><div class="s">${k.trades} bets · ${k.winRate!=null?Math.round(k.winRate*100)+'% won':'no bets'}</div></span><span class="${k.pnl>=0?'up':'dn'}" style="font-weight:700">${sgn(k.pnl)}</span></div>`).join('');
  const up=r.pnl>=0;
@@ -596,5 +617,5 @@ function closeSettings(){$('sheet').classList.remove('on');document.body.style.o
 function resetSettings(){try{localStorage.removeItem('kalshcow')}catch(e){}CFG.theme='auto';CFG.money=5;CFG.min=0;CFG.chips=DEF_CHIPS.slice();$('defMoney').value=5;$('money').value=5;updBal();chipInputs();S.min=0;saveCfg();applyTheme();segs();chips();go()}
 $('defMoney').addEventListener('input',()=>{const v=parseFloat($('defMoney').value);if(v>=1){CFG.money=v;saveCfg();$('money').value=v;updBal();chips()}});
 
-loadCfg();$('money').value=CFG.money;updBal();S.min=CFG.min;S.view=CFG.view||'15M';applyTheme();matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(CFG.theme==='auto')applyTheme()});chips();loadOv();botGet();pollLive();connectStream();requestAnimationFrame(frame);go();
+loadCfg();dlPoll(1);$('money').value=CFG.money;updBal();S.min=CFG.min;S.view=CFG.view||'15M';applyTheme();matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(CFG.theme==='auto')applyTheme()});chips();loadOv();botGet();pollLive();connectStream();requestAnimationFrame(frame);go();
 </script></body></html>

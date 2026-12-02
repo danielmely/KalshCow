@@ -121,7 +121,7 @@ export function load() {
 
 export async function run({ target = 6000, perSeries = 150, perEvent = 8, budgetMs = 30 * 60 * 1000, workersN = 3 } = {}) {
   if (state.status === "running") return;
-  const fresh = samples.length === 0; // first run publishes progressively; later runs swap at the end
+  const fresh = samples.filter((s) => !s.deep).length === 0; // first run publishes progressively; later runs swap at the end
   const next = fresh ? samples : [];
   Object.assign(state, { status: "running", sampled: 0, used: 0, skipped: 0, seriesDone: 0, seriesTotal: 0, started: Date.now(), error: null, warn: null });
   try {
@@ -187,7 +187,7 @@ export async function run({ target = 6000, perSeries = 150, perEvent = 8, budget
       for (const s of next) if (s.tg > 0) s.b = buildBtc(map, s.close);
       state.btcMarkets = next.filter((s) => s.b).length;
     }
-    if (!fresh) { if (next.length) samples = next; } else samples = next.slice(); // new array so cached strategies are recomputed with the Bitcoin data
+    if (!fresh) { if (next.length) samples = next.concat(deepSamples()); } else samples = next.slice(); // new array so cached strategies are recomputed with the Bitcoin data
     state.status = "done"; state.finished = Date.now();
     if (samples.length) save();
   } catch (e) {
@@ -201,13 +201,32 @@ export function summary() {
 }
 
 // Deeper history for the bot tester: Bitcoin 15-minute markets going back up to 365 days, a fixed number per day (evenly spaced through the day).
+const DEEPFILE = path.join(process.env.DATA_DIR || "./data", "deep.json");
+const encS = (x) => [x.close, x.won ? 1 : 0, Buffer.from(x.p).toString("base64"), x.ev || null, x.tg ?? null, Buffer.from(x.b.buffer, x.b.byteOffset, x.b.byteLength).toString("base64")];
+const decS = ([close, won, b64, ev, tg, bb]) => { const u = Buffer.from(bb, "base64"), b = new Float32Array(u.length / 4); for (let i = 0; i < b.length; i++) b[i] = u.readFloatLE(i * 4); return { cat: CATEGORY, close, won: !!won, ev, tg, b, p: new Uint8Array(Buffer.from(b64, "base64")), deep: true }; };
+const deepSamples = () => samples.filter((s) => s.deep);
+export function deepExport() { return { v: 1, days: deep.days, at: deep.finished || Date.now(), s: deepSamples().map(encS) }; }
+export function deepImport(j, force = false) {
+  try {
+    if (!j || !Array.isArray(j.s) || (!force && deepSamples().length)) return 0;
+    const rows = j.s.map(decS).filter((x) => x.p.length === MAX_H + 1 && x.b.length === B_LEN && x.close > 0);
+    if (!rows.length) return 0;
+    const have = new Set(samples.filter((s) => !s.deep).map((s) => s.close));
+    samples = samples.filter((s) => !s.deep).concat(rows.filter((x) => !have.has(x.close)));
+    Object.assign(deep, { days: Number(j.days) || deep.days, finished: Number(j.at) || Date.now(), status: deep.status === "running" ? "running" : "done" });
+    return rows.length;
+  } catch { return 0; }
+}
+export function saveDeep() { try { fs.mkdirSync(path.dirname(DEEPFILE), { recursive: true }); fs.writeFileSync(DEEPFILE, JSON.stringify(deepExport())); } catch {} }
+export function loadDeep() { try { return deepImport(JSON.parse(fs.readFileSync(DEEPFILE, "utf8"))); } catch { return 0; } }
+export const deepInfo = () => { const d = deepSamples(); return { ...deep, count: d.length, oldest: d.length ? Math.min(...d.map((s) => s.close)) * 1000 : null }; };
 export const deep = { status: "idle", days: 0, phase: "", done: 0, total: 0, added: 0, started: 0, finished: 0, error: null };
 export async function deepRun(days, perDay = 12) {
   if (deep.status === "running") return false;
   days = Math.max(1, Math.min(365, Math.round(days) || 30));
   Object.assign(deep, { status: "running", days, phase: "Listing past markets", done: 0, total: 0, added: 0, started: Date.now(), finished: 0, error: null });
   try {
-    const from = Date.now() / 1000 - days * 86400, have = new Set(samples.map((s) => s.close)), byDay = new Map();
+    const from = Date.now() / 1000 - days * 86400, have = new Set(samples.filter((s) => !s.deep).map((s) => s.close)), byDay = new Map();
     // Kalshi keeps recent settled markets on the live endpoint and older ones on the historical endpoint, so read both.
     const take = (m, live) => {
       if (m.result !== "yes" && m.result !== "no") return;
@@ -236,7 +255,7 @@ export async function deepRun(days, perDay = 12) {
         u.searchParams.set("start_ts", String(Math.floor(m.close - (MAX_H + MAX_AGE_H + 1) * 60))); u.searchParams.set("end_ts", String(Math.floor(m.close))); u.searchParams.set("period_interval", "1");
         let j; try { j = await feeds.getJson(u.toString()); } catch (e) { if (e.status === 404 || e.status === 400) { u.pathname = u.pathname.replace(m.live ? "/series/KXBTC15M/markets/" : "/historical/markets/", m.live ? "/historical/markets/" : "/series/KXBTC15M/markets/"); j = await feeds.getJson(u.toString()); } else throw e; }
         const { path: p, valid } = buildPath(j.candlesticks || [], m.close);
-        if (valid >= 1) fresh.push({ cat: CATEGORY, close: m.close, won: m.won, ev: m.ev, tg: m.tg, b: null, p });
+        if (valid >= 1) fresh.push({ cat: CATEGORY, close: m.close, won: m.won, ev: m.ev, tg: m.tg, b: null, p, deep: true });
       } catch (e) { deep.warn = String(e.message || e).slice(0, 160); }
       deep.done++; await sleep(paceMs); } };
     await Promise.all(Array.from({ length: 3 }, worker));
@@ -244,7 +263,7 @@ export async function deepRun(days, perDay = 12) {
       deep.phase = "Reading Bitcoin prices";
       const lo = Math.min(...fresh.map((s) => s.close)) - B_LEN * 60 - 120, hi = Math.max(...fresh.map((s) => s.close)) + 60, map = await fetchBtcMinutes(lo, hi);
       for (const s of fresh) s.b = buildBtc(map, s.close);
-      samples = samples.concat(fresh.filter((s) => s.b)); deep.added = fresh.filter((s) => s.b).length; save();
+      const ok = fresh.filter((s) => s.b); samples = samples.filter((s) => !s.deep).concat(ok); deep.added = ok.length; saveDeep();
     }
     deep.status = "done"; deep.finished = Date.now();
   } catch (e) { deep.status = "error"; deep.error = String(e.message || e).slice(0, 200); }
