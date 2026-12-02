@@ -6,17 +6,22 @@ import path from "path";
 import { feeC, SLIP, ctxOf, passes, filterText } from "./strategy.js";
 import { normalize, DEF, KINDS } from "./backtest.js";
 
-const FILE = () => path.join(process.env.DATA_DIR || "./data", "bot.json");
+const FILE = (id = "custom") => path.join(process.env.DATA_DIR || "./data", id === "custom" ? "bot.json" : "bot-" + id + ".json");
 const WINDOW = 25;           // seconds after a minute mark during which that part may still be bought
 const VOID_AFTER = 2 * 3600; // seconds after close with no result before a position is voided (cost refunded)
 
 // Ready-made strategies you can paper-trade. "trend15" came out of a 365-day sweep of real settled markets: it was positive in every
 // third of the year at 3-8 minutes left, but the edge is small (about +3% per bet after fees), so it needs a live paper test.
 export const PRESETS = {
-  trend15: { label: "Trend 1.5×", desc: "Bet the side Bitcoin is already on, only when it is at least 1.5 typical moves clear of the target. Checked at 6, 5 and 4 minutes left.",
+  trend15: { label: "Trend 1.5×", paid: true, test: { win: 96.7, roi: 3.5, bets: 782, drop: 14 },
+    desc: "Bets the side Bitcoin is already on, only when it is at least 1.5 typical moves clear of the target. Checked at 6, 5 and 4 minutes left.",
     cfg: { kinds: ["trend"], minutes: [6, 5, 4], kp: { trend: { z: 1.5, lo: 5, hi: 95 } }, sides: "both", pct: 5, sizeMode: "pct", fixed: 5, maxBet: 250, tp: null, sl: 0 } },
 };
-PRESETS.trend2 = { label: "Trend 1.5× + 1.8× (double bet)", desc: "Two Trend bets per market: one at 1.5 typical moves and a second at 1.8, each 5% of the balance. In the 365-day test it grew faster than 1.5× alone but had a deeper worst drop (about 20% vs 14%). Both bets lose together.",
+PRESETS.trend18 = { label: "Trend 1.8×", paid: true, test: { win: 97.2, roi: 3.3, bets: 354, drop: 12 },
+  desc: "The same idea but pickier: it waits for Bitcoin to be 1.8 typical moves clear. About half as many bets, a slightly higher win rate.",
+  cfg: { ...PRESETS.trend15.cfg, kp: { trend: { z: 1.8, lo: 5, hi: 95 } } } };
+PRESETS.trend2 = { label: "Trend 1.5× + 1.8× (double bet)", paid: true, test: { win: 96.8, roi: 3.4, bets: 1136, drop: 19.6 },
+  desc: "Two Trend bets per market: one at 1.5 typical moves and a second at 1.8, each 5% of the balance. It grew faster than 1.5× alone in the test but had a deeper worst drop. Both bets lose together.",
   cfg: { ...PRESETS.trend15.cfg, stack: { on: true, z: 1.8, pct: 5 } } };
 export function cleanCfg(o = {}, base = PRESETS.trend15.cfg) {
   const kp = {}; for (const k of new Set([...Object.keys(base.kp || {}), ...Object.keys(o.kp || {})])) kp[k] = { ...(base.kp || {})[k], ...(o.kp || {})[k] };
@@ -24,8 +29,8 @@ export function cleanCfg(o = {}, base = PRESETS.trend15.cfg) {
   const st = { on: false, z: 1.8, pct: 5, ...(base.stack || {}), ...(o.stack || {}) }, c = (v, lo, hi, d) => { v = Number(v); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
   return { kinds: n.kinds, minutes: n.minutes, kp: n.kp, sides: n.sides, pct: n.pct, sizeMode: n.sizeMode, fixed: n.fixed, maxBet: n.maxBet, tp: n.tp, sl: n.sl, stack: { on: !!st.on, z: c(st.z, 0.1, 10, 1.8), pct: c(st.pct, 1, 100, 5) } };
 }
-export function newState(start = 100) {
-  return { v: 1, mode: "preset", preset: "trend15", cfg: cleanCfg(), enabled: false, startBalance: start, cash: start, realized: 0, lots: [], trades: [], plans: {}, log: [], dailyLossPct: 10, day: { key: "", startEquity: start, pnl: 0, halted: false }, seq: 0 };
+export function newState(start = 100, key = "trend15") {
+  return { v: 1, mode: "preset", preset: key, cfg: cleanCfg({}, PRESETS[key].cfg), enabled: false, startBalance: start, cash: start, realized: 0, lots: [], trades: [], plans: {}, log: [], dailyLossPct: 10, day: { key: "", startEquity: start, pnl: 0, halted: false }, seq: 0 };
 }
 
 export function createBot({ recFor, onChange = () => {}, state = newState() }) {
@@ -190,7 +195,7 @@ export function createBot({ recFor, onChange = () => {}, state = newState() }) {
     const ex = t.filter((x) => x.expected != null), exCost = ex.reduce((a, x) => a + x.cost, 0), expected = exCost ? ex.reduce((a, x) => a + x.expected * x.cost, 0) / exCost : null;
     const plan = currentTicker ? S.plans[currentTicker] || null : null;
     return {
-      enabled: S.enabled, mode: S.mode, preset: S.preset, cfg: S.cfg, presets: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, { label: v.label, desc: v.desc }])), defaults: DEF, startBalance: S.startBalance, cash: S.cash, equity: equity(), pnl: equity() - S.startBalance, realized: S.realized,
+      enabled: S.enabled, mode: S.mode, preset: S.preset, cfg: S.cfg, presets: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, { label: v.label, desc: v.desc, paid: !!v.paid, test: v.test }])), defaults: DEF, startBalance: S.startBalance, cash: S.cash, equity: equity(), pnl: equity() - S.startBalance, realized: S.realized,
       stats: { n, wins, winRate: n ? wins / n : null, avgReturn: cost ? pnl / cost : null, expectedReturn: expected },
       lots: S.lots.map((l) => ({ ticker: l.ticker, side: l.side, contracts: l.contracts, entry: l.entry, tp: l.tp, part: l.part, close: l.close })),
       trades: t.slice(0, 12), log: S.log.slice(0, 8), plan: plan && plan.preset ? { preset: true, skip: false, bought: Object.keys(plan.placed).length } : plan ? { skip: !!plan.skip, reason: plan.reason || null, minutes: plan.minutes, side: plan.side, lo: plan.lo, hi: plan.hi, parts: plan.parts, tier: plan.tier } : null,
@@ -216,12 +221,15 @@ export function createBot({ recFor, onChange = () => {}, state = newState() }) {
   };
 }
 
-export function loadState() {
-  try { const j = JSON.parse(fs.readFileSync(FILE(), "utf8")); if (j && j.v === 1) return Object.assign(newState(), j); } catch {}
-  return newState();
+export function loadState(id = "custom") {
+  const key = PRESETS[id] ? id : "trend15";
+  let S = newState(100, key);
+  try { const j = JSON.parse(fs.readFileSync(FILE(id), "utf8")); if (j && j.v === 1) S = Object.assign(S, j); } catch {}
+  if (PRESETS[id]) { S.mode = "preset"; S.preset = id; S.cfg = cleanCfg({}, PRESETS[id].cfg); } // a preset bot always runs exactly its preset
+  return S;
 }
-let pending = null;
-export function saveState(S) {
-  clearTimeout(pending);
-  pending = setTimeout(() => { try { fs.mkdirSync(path.dirname(FILE()), { recursive: true }); fs.writeFileSync(FILE(), JSON.stringify({ ...S, plans: {} })); } catch {} }, 500);
+const pending = {};
+export function saveState(S, id = "custom") {
+  clearTimeout(pending[id]);
+  pending[id] = setTimeout(() => { try { fs.mkdirSync(path.dirname(FILE(id)), { recursive: true }); fs.writeFileSync(FILE(id), JSON.stringify({ ...S, plans: {} })); } catch {} }, 500);
 }

@@ -279,11 +279,10 @@ async function btcLoop() {
 
 export const _setBtc = (o) => { btc = { ...btc, ...o }; }; // test hook
 // ---- Paper bot (no real money): decisions use live prices, fills are simulated ----
-export const bot = botmod.createBot({
-  recFor: (n) => strat.recommend(hist.getSamples(), { minutes: n, cat: hist.CATEGORY }),
-  state: botmod.loadState(),
-  onChange: () => botmod.saveState(bot.state)
-});
+export const BOT_IDS = ["custom", ...Object.keys(botmod.PRESETS)]; // "custom" is the bot you tune yourself; the others run one ready-made preset each
+export const bots = {};
+for (const id of BOT_IDS) bots[id] = botmod.createBot({ recFor: (n) => strat.recommend(hist.getSamples(), { minutes: n, cat: hist.CATEGORY }), state: botmod.loadState(id), onChange: () => botmod.saveState(bots[id].state, id) });
+export const bot = bots.custom;
 const botResults = {}, botAsked = {};
 export function currentBtcMarket(now = Date.now(), markets = live.markets) {
   const m = markets.filter((x) => /^KXBTC15M/.test(x.ticker) && x.close && Date.parse(x.close) > now).sort((a, b) => Date.parse(a.close) - Date.parse(b.close))[0];
@@ -293,14 +292,18 @@ async function botLoop() {
   for (;;) {
     try {
       const now = Date.now();
-      for (const l of bot.state.lots) { // ask Kalshi who won, for markets that have closed
+      const lots = BOT_IDS.flatMap((id) => bots[id].state.lots);
+      for (const l of lots) { // ask Kalshi who won, for markets that have closed
         if (now < l.close + 3000 || botResults[l.ticker] || now - (botAsked[l.ticker] || 0) < 5000) continue;
         botAsked[l.ticker] = now;
         try { const j = await getJson(BASE + "/markets/" + encodeURIComponent(l.ticker)); const r = j.market && j.market.result; if (r === "yes" || r === "no") botResults[l.ticker] = r; } catch {}
       }
-      const before = bot.state.trades.length + bot.state.lots.length + bot.state.log.length + bot.state.cash;
-      bot.step(now, live.ts && now - live.ts < 15000 ? currentBtcMarket(now) : null, botResults);
-      if (bot.state.trades.length + bot.state.lots.length + bot.state.log.length + bot.state.cash !== before) botmod.saveState(bot.state);
+      const mkt = live.ts && now - live.ts < 15000 ? currentBtcMarket(now) : null;
+      for (const id of BOT_IDS) {
+        const b = bots[id], sig = () => b.state.trades.length + b.state.lots.length + b.state.log.length + b.state.cash, before = sig();
+        b.step(now, mkt, botResults);
+        if (sig() !== before) botmod.saveState(b.state, id);
+      }
     } catch (e) { console.error("bot:", e.message || e); }
     await new Promise((r) => setTimeout(r, 1000));
   }
@@ -319,11 +322,14 @@ app.post("/api/backtest/history", (req, res) => { hist.deepRun(Number(req.body &
 app.get("/api/backtest/history", (_req, res) => res.json(hist.deepInfo()));
 app.get("/api/backtest/export", (_req, res) => res.json(hist.deepExport()));
 app.post("/api/backtest/import", express.json({ limit: "25mb" }), (req, res) => res.json({ imported: hist.deepImport(req.body), ...hist.deepInfo() }));
-app.get("/api/bot", (_req, res) => { const m = currentBtcMarket(); res.json(bot.summary(Date.now(), m && m.ticker)); });
-app.post("/api/bot/toggle", (req, res) => { bot.setEnabled(!!(req.body && req.body.enabled)); const m = currentBtcMarket(); res.json(bot.summary(Date.now(), m && m.ticker)); });
-app.post("/api/bot/settings", (req, res) => { const b = req.body || {}; bot.setSettings({ startBalance: Number(b.startBalance), dailyLossPct: Number(b.dailyLossPct) }); const m = currentBtcMarket(); res.json(bot.summary(Date.now(), m && m.ticker)); });
-app.post("/api/bot/strategy", (req, res) => { const b = req.body || {}; bot.setStrategy({ mode: b.mode, preset: b.preset, cfg: b.cfg }); const m = currentBtcMarket(); res.json(bot.summary(Date.now(), m && m.ticker)); });
-app.post("/api/bot/reset", (req, res) => { bot.reset(Number(req.body && req.body.startBalance)); res.json(bot.summary(Date.now(), null)); });
+const botFor = (req) => { const id = String((req.query && req.query.b) || (req.body && req.body.b) || "custom"); return bots[id] ? { id, b: bots[id] } : null; };
+const botOut = (b) => { const m = currentBtcMarket(); return b.summary(Date.now(), m && m.ticker); };
+app.get("/api/bots", (_req, res) => res.json(Object.fromEntries(BOT_IDS.map((id) => [id, botOut(bots[id])]))));
+app.get("/api/bot", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); res.json(botOut(x.b)); });
+app.post("/api/bot/toggle", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); x.b.setEnabled(!!(req.body && req.body.enabled)); res.json(botOut(x.b)); });
+app.post("/api/bot/settings", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); const b = req.body || {}; x.b.setSettings({ startBalance: Number(b.startBalance), dailyLossPct: Number(b.dailyLossPct) }); res.json(botOut(x.b)); });
+app.post("/api/bot/strategy", (req, res) => { const x = botFor(req); if (!x || x.id !== "custom") return res.status(x ? 403 : 404).json({}); const b = req.body || {}; x.b.setStrategy({ mode: b.mode, preset: b.preset, cfg: b.cfg }); res.json(botOut(x.b)); }); // preset bots are fixed
+app.post("/api/bot/reset", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); x.b.reset(Number(req.body && req.body.startBalance)); res.json(botOut(x.b)); });
 
 // ---- API ----
 const asNum = (v) => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };

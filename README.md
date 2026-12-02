@@ -57,3 +57,9 @@ The app only learns from and trades one token's 15-minute series (Bitcoin, `KXBT
 - Strategy choices: **Trend 1.5× (tested preset)**, **Custom**, or **Automatic** (the older engine). The preset came from a 365-day sweep of real settled markets: Trend with Bitcoin at least 1.5 typical moves clear of the target, checked at 6, 5 and 4 minutes left. It was positive in every third of the year, but the edge is small (about +3% a bet after fees), so it is for paper testing only.
 - **Double bet:** the "Trend 1.5× + 1.8×" preset (or the Second bet switch under Trend settings) places a second Trend bet in the same market at a higher trend size. It works in both the paper bot and the tester.
 - Custom/preset fine tuning: kinds of bets, minutes (up to 6), side, bet size (% or fixed $), biggest bet, sell-early gain, stop loss and per-kind price bands/thresholds. "Test these settings on past data" loads them into the tester.
+
+## Preset Bots and Custom Bot
+- Side menu: **Preset Bots 💸** and **Custom Bot** (the home page links to both). Each opens a full page with a Back button.
+- **Preset Bots** page: Trend 1.5×, Trend 1.8× and the Trend 1.5× + 1.8× double bet. Each runs as its own paper bot with its own pretend account (state files `bot-trend15.json`, `bot-trend18.json`, `bot-trend2.json`), so the three can be compared live. Presets are marked "Pro soon" (`paid: true` in `PRESETS`, bot.js) for a future paywall. A preset bot always runs exactly its preset; it cannot be edited.
+- **Custom Bot** page: the Bot tester plus the custom paper bot (🤖 row), with every fine-tuning option (state file `bot.json`).
+- API: `GET /api/bots` returns all bots; `/api/bot*` routes take `?b=custom|trend15|trend18|trend2` (strategy edits are custom only).
