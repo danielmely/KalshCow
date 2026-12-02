@@ -9,6 +9,12 @@ const BASE = "https://external-api.kalshi.com/trade-api/v2";
 const HEADERS = { "User-Agent": "KalshCow/1.0", Accept: "application/json" };
 export const MAX_H = 15, MISSING = 255, MAX_AGE_H = 3; // MAX_H = minutes of path kept, MAX_AGE_H = minutes a price may be carried forward
 export const CATEGORY = "Crypto", FREQS = new Set(["fifteen_min"]);
+// The asset the app learns from and trades. Only this one series is ever downloaded; other tokens get added here later and are switched to explicitly.
+export const ASSETS = { BTC: { series: "KXBTC15M", label: "Bitcoin" } };
+let activeAsset = "BTC";
+export const getAsset = () => activeAsset;
+export const activeSeries = () => ASSETS[activeAsset].series;
+export function setAsset(code) { if (!ASSETS[code] || code === activeAsset) return false; activeAsset = code; samples = []; Object.assign(state, { status: "idle", sampled: 0, used: 0, skipped: 0, seriesDone: 0, seriesTotal: 0, finished: 0, error: null, warn: null }); Object.assign(deep, { status: "idle", days: 0, finished: 0, added: 0 }); return true; }
 export const B_LEN = 31; // Bitcoin prices kept per market: slot k = BTC price k minutes before close (0 = unknown)
 const FILE = path.join(process.env.DATA_DIR || "./data", "history.json");
 
@@ -105,81 +111,77 @@ export function save() {
   if (!PERSIST) return;
   try {
     fs.mkdirSync(path.dirname(FILE), { recursive: true });
-    fs.writeFileSync(FILE, JSON.stringify({ v: 4, at: Date.now(), s: samples.map((x) => [x.cat, x.close, x.won ? 1 : 0, Buffer.from(x.p).toString("base64"), x.ev || null, x.tg ?? null, x.b ? Buffer.from(x.b.buffer, x.b.byteOffset, x.b.byteLength).toString("base64") : null]) }));
+    fs.writeFileSync(FILE, JSON.stringify({ v: 5, asset: activeAsset, at: Date.now(), s: samples.map((x) => [x.cat, x.close, x.won ? 1 : 0, Buffer.from(x.p).toString("base64"), x.ev || null, x.tg ?? null, x.b ? Buffer.from(x.b.buffer, x.b.byteOffset, x.b.byteLength).toString("base64") : null]) }));
   } catch {}
 }
 export function load() {
   if (!PERSIST) return 0;
   try {
     const j = JSON.parse(fs.readFileSync(FILE, "utf8"));
-    if ((j.v !== 3 && j.v !== 4) || !Array.isArray(j.s)) return 0;
-    samples = j.s.map(([cat, close, won, b64, ev, tg, bb]) => { let b = null; if (bb) { const u = Buffer.from(bb, "base64"); const f = new Float32Array(u.length / 4); for (let i = 0; i < f.length; i++) f[i] = u.readFloatLE(i * 4); if (f.length === B_LEN) b = f; } return { cat, close, won: !!won, ev, tg: tg ?? null, b, p: new Uint8Array(Buffer.from(b64, "base64")) }; }).filter((x) => x.p.length === MAX_H + 1 && x.cat === CATEGORY);
+    if (j.v !== 5 || j.asset !== activeAsset || !Array.isArray(j.s)) return 0; // older files mixed every crypto series
+    samples = j.s.map(([cat, close, won, b64, ev, tg, bb]) => { let b = null; if (bb) { const u = Buffer.from(bb, "base64"); const f = new Float32Array(u.length / 4); for (let i = 0; i < f.length; i++) f[i] = u.readFloatLE(i * 4); if (f.length === B_LEN) b = f; } return { cat, asset: activeAsset, close, won: !!won, ev, tg: tg ?? null, b, p: new Uint8Array(Buffer.from(b64, "base64")) }; }).filter((x) => x.p.length === MAX_H + 1 && x.cat === CATEGORY);
     state.used = samples.length; state.finished = j.at; state.status = samples.length ? "done" : "idle";
     return samples.length;
   } catch { return 0; }
 }
 
-export async function run({ target = 6000, perSeries = 150, perEvent = 8, budgetMs = 30 * 60 * 1000, workersN = 3 } = {}) {
+// Every settled market of one series closing after fromSec: recent ones come from the live endpoint, older ones from the historical endpoint.
+async function listSettled(series, fromSec, phase = () => {}) {
+  const out = new Map();
+  const take = (m, live) => {
+    if (m.result !== "yes" && m.result !== "no") return;
+    const close = Date.parse(m.close_time) / 1000; if (!(close >= fromSec) || out.has(close) || !(num(m.floor_strike) > 0)) return;
+    out.set(close, { ticker: m.ticker, won: m.result === "yes", close, tg: num(m.floor_strike), ev: m.event_ticker || null, live });
+  };
+  const pageAll = async (pth, params, live, label) => {
+    let cursor = "", pages = 0;
+    do {
+      const u = new URL(BASE + pth); for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v); u.searchParams.set("limit", "1000"); if (cursor) u.searchParams.set("cursor", cursor);
+      const j = await feeds.getJson(u.toString());
+      for (const m of j.markets || []) take(m, live);
+      cursor = j.cursor || ""; pages++; phase(label + " " + pages);
+    } while (cursor && pages < 80);
+  };
+  let err = null;
+  try { await pageAll("/markets", { series_ticker: series, status: "settled", min_close_ts: String(Math.floor(fromSec)) }, true, "recent markets"); } catch (e) { err = "recent markets: " + String(e.message || e).slice(0, 120); }
+  try { await pageAll("/historical/markets", { series_ticker: series }, false, "older markets"); } catch (e) { err = "older markets: " + String(e.message || e).slice(0, 120); if (!out.size) throw e; }
+  return { markets: [...out.values()], warn: err };
+}
+// One market's price path (YES cents for each of the last minutes), from whichever endpoint holds it.
+async function readPath(series, m) {
+  const mk = (live) => { const u = new URL(BASE + (live ? "/series/" + series + "/markets/" : "/historical/markets/") + encodeURIComponent(m.ticker) + "/candlesticks"); u.searchParams.set("start_ts", String(Math.floor(m.close - (MAX_H + MAX_AGE_H + 1) * 60))); u.searchParams.set("end_ts", String(Math.floor(m.close))); u.searchParams.set("period_interval", "1"); return u.toString(); };
+  let j; try { j = await feeds.getJson(mk(!!m.live)); } catch (e) { if (e.status === 404 || e.status === 400) j = await feeds.getJson(mk(!m.live)); else throw e; }
+  return buildPath(j.candlesticks || [], m.close);
+}
+
+export async function run({ days = 60, budgetMs = 40 * 60 * 1000, workersN = 3 } = {}) {
   if (state.status === "running") return;
+  const asset = activeAsset, series = activeSeries();
   const fresh = samples.filter((s) => !s.deep).length === 0; // first run publishes progressively; later runs swap at the end
   const next = fresh ? samples : [];
-  Object.assign(state, { status: "running", sampled: 0, used: 0, skipped: 0, seriesDone: 0, seriesTotal: 0, started: Date.now(), error: null, warn: null });
+  Object.assign(state, { status: "running", sampled: 0, used: 0, skipped: 0, seriesDone: 0, seriesTotal: 1, started: Date.now(), error: null, warn: null });
   try {
-    // Crypto only, and only the 15-minute series.
-    const sj = await feeds.getJson(BASE + "/series?category=" + CATEGORY);
-    const order = (sj.series || []).filter((x) => x.ticker && FREQS.has(x.frequency)).map((x) => [CATEGORY, x.ticker]);
-    for (let i = order.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [order[i], order[j]] = [order[j], order[i]]; }
-    state.seriesTotal = order.length;
-
-    const queue = []; let producing = true;
+    const { markets, warn } = await listSettled(series, Date.now() / 1000 - days * 86400);
+    if (warn) state.warn = warn;
+    markets.sort((a, b) => b.close - a.close); // newest first, so a partial run still has the freshest data
+    const skip = new Set(samples.map((s) => s.close)); // already held (including the tester's deeper history)
+    const queue = markets.filter((m) => !skip.has(m.close));
+    state.sampled = queue.length;
     const worker = async () => {
       for (;;) {
-        const m = queue.shift();
-        if (!m) { if (!producing) return; await sleep(200); continue; }
+        const m = queue.shift(); if (!m) return;
+        if (asset !== activeAsset) return; // switched to another token mid-download
         try {
-          const u = new URL(BASE + "/historical/markets/" + encodeURIComponent(m.ticker) + "/candlesticks");
-          u.searchParams.set("start_ts", String(Math.floor(m.close - (MAX_H + MAX_AGE_H + 1) * 60)));
-          u.searchParams.set("end_ts", String(Math.floor(m.close)));
-          u.searchParams.set("period_interval", "1");
-          const j = await feeds.getJson(u.toString());
-          const { path: p, valid } = buildPath(j.candlesticks || [], m.close);
-          if (valid >= 1) { next.push({ cat: m.cat, close: m.close, won: m.won, ev: m.ev, tg: m.tg, b: null, p }); state.used++; if (fresh && state.used % 100 === 0) save(); } else state.skipped++; // keep partial progress across restarts
+          const { path: p, valid } = await readPath(series, m);
+          if (valid >= 1) { next.push({ cat: CATEGORY, asset, close: m.close, won: m.won, ev: m.ev, tg: m.tg, b: null, p }); state.used++; if (fresh && state.used % 100 === 0) save(); } else state.skipped++;
         } catch (e) { state.skipped++; state.warn = String(e.message || e).slice(0, 200); }
+        if (Date.now() - state.started > budgetMs) { queue.length = 0; return; }
         await sleep(paceMs);
       }
     };
-    const workers = Array.from({ length: workersN }, worker);
-
-    for (const [cat, ticker] of order) {
-      if (Date.now() - state.started > budgetMs || state.used + state.skipped >= target) break;
-      while (queue.length > 150) await sleep(300);
-      try {
-        const u = new URL(BASE + "/historical/markets");
-        u.searchParams.set("series_ticker", ticker); u.searchParams.set("limit", "300");
-        const j = await feeds.getJson(u.toString());
-        // take the most traded markets per event
-        const byEv = new Map();
-        for (const m of j.markets || []) {
-          if (m.result !== "yes" && m.result !== "no") continue;
-          if (!m.close_time || !(num(m.volume_fp) > 0 || num(m.volume) > 0)) continue;
-          const ev = m.event_ticker || m.close_time; if (!byEv.has(ev)) byEv.set(ev, []);
-          byEv.get(ev).push(m);
-        }
-        let n = 0;
-        for (const [ev, ms] of byEv) {
-          ms.sort((x, y) => (num(y.volume_fp) || 0) - (num(x.volume_fp) || 0));
-          for (const m of ms.slice(0, perEvent)) {
-            if (n >= perSeries) break;
-            queue.push({ ticker: m.ticker, won: m.result === "yes", close: Date.parse(m.close_time) / 1000, cat, ev, tg: num(m.floor_strike) }); n++; state.sampled++;
-          }
-        }
-      } catch (e) {
-        state.warn = String(e.message || e).slice(0, 200);
-        if (state.seriesDone >= 15 && state.sampled === 0) throw e;
-      }
-      state.seriesDone++; await sleep(80);
-    }
-    producing = false; await Promise.all(workers);
+    await Promise.all(Array.from({ length: workersN }, worker));
+    if (asset !== activeAsset) return;
+    state.seriesDone = 1;
     // attach Bitcoin prices so the distance-to-target strategies can be tested
     if (next.length) {
       const lo = Math.min(...next.map((s) => s.close)) - B_LEN * 60 - 120, hi = Math.max(...next.map((s) => s.close)) + 60;
@@ -187,6 +189,7 @@ export async function run({ target = 6000, perSeries = 150, perEvent = 8, budget
       for (const s of next) if (s.tg > 0) s.b = buildBtc(map, s.close);
       state.btcMarkets = next.filter((s) => s.b).length;
     }
+    if (asset !== activeAsset) return;
     if (!fresh) { if (next.length) samples = next.concat(deepSamples()); } else samples = next.slice(); // new array so cached strategies are recomputed with the Bitcoin data
     state.status = "done"; state.finished = Date.now();
     if (samples.length) save();
@@ -203,7 +206,7 @@ export function summary() {
 // Deeper history for the bot tester: Bitcoin 15-minute markets going back up to 365 days, a fixed number per day (evenly spaced through the day).
 const DEEPFILE = path.join(process.env.DATA_DIR || "./data", "deep.json");
 const encS = (x) => [x.close, x.won ? 1 : 0, Buffer.from(x.p).toString("base64"), x.ev || null, x.tg ?? null, Buffer.from(x.b.buffer, x.b.byteOffset, x.b.byteLength).toString("base64")];
-const decS = ([close, won, b64, ev, tg, bb]) => { const u = Buffer.from(bb, "base64"), b = new Float32Array(u.length / 4); for (let i = 0; i < b.length; i++) b[i] = u.readFloatLE(i * 4); return { cat: CATEGORY, close, won: !!won, ev, tg, b, p: new Uint8Array(Buffer.from(b64, "base64")), deep: true }; };
+const decS = ([close, won, b64, ev, tg, bb]) => { const u = Buffer.from(bb, "base64"), b = new Float32Array(u.length / 4); for (let i = 0; i < b.length; i++) b[i] = u.readFloatLE(i * 4); return { cat: CATEGORY, close, won: !!won, ev, tg, b, p: new Uint8Array(Buffer.from(b64, "base64")), deep: true, asset: activeAsset }; };
 const deepSamples = () => samples.filter((s) => s.deep);
 export function deepExport() { return { v: 1, days: deep.days, at: deep.finished || Date.now(), s: deepSamples().map(encS) }; }
 export function deepImport(j, force = false) {
@@ -224,41 +227,22 @@ export const deep = { status: "idle", days: 0, phase: "", done: 0, total: 0, add
 export async function deepRun(days, perDay = 12) {
   if (deep.status === "running") return false;
   days = Math.max(1, Math.min(365, Math.round(days) || 30));
-  Object.assign(deep, { status: "running", days, phase: "Listing past markets", done: 0, total: 0, added: 0, started: Date.now(), finished: 0, error: null });
+  const asset = activeAsset, series = activeSeries();
+  Object.assign(deep, { status: "running", days, phase: "Listing past markets", done: 0, total: 0, added: 0, started: Date.now(), finished: 0, error: null, warn: null });
   try {
-    const from = Date.now() / 1000 - days * 86400, have = new Set(samples.filter((s) => !s.deep).map((s) => s.close)), byDay = new Map();
-    // Kalshi keeps recent settled markets on the live endpoint and older ones on the historical endpoint, so read both.
-    const take = (m, live) => {
-      if (m.result !== "yes" && m.result !== "no") return;
-      const close = Date.parse(m.close_time) / 1000; if (!(close >= from) || have.has(close) || !(num(m.floor_strike) > 0)) return;
-      const d = Math.floor(close / 86400); if (!byDay.has(d)) byDay.set(d, []);
-      byDay.get(d).push({ ticker: m.ticker, won: m.result === "yes", close, tg: num(m.floor_strike), ev: m.event_ticker || null, live });
-      have.add(close);
-    };
-    const pageAll = async (path, params, live) => {
-      let cursor = "", pages = 0;
-      do {
-        const u = new URL(BASE + path); for (const [k, v] of Object.entries(params)) u.searchParams.set(k, v); u.searchParams.set("limit", "1000"); if (cursor) u.searchParams.set("cursor", cursor);
-        const j = await feeds.getJson(u.toString());
-        for (const m of j.markets || []) take(m, live);
-        cursor = j.cursor || ""; pages++; deep.phase = "Listing past markets (" + (live ? "recent " : "older ") + pages + ")";
-      } while (cursor && pages < 80);
-    };
-    try { await pageAll("/markets", { series_ticker: "KXBTC15M", status: "settled", min_close_ts: String(Math.floor(from)) }, true); } catch (e) { deep.warn = "recent markets: " + String(e.message || e).slice(0, 120); }
-    try { await pageAll("/historical/markets", { series_ticker: "KXBTC15M" }, false); } catch (e) { deep.warn = "older markets: " + String(e.message || e).slice(0, 120); if (!byDay.size) throw e; }
+    const have = new Set(samples.filter((s) => !s.deep).map((s) => s.close)), byDay = new Map();
+    const { markets, warn } = await listSettled(series, Date.now() / 1000 - days * 86400, (t) => { deep.phase = "Listing past markets (" + t + ")"; });
+    if (warn) deep.warn = warn;
+    for (const m of markets) { if (have.has(m.close)) continue; const d = Math.floor(m.close / 86400); if (!byDay.has(d)) byDay.set(d, []); byDay.get(d).push(m); }
     const queue = [];
     for (const arr of byDay.values()) { arr.sort((a, b) => a.close - b.close); const n = Math.min(perDay, arr.length); for (let i = 0; i < n; i++) queue.push(arr[Math.floor(((i + 0.5) * arr.length) / n)]); }
     deep.total = queue.length; deep.phase = "Reading prices"; const fresh = [];
-    const worker = async () => { for (;;) { const m = queue.shift(); if (!m) return;
-      try {
-        const u = new URL(BASE + (m.live ? "/series/KXBTC15M/markets/" : "/historical/markets/") + encodeURIComponent(m.ticker) + "/candlesticks");
-        u.searchParams.set("start_ts", String(Math.floor(m.close - (MAX_H + MAX_AGE_H + 1) * 60))); u.searchParams.set("end_ts", String(Math.floor(m.close))); u.searchParams.set("period_interval", "1");
-        let j; try { j = await feeds.getJson(u.toString()); } catch (e) { if (e.status === 404 || e.status === 400) { u.pathname = u.pathname.replace(m.live ? "/series/KXBTC15M/markets/" : "/historical/markets/", m.live ? "/historical/markets/" : "/series/KXBTC15M/markets/"); j = await feeds.getJson(u.toString()); } else throw e; }
-        const { path: p, valid } = buildPath(j.candlesticks || [], m.close);
-        if (valid >= 1) fresh.push({ cat: CATEGORY, close: m.close, won: m.won, ev: m.ev, tg: m.tg, b: null, p, deep: true });
-      } catch (e) { deep.warn = String(e.message || e).slice(0, 160); }
+    const worker = async () => { for (;;) { const m = queue.shift(); if (!m || asset !== activeAsset) return;
+      try { const { path: p, valid } = await readPath(series, m); if (valid >= 1) fresh.push({ cat: CATEGORY, asset, close: m.close, won: m.won, ev: m.ev, tg: m.tg, b: null, p, deep: true }); }
+      catch (e) { deep.warn = String(e.message || e).slice(0, 160); }
       deep.done++; await sleep(paceMs); } };
     await Promise.all(Array.from({ length: 3 }, worker));
+    if (asset !== activeAsset) { deep.status = "idle"; return true; }
     if (fresh.length) {
       deep.phase = "Reading Bitcoin prices";
       const lo = Math.min(...fresh.map((s) => s.close)) - B_LEN * 60 - 120, hi = Math.max(...fresh.map((s) => s.close)) + 60, map = await fetchBtcMinutes(lo, hi);

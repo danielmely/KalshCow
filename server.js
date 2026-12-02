@@ -35,11 +35,7 @@ export function flatten(events, { keepExtremes = false } = {}) {
 let live = { ts: 0, markets: [], done: false, err: null };
 let cryptoSeries = [], seriesAt = 0;
 async function crawlOnce() {
-  if (!cryptoSeries.length || Date.now() - seriesAt > 6 * 3600 * 1000) {
-    const sj = await getJson(BASE + "/series?category=" + hist.CATEGORY);
-    cryptoSeries = (sj.series || []).filter((x) => x.ticker && hist.FREQS.has(x.frequency)).map((x) => x.ticker);
-    seriesAt = Date.now();
-  }
+  cryptoSeries = [hist.activeSeries()]; // only the token we are working with
   const all = []; let i = 0, fails = 0;
   const worker = async () => {
     while (i < cryptoSeries.length) {

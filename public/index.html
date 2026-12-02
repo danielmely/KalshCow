@@ -453,7 +453,7 @@ async function go(){
 }
 function draw(j){
  const P=j.progress||{},rec=j.rec;
- setIf('learn',P.status==='running'?bar(P.used,6000,'Learning from Kalshi crypto history…',`${P.used.toLocaleString()} past markets read${P.seriesTotal?` · ${P.seriesDone} of ${P.seriesTotal} crypto series`:''}. Results sharpen as this grows.`):'');
+ setIf('learn',P.status==='running'?bar(P.used,P.sampled||6000,'Learning from Kalshi Bitcoin history…',`${P.used.toLocaleString()} past Bitcoin markets read${P.sampled?` of ${P.sampled.toLocaleString()}`:''}. Results sharpen as this grows.`):'');
 
  if(!rec.ok){
   setIf('out',rec.learning?($('learn').dataset.h?'':bar(rec.total,150,'Learning from Kalshi crypto history…',`I need about 150 past markets before I can say anything honest. ${rec.total} so far, usually ready in a few minutes after a restart.`)):`<div class="card res none"><span class="tag none">No answer</span><div>${esc(rec.reason)}</div></div>`);
