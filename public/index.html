@@ -81,6 +81,10 @@ table.ses{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px}tabl
 .tvbox{height:300px;border-radius:12px;overflow:hidden;position:relative;margin-top:4px;background:var(--card)}.tvbox .tvfail{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;z-index:0}.tvbox .tradingview-widget-container{position:relative;z-index:1}.ktabs[hidden]{display:none}
 .pacebox{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--soft);font-size:13.5px;line-height:1.45}
 .cmprow{display:flex;align-items:center;gap:8px;margin:4px 0;font-size:13.5px;flex-wrap:wrap}.cmprow i{width:12px;height:4px;border-radius:2px;flex:none}
+.cmpgo{margin-top:10px}.pbar{height:6px;border-radius:3px;background:var(--soft);overflow:hidden;margin-bottom:8px}.pbar i{display:block;height:100%;width:0;background:#f0932b;transition:width .4s linear}
+.cmpgo .btn{width:100%;min-height:46px;border-radius:12px;border:0;background:var(--tx);color:var(--bg);font:inherit;font-weight:700;font-size:15px;cursor:pointer}.cmpgo .btn:disabled{background:var(--soft);color:var(--mut);cursor:default}
+.scores{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}.scr{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:10px 6px;text-align:center}.scr .n{font-size:30px;font-weight:800;letter-spacing:-1px;line-height:1.1}.scr .t{font-weight:700;font-size:13px;margin-top:2px}.scr .s{font-size:11px;color:var(--mut);margin-top:2px;line-height:1.2}
+.sw{display:inline-block;width:12px;height:4px;border-radius:2px;margin:0 4px 2px 8px}.rt{width:100%;border-collapse:collapse;font-size:13.5px}.rt th{text-align:right;color:var(--mut);font-weight:600;padding:4px 0}.rt td{padding:6px 0;border-top:1px solid var(--bd);text-align:right}.rt td:first-child,.rt th:first-child{text-align:left}
 .ydet{margin-top:8px}.ydet summary{font-size:13px;min-height:32px}
 h2{font-size:17px;margin:0 0 6px}
 .live{border:2px solid var(--b)}.row{display:flex;justify-content:space-between;align-items:center;gap:8px}.clock{font-variant-numeric:tabular-nums;font-size:30px;font-weight:800;letter-spacing:-1px}
@@ -193,11 +197,11 @@ function drawLive(){ // builds the card when the market changes and refreshes th
  <div class="kchart">${CFG.chart==='tv'?tvHtml():'<canvas id="cv1" class="cv k1" style="height:270px"></canvas>'}<span id="lvPnl" class="kpnl"></span></div>
  <div class="kfoot"><div class="kpast"><span>Past</span><span id="lvPast"></span></div><div class="ktabs" ${CFG.chart==='tv'?'hidden':''}>${['LIVE','5M','15M','1H'].map(v=>`<button class="kt ${S.view===v?'on':''}" data-v="${v}">${v}</button>`).join('')}</div></div>
  <div class="prices"><span class="buy yes" id="lvYes"></span><span class="buy no" id="lvNo"></span><span class="small" id="lvFair"></span></div><div id="lvAvg"></div>
- <details class="ydet" id="cmpDet"><summary>Feed speed test (Coinbase vs Kalshi index)</summary><div id="cmp" class="small">Loading…</div><canvas id="cv3" class="cv" style="height:120px"></canvas></details>
+ <details class="ydet" id="cmpDet"><summary>Feed speed test (Coinbase vs Kalshi index)</summary><div id="cmp" class="small">Loading…</div><canvas id="cv3" class="cv" style="height:120px"></canvas><div class="cmpgo"><div class="pbar"><i id="cmpBar"></i></div><button class="btn" id="cmpBtn" disabled onclick="openResults()">Collecting… 0 / 30 s</button></div></details>
  <details class="ydet"><summary>YES price chart</summary><canvas id="cv2" class="cv" style="height:84px"></canvas></details>
  <div class="hint">Settles on the average Bitcoin price over the final 60 seconds. ${esc(m.ticker)}</div></div>`;
   if(CFG.chart==='tv')tvMount();
-  $('cmpDet').addEventListener('toggle',()=>{if($('cmpDet').open)cmpPoll()});
+  $('cmpDet').addEventListener('toggle',()=>{if($('cmpDet').open){S.cmpT0=Date.now();cmpPoll()}else clearTimeout(cmpTimer)});
   const cv=$('cv1');if(cv){const mv=e=>{const r=cv.getBoundingClientRect();S.scrub=Math.max(0,Math.min(r.width-70,e.clientX-r.left))};
   cv.addEventListener('pointerdown',e=>{mv(e);try{cv.setPointerCapture(e.pointerId)}catch(_){}});cv.addEventListener('pointermove',e=>{if(S.scrub!=null)mv(e)});
   ['pointerup','pointercancel','pointerleave'].forEach(n=>cv.addEventListener(n,()=>{S.scrub=null}));}
@@ -298,6 +302,7 @@ function ago(ms){const m=Math.round((Date.now()-ms)/60000);return m<2?'just now'
 let cmpData=null,cmpTimer=0;
 async function cmpPoll(){clearTimeout(cmpTimer);const d=$('cmpDet');if(!d||!d.open)return;
  try{cmpData=await (await fetch('/api/compare')).json();cmpText(cmpData);cmpDraw(cmpData)}catch(e){}
+ cmpProg();
  cmpTimer=setTimeout(cmpPoll,1000)}
 function cmpText(c){const f=(v)=>v==null?'–':'$'+v.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
  const row=(n,x,col,off)=>`<div class="cmprow"><i style="background:${col}"></i><b>${n}</b> ${x.on?f(x.p)+' · '+x.rate.toFixed(1)+' updates/s · last '+Math.round(x.age)+' ms ago':off}</div>`;
@@ -313,6 +318,31 @@ function cmpDraw(c){const f=fitCanvas($('cv3'));if(!f)return;if(!S.col)colors();
  [lo,(lo+hi)/2,hi].forEach(v=>{x.beginPath();x.moveTo(0,Y(v));x.lineTo(pw,Y(v));x.stroke();x.fillStyle=C.mut;x.textAlign='left';x.fillText('$'+Math.round(v).toLocaleString(),pw+6,Y(v))});
  const line=(s,col)=>{if(s.length<2)return;x.strokeStyle=col;x.lineWidth=2;x.lineJoin='round';x.beginPath();s.forEach((q,i)=>{const px=X(q[0]),py=Y(q[1]);i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke()};
  line(c.series.br,'#4a78e8');line(c.series.cb,OR)}
+function cmpProg(){const b=$('cmpBtn');if(!b)return;const s=Math.min(30,Math.floor((Date.now()-(S.cmpT0||Date.now()))/1000));
+ $('cmpBar').style.width=(s/30*100)+'%';if(s>=30){b.disabled=false;b.textContent='View full results & score'}else{b.disabled=true;b.textContent='Collecting… '+s+' / 30 s'}}
+async function openResults(){let r;try{r=await (await fetch('/api/compare/result?secs=30')).json()}catch(e){return}
+ let sh=$('rsheet');if(!sh){sh=document.createElement('div');sh.className='sheet';sh.id='rsheet';sh.onclick=e=>{if(e.target===sh)closeResults()};document.body.appendChild(sh)}
+ const d=v=>v==null?'–':'$'+v.toFixed(2),ms=v=>v==null?'–':Math.round(v)+' ms',sc=(n,t,s)=>`<div class="scr"><div class="n ${s>=80?'up':s>=50?'':'dn'}">${s}</div><div class="t">${t}</div><div class="s">${n}</div></div>`,P=r.pair;
+ const row=(l,a,b)=>`<tr><td>${l}</td><td>${a}</td><td>${b}</td></tr>`;
+ sh.innerHTML=`<div class="pane" role="dialog" aria-label="Feed test results"><div class="hd"><b>Feed test results</b><button class="ib" onclick="closeResults()" aria-label="Close">✕</button></div>
+ <div class="small">Last ${r.secs} seconds, measured on the server.</div>
+ <div class="scores">${sc('speed, smoothness, no stalls','Coinbase',r.cb.score)}${sc('speed, smoothness, no stalls','Kalshi index',r.br.score)}${P?sc('how closely Coinbase matches Kalshi','Match',P.track):''}</div>
+ <div class="card" style="margin-top:10px">${esc(r.verdict)}</div>
+ <div class="card"><b>Price lines</b><div class="small"><span class="sw" style="background:${OR}"></span>Coinbase <span class="sw" style="background:#4a78e8"></span>Kalshi index</div><canvas id="cvR1" class="cv" style="height:170px"></canvas>
+ <b style="display:block;margin-top:10px">Gap (Coinbase minus Kalshi)</b><canvas id="cvR2" class="cv" style="height:110px"></canvas></div>
+ <div class="card"><table class="rt"><tr><th></th><th>Coinbase</th><th>Kalshi</th></tr>
+ ${row('Updates per second',r.cb.rate.toFixed(1),r.br.rate.toFixed(1))}${row('Price changes',r.cb.changes??'–',r.br.changes??'–')}${row('Average gap between updates',ms(r.cb.meanGap),ms(r.br.meanGap))}${row('Slowest 5% of gaps',ms(r.cb.p95Gap),ms(r.br.p95Gap))}${row('Longest silence',ms(r.cb.maxGap),ms(r.br.maxGap))}${row('Pauses over 1 s',r.cb.stalls??'–',r.br.stalls??'–')}
+ ${P?row('Average gap between the two',d(P.meanAbs),''):''}${P?row('Worst gap',d(P.maxAbs),''):''}${P?row('Coinbase runs higher by',d(P.bias),''):''}${P?row('Who moves first',P.lag?(P.lag.ms>0?'Coinbase by '+P.lag.ms+' ms':P.lag.ms<0?'Kalshi by '+(-P.lag.ms)+' ms':'together'):'not measurable',''):''}</table>
+ <div class="hint">Scores run 0–100. Speed = 40 points for update rate (10+ per second is full marks), 30 for smooth timing, 30 for no long silences. Match = 100 minus the average gap measured against how far Bitcoin moves in a typical minute. Kalshi settles on its own index, so a high Match score means Coinbase is a good stand-in, not the real thing.</div></div></div>`;
+ sh.classList.add('on');document.body.style.overflow='hidden';setTimeout(()=>{resChart('cvR1',[[r.series.br,'#4a78e8'],[r.series.cb,OR]],r.secs,false);resChart('cvR2',[[r.series.diff,'#8a6cf0']],r.secs,true)},30)}
+function closeResults(){const s=$('rsheet');if(s)s.classList.remove('on');document.body.style.overflow=''}
+function resChart(id,lines,secs,zero){const f=fitCanvas($(id));if(!f)return;if(!S.col)colors();const C=S.col,{x,w,h}=f,pr=62,pw=w-pr,pad=8;
+ const all=lines.flatMap(l=>l[0]);if(all.length<2){x.fillStyle=C.mut;x.font='13px '+FONT;x.fillText('No data in this window',10,h/2);return}
+ let lo=Math.min(...all.map(q=>q[1])),hi=Math.max(...all.map(q=>q[1]));if(zero){lo=Math.min(lo,0);hi=Math.max(hi,0)}if(hi-lo<(zero?2:6)){const m=(hi+lo)/2,e=zero?1:3;lo=m-e;hi=m+e}
+ const X=t=>pw+t/(secs*1000)*pw,Y=v=>pad+(hi-v)/(hi-lo)*(h-2*pad);x.font='11px '+FONT;x.textBaseline='middle';x.lineWidth=1;
+ [lo,(lo+hi)/2,hi].forEach(v=>{x.strokeStyle=C.bd;x.beginPath();x.moveTo(0,Y(v));x.lineTo(pw,Y(v));x.stroke();x.fillStyle=C.mut;x.textAlign='left';x.fillText((zero?(v>=0?'+':'−')+'$'+Math.abs(v).toFixed(1):'$'+Math.round(v).toLocaleString()),pw+6,Y(v))});
+ if(zero){x.strokeStyle=C.mut;x.setLineDash([4,4]);x.beginPath();x.moveTo(0,Y(0));x.lineTo(pw,Y(0));x.stroke();x.setLineDash([])}
+ for(const [s,col] of lines){if(s.length<2)continue;x.strokeStyle=col;x.lineWidth=2;x.lineJoin='round';x.beginPath();s.forEach((q,i)=>{const px=X(q[0]),py=Y(q[1]);i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke()}}
 function paceBox(j,sideTxt){const p=j.pace;if(!p)return '';
  const $d=v=>'$'+(v>=100?Math.round(v).toLocaleString():v.toFixed(0));
  let l=`Bitcoin is moving about <b>${$d(p.perMin)} a minute</b> right now, so roughly <b>${$d(p.over)}</b> either way over ${p.minutes} min.`;

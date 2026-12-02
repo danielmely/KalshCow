@@ -116,6 +116,39 @@ export function lagMs(cb, br, now = Date.now()) {
   }
   return best && best.c > 0.15 ? { ms: best.s * step, corr: best.c } : null;
 }
+export const _ticks = { cbTicks, brTicks };
+const clamp01 = (x) => Math.max(0, Math.min(1, x));
+function feedStats(a, secs) {
+  const n = a.length, rate = n / secs;
+  if (n < 3) return { n, rate, meanGap: null, p95Gap: null, maxGap: null, stalls: null, changes: null, score: n ? Math.round(clamp01(rate / 10) * 40) : 0 };
+  const gaps = []; let changes = 0; for (let i = 1; i < n; i++) { gaps.push(a[i][0] - a[i - 1][0]); if (a[i][1] !== a[i - 1][1]) changes++; }
+  const sorted = gaps.slice().sort((x, y) => x - y), meanGap = gaps.reduce((x, y) => x + y, 0) / gaps.length, p95Gap = sorted[Math.min(sorted.length - 1, Math.floor(0.95 * sorted.length))], maxGap = sorted[sorted.length - 1];
+  const score = Math.round(40 * clamp01(rate / 10) + 30 * clamp01(1 - (p95Gap - 250) / 1750) + 30 * clamp01(1 - (maxGap - 1000) / 4000)); // speed 40, smoothness 30, no long stalls 30
+  return { n, rate, meanGap, p95Gap, maxGap, stalls: gaps.filter((g) => g > 1000).length, changes, score };
+}
+// Full results for the last `secs` seconds: per-feed health scores, how closely Coinbase tracks the Kalshi index, and who moves first.
+export function compareResult(secs = 30, now = Date.now()) {
+  secs = Math.max(10, Math.min(85, Number(secs) || 30)); const t0 = now - secs * 1000;
+  const cb = cbTicks.filter((x) => x[0] >= t0), br = brTicks.filter((x) => x[0] >= t0), A = feedStats(cb, secs), B = feedStats(br, secs);
+  const a = holdGrid(cbTicks, t0, now, 250), b = holdGrid(brTicks, t0, now, 250), diff = [];
+  for (let i = 0; i < a.length; i++) if (a[i] != null && b[i] != null && cb.length && br.length) diff.push([t0 + i * 250 - now, a[i] - b[i]]);
+  let pair = null;
+  if (diff.length >= 20) {
+    const ab = diff.map((d) => Math.abs(d[1])).sort((x, y) => x - y), meanAbs = ab.reduce((x, y) => x + y, 0) / ab.length, bias = diff.reduce((x, y) => x + y[1], 0) / diff.length;
+    const spot = a[a.length - 1] || b[b.length - 1] || 0, v = btc.vol30 || btc.vol || 0.4, perMin = (spot * v) / Math.sqrt(525600), lag = lagMs(cbTicks, brTicks, now);
+    pair = { meanAbs, bias, maxAbs: ab[ab.length - 1], p95Abs: ab[Math.floor(0.95 * (ab.length - 1))], lag, perMin, track: Math.round(100 * clamp01(1 - meanAbs / Math.max(1, perMin))) };
+  }
+  const f = (x) => "$" + x.toFixed(2);
+  let verdict;
+  if (!B.n) verdict = "The Kalshi index feed sent nothing during the test, so the two could not be compared. Only Coinbase's own health score is meaningful.";
+  else if (!pair) verdict = "Not enough overlapping data yet. Run the test a little longer.";
+  else {
+    const lead = pair.lag ? (pair.lag.ms > 0 ? `Coinbase moved first, about ${pair.lag.ms} ms ahead of the Kalshi index.` : pair.lag.ms < 0 ? `The Kalshi index moved first, about ${-pair.lag.ms} ms ahead of Coinbase.` : "Both moved together with no measurable delay.") : "The delay could not be measured (the market was too calm).";
+    verdict = `${lead} On average they were ${f(pair.meanAbs)} apart (worst ${f(pair.maxAbs)}). ` + (pair.track >= 85 ? "Coinbase is a close stand-in for Kalshi's index right now." : pair.track >= 60 ? "Coinbase is a rough guide; expect a few dollars of difference at the settlement price." : "Coinbase is drifting well away from Kalshi's index; trust the blue (Kalshi) line.");
+  }
+  const dec = (arr) => { const k = Math.max(1, Math.ceil(arr.length / 240)); return arr.filter((_, i) => i % k === 0 || i === arr.length - 1).map((x) => [x[0] - now, x[1]]); };
+  return { secs, cb: A, br: B, pair, verdict, series: { cb: dec(cb), br: dec(br), diff } };
+}
 export function compareData(now = Date.now()) {
   const dec = (arr) => { const o = arr.filter((x) => now - x[0] <= 60000), k = Math.max(1, Math.ceil(o.length / 160)); return o.filter((_, i) => i % k === 0 || i === o.length - 1).map((x) => [x[0] - now, x[1]]); };
   const lc = cbTicks.length ? cbTicks[cbTicks.length - 1] : null, lb = brTicks.length ? brTicks[brTicks.length - 1] : null;
@@ -299,6 +332,7 @@ app.get("/api/stream", (req, res) => {
   const iv = setInterval(send, 250), hb = setInterval(() => res.write(": hb\n\n"), 15000);
   send(); req.on("close", () => { clearInterval(iv); clearInterval(hb); });
 });
+app.get("/api/compare/result", (req, res) => res.json(compareResult(req.query.secs)));
 app.get("/api/compare", (req, res) => res.json(compareData()));
 app.get("/api/live", (req, res) => res.json(liveBtc({ withTrace: req.query.trace === "1" })));
 // Verdict for every minute-left option, so the screen can show which times have a strategy at all.
