@@ -121,7 +121,7 @@ h2{font-size:17px;margin:0 0 6px}
 <div class="card"><div class="q label" style="font-weight:650">Starting amount</div><div class="money" style="margin-top:6px"><span>$</span><input id="tAmt" type="number" inputmode="decimal" min="1" aria-label="Starting amount in dollars"></div><div class="grid4" id="tAmtC"></div>
 <div class="q label" style="font-weight:650;margin-top:14px">Look back</div><div class="grid4" id="tDays" style="grid-template-columns:repeat(5,1fr)"></div>
 <div class="q label" style="font-weight:650;margin-top:14px">Kinds of bets to test</div><div id="tKinds"></div>
-<div class="q label" style="font-weight:650;margin-top:14px">Bet this many minutes before close (pick one or more)</div><div class="grid4" id="tMin" style="grid-template-columns:repeat(5,1fr)"></div>
+<div class="q label" style="font-weight:650;margin-top:14px">Bet this many minutes before close (pick one or more)</div><div class="grid4" id="tMin" style="grid-template-columns:repeat(7,1fr)"></div><div class="hint">Tap several. Each market is bet at the first of your chosen times that fits the strategy.</div>
 <div class="q label" style="font-weight:650;margin-top:14px">Bet size (share of the balance)</div><div class="grid4" id="tPct" style="grid-template-columns:repeat(4,1fr)"></div></div>
 <details class="card" id="tAdvBox"><summary style="font-weight:650;cursor:pointer;min-height:32px">Fine-tune the strategy</summary><div id="tAdv"></div></details>
 <div id="tres"></div>
@@ -565,7 +565,7 @@ function tControls(){const c=tcfg(),chip=(on,fn,l)=>`<span class="chip ${on?'on'
  $('tHistD').innerHTML=[7,30,90,180,365].map(v=>chip((CFG.tHist||30)===v,`CFG.tHist=${v};saveCfg();tControls();tHist()`,v+'d')).join('');
  $('tAmtC').innerHTML=[50,100,500,1000].map(v=>chip(c.amt===v,`tSet('tAmt',${v})`,'$'+v)).join('');
  $('tDays').innerHTML=[7,30,90,180,365].map(v=>chip(c.days===v,`tSet('tDays',${v})`,v+'d')).join('');
- $('tMin').innerHTML=[2,4,6,8,10].map(v=>chip(c.mins.includes(v),`tMinT(${v})`,v+'m')).join('');
+ $('tMin').innerHTML=[1,2,3,4,5,6,7,8,9,10,11,12,13,14].map(v=>chip(c.mins.includes(v),`tMinT(${v})`,v+'m')).join('');
  $('tPct').innerHTML=[2,5,10,20].map(v=>chip(c.pct===v,`tSet('tPct',${v})`,v+'%')).join('');
  $('tKinds').innerHTML=T_KINDS.map(([k,l,d])=>`<div class="tk ${c.kinds.includes(k)?'on':''}" role="checkbox" aria-checked="${c.kinds.includes(k)}" tabindex="0" onclick="tKind('${k}')"><i>${c.kinds.includes(k)?'✓':''}</i><div><b>${l}</b><div class="s">${d}</div></div></div>`).join('')}
 function tSet(k,v){CFG[k]=v;saveCfg();if(k==='tAmt')$('tAmt').value=v;tControls();tGo()}
