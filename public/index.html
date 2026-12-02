@@ -80,6 +80,7 @@ table.ses{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px}tabl
 .ktabs{display:flex;gap:2px}.kt{border:0;background:transparent;color:var(--mut);font:inherit;font-size:13px;font-weight:800;letter-spacing:1.4px;padding:0 8px;min-height:44px;cursor:pointer}.kt.on{color:var(--tx)}
 .tvbox{height:300px;border-radius:12px;overflow:hidden;position:relative;margin-top:4px;background:var(--card)}.tvbox .tvfail{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;z-index:0}.tvbox .tradingview-widget-container{position:relative;z-index:1}.ktabs[hidden]{display:none}
 .pacebox{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--soft);font-size:13.5px;line-height:1.45}
+.cmprow{display:flex;align-items:center;gap:8px;margin:4px 0;font-size:13.5px;flex-wrap:wrap}.cmprow i{width:12px;height:4px;border-radius:2px;flex:none}
 .ydet{margin-top:8px}.ydet summary{font-size:13px;min-height:32px}
 h2{font-size:17px;margin:0 0 6px}
 .live{border:2px solid var(--b)}.row{display:flex;justify-content:space-between;align-items:center;gap:8px}.clock{font-variant-numeric:tabular-nums;font-size:30px;font-weight:800;letter-spacing:-1px}
@@ -192,9 +193,11 @@ function drawLive(){ // builds the card when the market changes and refreshes th
  <div class="kchart">${CFG.chart==='tv'?tvHtml():'<canvas id="cv1" class="cv k1" style="height:270px"></canvas>'}<span id="lvPnl" class="kpnl"></span></div>
  <div class="kfoot"><div class="kpast"><span>Past</span><span id="lvPast"></span></div><div class="ktabs" ${CFG.chart==='tv'?'hidden':''}>${['LIVE','5M','15M','1H'].map(v=>`<button class="kt ${S.view===v?'on':''}" data-v="${v}">${v}</button>`).join('')}</div></div>
  <div class="prices"><span class="buy yes" id="lvYes"></span><span class="buy no" id="lvNo"></span><span class="small" id="lvFair"></span></div><div id="lvAvg"></div>
+ <details class="ydet" id="cmpDet"><summary>Feed speed test (Coinbase vs Kalshi index)</summary><div id="cmp" class="small">Loading…</div><canvas id="cv3" class="cv" style="height:120px"></canvas></details>
  <details class="ydet"><summary>YES price chart</summary><canvas id="cv2" class="cv" style="height:84px"></canvas></details>
  <div class="hint">Settles on the average Bitcoin price over the final 60 seconds. ${esc(m.ticker)}</div></div>`;
   if(CFG.chart==='tv')tvMount();
+  $('cmpDet').addEventListener('toggle',()=>{if($('cmpDet').open)cmpPoll()});
   const cv=$('cv1');if(cv){const mv=e=>{const r=cv.getBoundingClientRect();S.scrub=Math.max(0,Math.min(r.width-70,e.clientX-r.left))};
   cv.addEventListener('pointerdown',e=>{mv(e);try{cv.setPointerCapture(e.pointerId)}catch(_){}});cv.addEventListener('pointermove',e=>{if(S.scrub!=null)mv(e)});
   ['pointerup','pointercancel','pointerleave'].forEach(n=>cv.addEventListener(n,()=>{S.scrub=null}));}
@@ -292,6 +295,24 @@ function frame(ts){
 
 function bar(done,total,label,sub){const p=total?Math.min(100,Math.round(done/total*100)):0;return `<div class="card learn"><b>${label}</b><div class="bar"><i style="width:${p}%"></i></div><div class="small">${sub}</div></div>`}
 function ago(ms){const m=Math.round((Date.now()-ms)/60000);return m<2?'just now':m<90?m+' min ago':Math.round(m/60)+' h ago'}
+let cmpData=null,cmpTimer=0;
+async function cmpPoll(){clearTimeout(cmpTimer);const d=$('cmpDet');if(!d||!d.open)return;
+ try{cmpData=await (await fetch('/api/compare')).json();cmpText(cmpData);cmpDraw(cmpData)}catch(e){}
+ cmpTimer=setTimeout(cmpPoll,1000)}
+function cmpText(c){const f=(v)=>v==null?'–':'$'+v.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
+ const row=(n,x,col,off)=>`<div class="cmprow"><i style="background:${col}"></i><b>${n}</b> ${x.on?f(x.p)+' · '+x.rate.toFixed(1)+' updates/s · last '+Math.round(x.age)+' ms ago':off}</div>`;
+ const br=c.br.err&&!c.br.on?'Not connected ('+esc(c.br.err)+'). Add KALSHI_KEY_ID and KALSHI_PRIVATE_KEY in Railway to see it.':'No data yet.';
+ let v='';
+ if(c.diff!=null)v+=`Right now they are <b>$${Math.abs(c.diff).toFixed(2)}</b> apart. `;
+ if(c.lag)v+=c.lag.ms>0?`Kalshi's index trails Coinbase by about <b>${c.lag.ms} ms</b>, so Coinbase shows a move first.`:c.lag.ms<0?`Kalshi's index leads Coinbase by about <b>${-c.lag.ms} ms</b>.`:`They move together (no measurable delay).`;
+ else if(c.br.on&&c.cb.on)v+='Measuring the delay… keep this open for about a minute during a moving market.';
+ $('cmp').innerHTML=row('Coinbase',c.cb,OR,'No data yet.')+row('Kalshi index (BRTI)',c.br,'#4a78e8',br)+(v?`<div style="margin-top:6px">${v}</div>`:'')+`<div class="hint">Kalshi settles on its index, so a bet is judged by the blue line, not the orange one.</div>`}
+function cmpDraw(c){const f=fitCanvas($('cv3'));if(!f)return;if(!S.col)colors();const C=S.col,{x,w,h}=f,pr=64,pw=w-pr,pad=8;
+ const all=[...c.series.cb,...c.series.br];if(all.length<2)return;let lo=Math.min(...all.map(q=>q[1])),hi=Math.max(...all.map(q=>q[1]));if(hi-lo<6){const m=(hi+lo)/2;lo=m-3;hi=m+3}
+ const X=t=>pw+t/60000*pw,Y=v=>pad+(hi-v)/(hi-lo)*(h-2*pad);x.font='11px '+FONT;x.textBaseline='middle';x.lineWidth=1;x.strokeStyle=C.bd;
+ [lo,(lo+hi)/2,hi].forEach(v=>{x.beginPath();x.moveTo(0,Y(v));x.lineTo(pw,Y(v));x.stroke();x.fillStyle=C.mut;x.textAlign='left';x.fillText('$'+Math.round(v).toLocaleString(),pw+6,Y(v))});
+ const line=(s,col)=>{if(s.length<2)return;x.strokeStyle=col;x.lineWidth=2;x.lineJoin='round';x.beginPath();s.forEach((q,i)=>{const px=X(q[0]),py=Y(q[1]);i?x.lineTo(px,py):x.moveTo(px,py)});x.stroke()};
+ line(c.series.br,'#4a78e8');line(c.series.cb,OR)}
 function paceBox(j,sideTxt){const p=j.pace;if(!p)return '';
  const $d=v=>'$'+(v>=100?Math.round(v).toLocaleString():v.toFixed(0));
  let l=`Bitcoin is moving about <b>${$d(p.perMin)} a minute</b> right now, so roughly <b>${$d(p.over)}</b> either way over ${p.minutes} min.`;

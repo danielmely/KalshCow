@@ -97,6 +97,32 @@ async function getJson(url) { const r = await fetch(url, { headers: HEADERS, sig
 // ---- Kalshi's CF Benchmarks feed: the actual BRTI index that Kalshi settles on (needs your Kalshi API key) ----
 // Set on Railway (never in code): KALSHI_KEY_ID and KALSHI_PRIVATE_KEY (the PEM text; \n escapes are fine).
 const brti = { on: false, ts: 0, err: null, msgs: 0 };
+// Raw tick history of each price feed (last 90 s), used by the feed comparison panel.
+const cbTicks = [], brTicks = [];
+const pushTick = (arr, p) => { const t = Date.now(); arr.push([t, p]); while (arr.length > 800 || (arr.length && t - arr[0][0] > 90000)) arr.shift(); };
+const rateOf = (arr, now) => arr.filter((x) => now - x[0] <= 10000).length / 10;
+function holdGrid(arr, t0, t1, step) { const out = []; let i = 0, last = null; for (let t = t0; t <= t1; t += step) { while (i < arr.length && arr[i][0] <= t) last = arr[i++][1]; out.push(last); } return out; }
+// how many milliseconds the Kalshi index trails Coinbase (positive) or leads it (negative), by sliding one 250 ms price-change series against the other
+export function lagMs(cb, br, now = Date.now()) {
+  const step = 250, t1 = now, t0 = now - 60000; if (cb.length < 20 || br.length < 20) return null;
+  const a = holdGrid(cb, t0, t1, step), b = holdGrid(br, t0, t1, step), da = [], db = [];
+  for (let i = 1; i < a.length; i++) if (a[i] != null && a[i - 1] != null && b[i] != null && b[i - 1] != null) { da.push(a[i] - a[i - 1]); db.push(b[i] - b[i - 1]); } else { da.push(null); db.push(null); }
+  let best = null;
+  for (let s = -12; s <= 12; s++) { // b shifted s steps later than a
+    let sxy = 0, sxx = 0, syy = 0, n = 0;
+    for (let i = 0; i < da.length; i++) { const j = i + s; if (j < 0 || j >= db.length || da[i] == null || db[j] == null) continue; sxy += da[i] * db[j]; sxx += da[i] * da[i]; syy += db[j] * db[j]; n++; }
+    if (n < 80 || sxx === 0 || syy === 0) continue;
+    const c = sxy / Math.sqrt(sxx * syy); if (!best || c > best.c) best = { c, s };
+  }
+  return best && best.c > 0.15 ? { ms: best.s * step, corr: best.c } : null;
+}
+export function compareData(now = Date.now()) {
+  const dec = (arr) => { const o = arr.filter((x) => now - x[0] <= 60000), k = Math.max(1, Math.ceil(o.length / 160)); return o.filter((_, i) => i % k === 0 || i === o.length - 1).map((x) => [x[0] - now, x[1]]); };
+  const lc = cbTicks.length ? cbTicks[cbTicks.length - 1] : null, lb = brTicks.length ? brTicks[brTicks.length - 1] : null;
+  return { now, cb: { p: lc && lc[1], age: lc ? now - lc[0] : null, rate: rateOf(cbTicks, now), on: !!lc && now - lc[0] < 5000 },
+    br: { p: lb && lb[1], age: lb ? now - lb[0] : null, rate: rateOf(brTicks, now), on: !!lb && now - lb[0] < 5000, err: brti.err },
+    diff: lc && lb && now - lc[0] < 5000 && now - lb[0] < 5000 ? lc[1] - lb[1] : null, lag: lagMs(cbTicks, brTicks, now), series: { cb: dec(cbTicks), br: dec(brTicks) } };
+}
 const brtiFresh = () => Date.now() - brti.ts < 3000;
 export function signKalshi(pem, text) {
   const key = crypto.createPrivateKey(pem), msg = Buffer.from(text, "utf8");
@@ -121,7 +147,7 @@ function startBrti() {
   ws.on("open", () => { brti.on = true; brti.err = null; ws.send(JSON.stringify({ id: 1, cmd: "subscribe", params: { channels: ["cfbenchmarks_value_5hz"], index_ids: ["BRTI"] } })); });
   ws.on("message", (raw) => {
     const v = parseBrti(String(raw));
-    if (typeof v === "number") { brti.ts = Date.now(); brti.msgs++; btc = { ...btc, spot: v, ts: brti.ts, src: "Kalshi index (BRTI)" }; }
+    if (typeof v === "number") { brti.ts = Date.now(); brti.msgs++; pushTick(brTicks, v); btc = { ...btc, spot: v, ts: brti.ts, src: "Kalshi index (BRTI)" }; }
     else if (v && v.error) brti.err = v.error;
   });
   const again = () => { brti.on = false; setTimeout(startBrti, brti.err && /401|403|key/i.test(brti.err) ? 60000 : 3000); };
@@ -138,7 +164,7 @@ function startFeed() {
   ws.on("open", () => { feedErr = null; feedLast = Date.now(); ws.send(JSON.stringify({ type: "subscribe", product_ids: ["BTC-USD"], channels: ["ticker"] })); });
   ws.on("message", (raw) => {
     feedLast = Date.now();
-    try { const d = JSON.parse(String(raw)); const p = Number(d.price); if (d.type === "ticker" && p > 0) { feedAlive = true; if (!brtiFresh()) btc = { ...btc, spot: p, ts: Date.now(), src: "Coinbase" }; } } catch {}
+    try { const d = JSON.parse(String(raw)); const p = Number(d.price); if (d.type === "ticker" && p > 0) { feedAlive = true; pushTick(cbTicks, p); if (!brtiFresh()) btc = { ...btc, spot: p, ts: Date.now(), src: "Coinbase" }; } } catch {}
   });
   const wd = setInterval(() => { if (Date.now() - feedLast > 10000) { try { ws.terminate(); } catch {} } }, 3000); // silent connection: reconnect
   let done = false;
@@ -258,6 +284,7 @@ app.get("/api/stream", (req, res) => {
   const iv = setInterval(send, 250), hb = setInterval(() => res.write(": hb\n\n"), 15000);
   send(); req.on("close", () => { clearInterval(iv); clearInterval(hb); });
 });
+app.get("/api/compare", (req, res) => res.json(compareData()));
 app.get("/api/live", (req, res) => res.json(liveBtc({ withTrace: req.query.trace === "1" })));
 // Verdict for every minute-left option, so the screen can show which times have a strategy at all.
 export function overview(samples = hist.getSamples()) {
