@@ -104,7 +104,6 @@ h2{font-size:17px;margin:0 0 6px}
 <div class="lab"><span class="q">Time left</span><span class="hint">"Live" follows the clock above</span></div>
 <div class="grid4" id="tchips"></div><div class="hint" id="ovnote" style="margin-top:8px"></div></div>
 <div id="out"></div>
-<div id="picks"></div>
 <div id="bot"></div>
 <div class="card small" id="how"></div>
 </main>
@@ -359,9 +358,9 @@ function paceBox(j,sideTxt){const p=j.pace;if(!p)return '';
  return `<div class="pacebox">${l}</div>`}
 async function go(){
  clearTimeout(S.timer);const seq=++S.seq,money=parseFloat($('money').value);
- if(!(money>=1)){$('out').innerHTML='<div class="card err">Enter an amount of at least $1.</div>';$('picks').innerHTML='';return}
+ if(!(money>=1)){$('out').innerHTML='<div class="card err">Enter an amount of at least $1.</div>';return}
  const mins=S.min||liveMin();
- if(!mins){$('out').innerHTML='<div class="card small">Waiting for the next 15-minute Bitcoin market. Or pick a time left above.</div>';$('picks').innerHTML='';S.timer=setTimeout(go,3000);return}
+ if(!mins){$('out').innerHTML='<div class="card small">Waiting for the next 15-minute Bitcoin market. Or pick a time left above.</div>';S.timer=setTimeout(go,3000);return}
  let j;try{const r=await fetch(`/api/strategy?money=${money}&minutes=${mins}`);j=await r.json();if(!r.ok)throw new Error(j.error||'Error')}
  catch(e){if(seq===S.seq)$('out').innerHTML='<div class="card err">'+esc(e.message||'Could not reach the server.')+'</div>';S.timer=setTimeout(go,5000);return}
  if(seq!==S.seq)return;
@@ -373,7 +372,7 @@ function draw(j){
 
  if(!rec.ok){
   $('out').innerHTML=rec.learning?bar(rec.total,150,'Learning from Kalshi crypto history…',`I need about 150 past markets before I can say anything honest. ${rec.total} so far, usually ready in a few minutes after a restart.`):`<div class="card res none"><span class="tag none">No answer</span><div>${esc(rec.reason)}</div></div>`;
-  $('picks').innerHTML='';how(j);return}
+  how(j);return}
  const sideTxt=rec.side==='yes'?'YES':'NO',[lo,hi]=rec.band,hrs=j.minutes+' min';
  const scope=rec.scope==='ALL'?'':' in <b>'+esc(rec.scope)+'</b>';
  let h='';
@@ -400,9 +399,6 @@ function draw(j){
   <div class="small" style="margin-top:8px">${rec.tier==='proven'?'This pattern was found on older markets, then confirmed on newer ones it had never seen.':esc(rec.why)+' Treat it as a trial, not a sure thing.'}</div></div>`;
  }
  $('out').innerHTML=h;
- const pk=j.picks||[];
- if(rec.tier==='none'){$('picks').innerHTML=''}
- else $('picks').innerHTML=`<div class="card"><h2>Bets that fit right now</h2>${pk.length?pk.map(pick).join(''):`<div class="small">${rec.filterText?'Waiting for the Bitcoin condition: '+esc(rec.filterText)+'. ':''}${liveWhen(j.minutes)}</div>`}</div>`;
  how(j);
 }
 function liveWhen(N){const m=S.live&&S.live.market;if(!m)return 'No open 15-minute market right now. The next one opens shortly.';
@@ -411,11 +407,6 @@ function liveWhen(N){const m=S.live&&S.live.market;if(!m)return 'No open 15-minu
  const wait=left/60-N;return `The open Bitcoin market closes in ${mm}:${ss}. This strategy is for about ${N} min left, so it ${wait>0?'starts in about '+Math.ceil(wait*60/5)*5+' seconds':'has passed for this market; the next one opens soon'}. Tap Live to follow the clock.`}
 const bal=v=>v>=1000?'$'+Math.round(v).toLocaleString():'$'+v.toFixed(2);
 const pct0=v=>Math.round(v*100)+'%';
-function pick(p){
- const left=Math.floor(p.left)+':'+String(Math.round((p.left%1)*60)%60).padStart(2,'0')+' left';
- let m='';if(p.model){const e=p.model.edge;m=`<div class="model ${e>=2?'up':e<=-2?'dn':''}">Coinbase check: BTC price implies ${p.model.fair}¢ fair value, ${e>=2?`about ${e}¢ cheaper than the ask. Agrees.`:e<=-2?`about ${-e}¢ pricier than the ask. Disagrees: skip.`:'close to the ask.'}</div>`}
- return `<div class="pick"><div class="t">${esc(p.title)}</div><div class="m"><span class="buy ${p.side}">Buy ${p.side.toUpperCase()} at ${p.ask}¢</span>${left}</div>
- <div class="m">${p.contracts>0?`${p.contracts.toLocaleString()} contract${p.contracts>1?'s':''} ≈ ${usd(p.cost)}`:'Not enough for one contract'}${p.target?` · sell at ${p.target}¢`:' · hold to settle'} · ${Math.round(p.vol24).toLocaleString()} traded today</div>${m}</div>`}
 function how(j){
  const rec=j.rec,P=j.progress||{};
  const span=rec.from?`${new Date(rec.from*1000).toLocaleDateString([], {month:'short',day:'numeric',year:'numeric'})} to ${new Date(rec.to*1000).toLocaleDateString([], {month:'short',day:'numeric',year:'numeric'})}`:'';
