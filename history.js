@@ -77,13 +77,18 @@ export function buildBtc(map, closeSec) {
   return n >= 20 && b[1] > 0 && b[2] > 0 ? b : null;
 }
 
+// Shared pacing for every request to Kalshi: slows down when it answers 429 (too many requests), speeds back up while things go well.
+let paceMs = 150;
+const slower = () => { paceMs = Math.min(2500, paceMs * 2); }, faster = () => { paceMs = Math.max(150, Math.round(paceMs * 0.92)); };
+export const _pace = () => paceMs;
 async function getJson(url) {
   let last;
-  for (let attempt = 0; attempt < 3; attempt++) {
+  for (let attempt = 0; attempt < 6; attempt++) {
     try {
       const r = await fetch(url, { headers: HEADERS, signal: AbortSignal.timeout(45000) });
       const text = await r.text();
-      if (r.status === 429 || r.status >= 500) { last = new Error("HTTP " + r.status); await sleep(1500 * (attempt + 1)); continue; }
+      if (r.status === 429 || r.status >= 500) { last = new Error("HTTP " + r.status); if (r.status === 429) slower(); const ra = Number(r.headers.get("retry-after")); await sleep(Math.min(15000, ra > 0 ? ra * 1000 : 1500 * 2 ** attempt)); continue; }
+      faster();
       if (!r.ok) { const e = new Error("HTTP " + r.status + " " + text.slice(0, 160)); e.status = r.status; throw e; }
       return JSON.parse(text);
     } catch (e) { if (e.status) throw e; last = new Error(e.name === "TimeoutError" ? "timeout" : "network error: " + (e.cause?.code || e.message)); await sleep(1500 * (attempt + 1)); }
@@ -133,9 +138,9 @@ export async function run({ target = 6000, perSeries = 150, perEvent = 8, budget
           u.searchParams.set("period_interval", "1");
           const j = await feeds.getJson(u.toString());
           const { path: p, valid } = buildPath(j.candlesticks || [], m.close);
-          if (valid >= 1) { next.push({ cat: m.cat, close: m.close, won: m.won, ev: m.ev, tg: m.tg, b: null, p }); state.used++; } else state.skipped++;
+          if (valid >= 1) { next.push({ cat: m.cat, close: m.close, won: m.won, ev: m.ev, tg: m.tg, b: null, p }); state.used++; if (fresh && state.used % 100 === 0) save(); } else state.skipped++; // keep partial progress across restarts
         } catch (e) { state.skipped++; state.warn = String(e.message || e).slice(0, 200); }
-        await sleep(100);
+        await sleep(paceMs);
       }
     };
     const workers = Array.from({ length: workersN }, worker);
