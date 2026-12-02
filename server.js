@@ -54,6 +54,9 @@ async function crawlLoop() {
 }
 
 // Rolling record (about 30 min) of Bitcoin price and the open market's YES price, for the live chart.
+// How long the server's event loop stalls (anything over ~250 ms makes the live feed hiccup for everyone).
+export const loopLag = { max: 0, over250: 0, since: Date.now(), worst: 0 };
+{ let last = Date.now(); setInterval(() => { const n = Date.now(), d = n - last - 100; last = n; if (d > loopLag.max) loopLag.max = d; if (d > 250) { loopLag.over250++; if (d > loopLag.worst) loopLag.worst = d; } if (n - loopLag.since > 300000) { loopLag.max = 0; loopLag.over250 = 0; loopLag.worst = 0; loopLag.since = n; } }, 100).unref(); }
 export const trace = [];
 const pushTrace = (t, spot, yes) => { trace.push({ t, spot, yes }); if (trace.length > 1700) trace.splice(0, trace.length - 1700); };
 async function seedTrace() {
@@ -308,7 +311,7 @@ app.get("/api/strategy", (req, res) => {
 });
 function progress() {
   const s = hist.state;
-  return { status: s.status, used: s.used, sampled: s.sampled, seriesDone: s.seriesDone, seriesTotal: s.seriesTotal, total: hist.getSamples().length, finished: s.finished, error: s.error, warn: s.warn, liveMarkets: live.markets.length, liveTs: live.ts, liveDone: live.done, btc: btc.spot ? { spot: btc.spot, vol: btc.vol, volSource: btc.volSource, src: btc.src } : null, feed: { coinbaseWs: feedAlive, lastMsgAgoMs: feedLast ? Date.now() - feedLast : null, err: feedErr, node: process.version, spotAgoMs: btc.ts ? Date.now() - btc.ts : null }, brti: { on: brti.on, fresh: brtiFresh(), msgs: brti.msgs, err: brti.err, bias: biasEma, savedMinutes: hist.brtiMin.size } };
+  return { status: s.status, used: s.used, sampled: s.sampled, seriesDone: s.seriesDone, seriesTotal: s.seriesTotal, total: hist.getSamples().length, finished: s.finished, error: s.error, warn: s.warn, liveMarkets: live.markets.length, liveTs: live.ts, liveDone: live.done, btc: btc.spot ? { spot: btc.spot, vol: btc.vol, volSource: btc.volSource, src: btc.src } : null, feed: { coinbaseWs: feedAlive, lastMsgAgoMs: feedLast ? Date.now() - feedLast : null, err: feedErr, node: process.version, spotAgoMs: btc.ts ? Date.now() - btc.ts : null }, loop: { ...loopLag, windowSec: Math.round((Date.now() - loopLag.since) / 1000) }, brti: { on: brti.on, fresh: brtiFresh(), msgs: brti.msgs, err: brti.err, bias: biasEma, savedMinutes: hist.brtiMin.size } };
 }
 // The currently open 15-minute Bitcoin market: target, time left, prices, and Coinbase's view of it.
 export const past = []; // results of the last few 15-minute Bitcoin markets, oldest first
@@ -332,13 +335,16 @@ export function liveBtc({ markets = live.markets, btcInfo = btc, now = Date.now(
   const openMs = m ? Date.parse(m.close) - 15 * 60000 : null;
   // last 65 minutes: full detail for the newest 20, every 5th sample before that
   const recent = now - 20 * 60000, since = now - 65 * 60000;
-  const pts = withTrace ? points.filter((p, i) => p.t >= since && p.t <= now && (p.t >= recent || i % 5 === 0)).map((p) => [p.t, p.spot, p.yes]) : undefined;
+  let lastB = -1;
+  const pts = withTrace ? points.filter((p) => { if (p.t < since || p.t > now) return false; if (p.t >= recent) return true; const bk = Math.floor(p.t / 1500); if (bk === lastB) return false; lastB = bk; return true; }).map((p) => [p.t, p.spot, p.yes]) : undefined; // older part: one point per 1.5 s bucket, so it does not shimmer between refreshes
   return { now, src: btcInfo.src, openMs, past: past.slice(-4), trace: pts, spot: btcInfo.spot, spotTs: btcInfo.ts, vol: btcInfo.vol, market, liveTs: live.ts, err: live.err };
 }
 // Server-sent events: pushes the newest Bitcoin price up to 4 times a second.
 app.get("/api/stream", (req, res) => {
   res.set({ "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform", Connection: "keep-alive", "X-Accel-Buffering": "no" });
   res.flushHeaders?.();
+  try { req.socket.setNoDelay(true); req.socket.setKeepAlive(true, 10000); } catch {}
+  res.write("retry: 1000\n: " + " ".repeat(2048) + "\n\n"); // padding defeats proxy buffering; short retry
   let lastTs = 0;
   let lastSend = 0;
   const send = () => { if (btc.spot && (btc.ts !== lastTs || Date.now() - lastSend > 1000)) { lastTs = btc.ts; lastSend = Date.now(); res.write("data: " + JSON.stringify({ spot: btc.spot, ts: btc.ts, now: Date.now(), src: btc.src }) + "\n\n"); } };

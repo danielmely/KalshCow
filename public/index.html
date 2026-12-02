@@ -160,10 +160,12 @@ const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).tri
 function colors(){S.col={g:cssv('--g'),r:cssv('--r'),gbg:cssv('--gbg'),rbg:cssv('--rbg'),bd:cssv('--bd'),mut:cssv('--mut'),b:cssv('--b'),tx:cssv('--tx'),card:cssv('--card')}}
 const nowS=()=>Date.now()+(S.off||0);
 const smoothOff=(o,k)=>{S.off=S.off==null?o:S.off+(o-S.off)*k};
+let es=null,esBackoff=1000;
 function connectStream(){
  if(!window.EventSource)return;
- const es=new EventSource('/api/stream');
- es.onmessage=e=>{try{const d=JSON.parse(e.data);
+ try{if(es)es.close()}catch(_){}
+ es=new EventSource('/api/stream');
+ es.onmessage=e=>{try{const d=JSON.parse(e.data);esBackoff=1000;
   smoothOff(d.now-Date.now(),0.05);S.lastTick=Date.now();S.srcAge=d.now-d.ts;if(d.src)S.src=d.src;
   const last=S.ticks[S.ticks.length-1];if(!last||d.ts>last[0])S.ticks.push([d.ts,d.spot]);
   if(S.ticks.length>5000)S.ticks.splice(0,S.ticks.length-5000);
@@ -171,6 +173,9 @@ function connectStream(){
  }catch(_){}};
  es.onerror=()=>{};
 }
+// phones and proxies sometimes leave the stream silently stuck: if nothing arrives for 4 s, reconnect; polling keeps the line moving meanwhile
+setInterval(()=>{if(document.hidden)return;if(Date.now()-(S.lastStream||0)>4000&&Date.now()-S.lastTick>4000){S.lastStream=Date.now();setTimeout(connectStream,esBackoff);esBackoff=Math.min(8000,esBackoff*1.5)}},1000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){S.needTrace=true;if(Date.now()-S.lastTick>2500)connectStream()}});
 function series(){const first=S.ticks.length?S.ticks[0][0]:Infinity;return (S.hist||[]).filter(p=>p[0]<first).concat(S.ticks)}
 function priceAt(s,t){const n=s.length;if(!n)return null;if(t<=s[0][0])return s[0][1];if(t>=s[n-1][0])return s[n-1][1];
  let lo=0,hi=n-1;while(hi-lo>1){const mid=(lo+hi)>>1;if(s[mid][0]<=t)lo=mid;else hi=mid}
@@ -181,10 +186,12 @@ async function pollLive(){
   const j=await (await fetch('/api/live'+(wantTrace?'?trace=1':''))).json();j.at=Date.now();smoothOff(j.now-Date.now(),0.2);
   const keep=S.live&&Date.now()-S.lastTick<3000?S.live.spot:null;S.live=j;if(keep)S.live.spot=keep;
   if(j.past)S.past=j.past;
+  const stale=Date.now()-S.lastTick>2500;S.stale=stale;
+  if(stale&&j.spot&&j.spotTs){const last=S.ticks[S.ticks.length-1];if(!last||j.spotTs>last[0])S.ticks.push([j.spotTs,j.spot]);S.lastTick=Date.now();S.srcAge=j.now-j.spotTs;if(j.src)S.src=j.src}
   if(j.trace){S.traceAt=Date.now();S.needTrace=false;S.hist=j.trace.filter(p=>p[1]).map(p=>[p[0],p[1]]);S.yesPts=j.trace.filter(p=>p[2]!=null).map(p=>[p[0],p[2]])}
   if(j.market){const l=S.yesPts[S.yesPts.length-1];if(!l||l[1]!==j.market.yes)S.yesPts.push([j.now,j.market.yes])}
  }catch(e){}
- drawLive();setTimeout(pollLive,3000)}
+ drawLive();setTimeout(pollLive,S.stale?1000:3000)}
 const money2=v=>'$'+v.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 const etTime=t=>new Date(t).toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit',timeZone:'America/New_York'});
 function drawLive(){ // builds the card when the market changes and refreshes the slow parts; frame() animates the rest
@@ -358,20 +365,20 @@ function paceBox(j,sideTxt){const p=j.pace;if(!p)return '';
  return `<div class="pacebox">${l}</div>`}
 async function go(){
  clearTimeout(S.timer);const seq=++S.seq,money=parseFloat($('money').value);
- if(!(money>=1)){$('out').innerHTML='<div class="card err">Enter an amount of at least $1.</div>';return}
+ if(!(money>=1)){setIf('out','<div class="card err">Enter an amount of at least $1.</div>');return}
  const mins=S.min||liveMin();
- if(!mins){$('out').innerHTML='<div class="card small">Waiting for the next 15-minute Bitcoin market. Or pick a time left above.</div>';S.timer=setTimeout(go,3000);return}
+ if(!mins){setIf('out','<div class="card small">Waiting for the next 15-minute Bitcoin market. Or pick a time left above.</div>');S.timer=setTimeout(go,3000);return}
  let j;try{const r=await fetch(`/api/strategy?money=${money}&minutes=${mins}`);j=await r.json();if(!r.ok)throw new Error(j.error||'Error')}
- catch(e){if(seq===S.seq)$('out').innerHTML='<div class="card err">'+esc(e.message||'Could not reach the server.')+'</div>';S.timer=setTimeout(go,5000);return}
+ catch(e){if(seq===S.seq)setIf('out','<div class="card err">'+esc(e.message||'Could not reach the server.')+'</div>');S.timer=setTimeout(go,5000);return}
  if(seq!==S.seq)return;
  S.lastOut=j;draw(j);S.timer=setTimeout(go,j.rec&&j.rec.learning?3000:S.min?30000:5000)
 }
 function draw(j){
  const P=j.progress||{},rec=j.rec;
- $('learn').innerHTML=P.status==='running'?bar(P.used,6000,'Learning from Kalshi crypto history…',`${P.used.toLocaleString()} past markets read${P.seriesTotal?` · ${P.seriesDone} of ${P.seriesTotal} crypto series`:''}. Results sharpen as this grows.`):'';
+ setIf('learn',P.status==='running'?bar(P.used,6000,'Learning from Kalshi crypto history…',`${P.used.toLocaleString()} past markets read${P.seriesTotal?` · ${P.seriesDone} of ${P.seriesTotal} crypto series`:''}. Results sharpen as this grows.`):'');
 
  if(!rec.ok){
-  $('out').innerHTML=rec.learning?bar(rec.total,150,'Learning from Kalshi crypto history…',`I need about 150 past markets before I can say anything honest. ${rec.total} so far, usually ready in a few minutes after a restart.`):`<div class="card res none"><span class="tag none">No answer</span><div>${esc(rec.reason)}</div></div>`;
+  setIf('out',rec.learning?bar(rec.total,150,'Learning from Kalshi crypto history…',`I need about 150 past markets before I can say anything honest. ${rec.total} so far, usually ready in a few minutes after a restart.`):`<div class="card res none"><span class="tag none">No answer</span><div>${esc(rec.reason)}</div></div>`);
   how(j);return}
  const sideTxt=rec.side==='yes'?'YES':'NO',[lo,hi]=rec.band,hrs=j.minutes+' min';
  const scope=rec.scope==='ALL'?'':' in <b>'+esc(rec.scope)+'</b>';
@@ -398,7 +405,7 @@ function draw(j){
   <div><div class="n ${rec.test.avgReturn>=0?'up':'dn'}">${pc(rec.test.avgReturn)}</div><div class="l">average per bet on the newest ${rec.test.n.toLocaleString()} (after fees)</div></div></div>
   <div class="small" style="margin-top:8px">${rec.tier==='proven'?'This pattern was found on older markets, then confirmed on newer ones it had never seen.':esc(rec.why)+' Treat it as a trial, not a sure thing.'}</div></div>`;
  }
- $('out').innerHTML=h;
+ setIf('out',h);
  how(j);
 }
 function liveWhen(N){const m=S.live&&S.live.market;if(!m)return 'No open 15-minute market right now. The next one opens shortly.';
@@ -418,7 +425,7 @@ function how(j){
  ${P.liveTs?`<p>Live market list: ${P.liveMarkets.toLocaleString()} open markets, updated ${ago(P.liveTs)}.${P.btc?` BTC $${Math.round(P.btc.spot).toLocaleString()}, volatility ${(P.btc.vol*100).toFixed(0)}% (${esc(P.btc.volSource)}).`:''}</p>`:''}
  </div></details>`;
 }
-async function status(){try{const j=await (await fetch('/api/status')).json();$('learn').innerHTML=j.status==='running'?bar(j.used,6000,'Learning from Kalshi crypto history…',`${j.used.toLocaleString()} past markets read. Results sharpen as this grows.`):'';how({rec:{},progress:j})}catch(e){}}
+async function status(){try{const j=await (await fetch('/api/status')).json();setIf('learn',j.status==='running'?bar(j.used,6000,'Learning from Kalshi crypto history…',`${j.used.toLocaleString()} past markets read. Results sharpen as this grows.`):'');how({rec:{},progress:j})}catch(e){}}
 // ---- settings (saved on this phone only) ----
 const CFG={theme:'auto',money:5,min:0,view:'15M',chips:DEF_CHIPS.slice()};
 function loadCfg(){try{Object.assign(CFG,JSON.parse(localStorage.getItem('kalshcow')||'{}'))}catch(e){}
@@ -426,6 +433,7 @@ function loadCfg(){try{Object.assign(CFG,JSON.parse(localStorage.getItem('kalshc
 function saveCfg(){try{localStorage.setItem('kalshcow',JSON.stringify(CFG))}catch(e){}}
 function isDark(){return CFG.theme==='dark'||(CFG.theme==='auto'&&matchMedia('(prefers-color-scheme: dark)').matches)}
 // ---- paper bot ----
+const setIf=(id,html)=>{const e=$(id);if(e&&e.dataset.h!==html){e.dataset.h=html;e.innerHTML=html}};
 const sgn=v=>(v>=0?'+':'−')+'$'+Math.abs(v).toFixed(2);
 const tm=t=>new Date(t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
 async function botGet(){try{S.bot=await (await fetch('/api/bot')).json();drawBot()}catch(e){}setTimeout(botGet,3000)}
@@ -442,7 +450,7 @@ function drawBot(){
  const locked=st.n>0||b.lots.length>0;
  const exp=st.expectedReturn!=null?`<div class="l">backtest expected ${pc(st.expectedReturn)}</div>`:'';
  const open=!!CFG.botOpen;
- box.innerHTML=`<div class="card"><div class="botrow"><div class="bothd" role="button" tabindex="0" aria-expanded="${open}" aria-controls="botBody" onclick="toggleBot()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleBot()}"><span class="chev ${open?'open':''}" aria-hidden="true">›</span><div><h2 style="margin:0">Paper trading bot</h2><span class="tag paper" style="margin:4px 0 0">No real money</span></div></div>
+ setIf('bot',`<div class="card"><div class="botrow"><div class="bothd" role="button" tabindex="0" aria-expanded="${open}" aria-controls="botBody" onclick="toggleBot()" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();toggleBot()}"><span class="chev ${open?'open':''}" aria-hidden="true">›</span><div><h2 style="margin:0">Paper trading bot</h2><span class="tag paper" style="margin:4px 0 0">No real money</span></div></div>
  <button class="sw ${b.enabled?'on':''}" role="switch" aria-checked="${b.enabled}" aria-label="Turn paper bot on or off" onclick="botPost('/toggle',{enabled:${!b.enabled}})"></button></div>
  <div class="small" style="margin-top:8px">${status}</div>
  ${open?'':`<div class="small" style="margin-top:6px"><b>${bal(b.equity)}</b> paper balance · <span class="${b.pnl>=0?'up':'dn'}">${sgn(b.pnl)}</span> · ${st.n} trade${st.n===1?'':'s'}</div>`}
@@ -457,7 +465,7 @@ function drawBot(){
  <div class="lab" style="margin-top:6px"><span>Starting paper balance${locked?' (reset to change)':''}</span></div><input class="mini" id="botStart" type="number" min="1" inputmode="decimal" value="${b.startBalance}" ${locked?'disabled':''} onchange="botPost('/settings',{startBalance:+this.value})">
  <div class="lab" style="margin-top:10px"><span>Stop for the day after losing (% of balance)</span></div><input class="mini" id="botLoss" type="number" min="1" max="100" inputmode="decimal" value="${b.dailyLossPct}" onchange="botPost('/settings',{dailyLossPct:+this.value})">
  <button class="btn2" onclick="if(confirm('Erase all paper trades and start over?'))botPost('/reset',{startBalance:+($('botStart').value)||100})">Reset paper account</button></div></details>
- <div class="hint">Trades use live Kalshi prices: buys at the ask, sells at the bid, with fees. Results are the honest test of the strategy before any real money.</div></div></div>`;
+ <div class="hint">Trades use live Kalshi prices: buys at the ask, sells at the bid, with fees. Results are the honest test of the strategy before any real money.</div></div></div>`);
 }
 function toggleBot(){CFG.botOpen=!CFG.botOpen;saveCfg();drawBot()}
 
