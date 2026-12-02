@@ -1,3 +1,4 @@
+import "./env.js";
 import express from "express";
 import crypto from "crypto";
 import WS from "ws";
