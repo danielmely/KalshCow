@@ -199,3 +199,45 @@ export function summary() {
   const cats = {}; for (const s of samples) cats[s.cat] = (cats[s.cat] || 0) + 1;
   return { state, total: samples.length, categories: cats };
 }
+
+// Deeper history for the bot tester: Bitcoin 15-minute markets going back up to 365 days, a fixed number per day (evenly spaced through the day).
+export const deep = { status: "idle", days: 0, phase: "", done: 0, total: 0, added: 0, started: 0, finished: 0, error: null };
+export async function deepRun(days, perDay = 12) {
+  if (deep.status === "running") return false;
+  days = Math.max(1, Math.min(365, Math.round(days) || 30));
+  Object.assign(deep, { status: "running", days, phase: "Listing past markets", done: 0, total: 0, added: 0, started: Date.now(), finished: 0, error: null });
+  try {
+    const from = Date.now() / 1000 - days * 86400, have = new Set(samples.map((s) => s.close)), byDay = new Map();
+    let cursor = "", pages = 0;
+    do {
+      const u = new URL(BASE + "/historical/markets"); u.searchParams.set("series_ticker", "KXBTC15M"); u.searchParams.set("limit", "1000"); if (cursor) u.searchParams.set("cursor", cursor);
+      const j = await feeds.getJson(u.toString());
+      for (const m of j.markets || []) {
+        if (m.result !== "yes" && m.result !== "no") continue;
+        const close = Date.parse(m.close_time) / 1000; if (!(close >= from) || have.has(close) || !(num(m.floor_strike) > 0)) continue;
+        const d = Math.floor(close / 86400); if (!byDay.has(d)) byDay.set(d, []); byDay.get(d).push({ ticker: m.ticker, won: m.result === "yes", close, tg: num(m.floor_strike), ev: m.event_ticker || null });
+      }
+      cursor = j.cursor || ""; pages++; deep.phase = "Listing past markets (" + pages + ")";
+    } while (cursor && pages < 80 && deep.status === "running");
+    const queue = [];
+    for (const arr of byDay.values()) { arr.sort((a, b) => a.close - b.close); const n = Math.min(perDay, arr.length); for (let i = 0; i < n; i++) queue.push(arr[Math.floor(((i + 0.5) * arr.length) / n)]); }
+    deep.total = queue.length; deep.phase = "Reading prices"; const fresh = [];
+    const worker = async () => { for (;;) { const m = queue.shift(); if (!m) return;
+      try {
+        const u = new URL(BASE + "/historical/markets/" + encodeURIComponent(m.ticker) + "/candlesticks");
+        u.searchParams.set("start_ts", String(Math.floor(m.close - (MAX_H + MAX_AGE_H + 1) * 60))); u.searchParams.set("end_ts", String(Math.floor(m.close))); u.searchParams.set("period_interval", "1");
+        const j = await feeds.getJson(u.toString()), { path: p, valid } = buildPath(j.candlesticks || [], m.close);
+        if (valid >= 1) fresh.push({ cat: CATEGORY, close: m.close, won: m.won, ev: m.ev, tg: m.tg, b: null, p });
+      } catch (e) { deep.warn = String(e.message || e).slice(0, 160); }
+      deep.done++; await sleep(paceMs); } };
+    await Promise.all(Array.from({ length: 3 }, worker));
+    if (fresh.length) {
+      deep.phase = "Reading Bitcoin prices";
+      const lo = Math.min(...fresh.map((s) => s.close)) - B_LEN * 60 - 120, hi = Math.max(...fresh.map((s) => s.close)) + 60, map = await fetchBtcMinutes(lo, hi);
+      for (const s of fresh) s.b = buildBtc(map, s.close);
+      samples = samples.concat(fresh.filter((s) => s.b)); deep.added = fresh.filter((s) => s.b).length; save();
+    }
+    deep.status = "done"; deep.finished = Date.now();
+  } catch (e) { deep.status = "error"; deep.error = String(e.message || e).slice(0, 200); }
+  return true;
+}

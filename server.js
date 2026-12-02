@@ -285,6 +285,13 @@ async function botLoop() {
   }
 }
 app.use(express.json());
+import { backtest, KINDS } from "./backtest.js";
+app.get("/api/backtest", (req, res) => {
+  const kinds = String(req.query.kinds || "").split(",").filter(Boolean);
+  res.json({ ...backtest(hist.getSamples(), { days: req.query.days, amount: req.query.amount, kinds, minutes: req.query.minutes, pct: req.query.pct }), deep: hist.deep, kindInfo: KINDS });
+});
+app.post("/api/backtest/history", (req, res) => { hist.deepRun(Number(req.body && req.body.days) || 30); res.json(hist.deep); });
+app.get("/api/backtest/history", (_req, res) => res.json(hist.deep));
 app.get("/api/bot", (_req, res) => { const m = currentBtcMarket(); res.json(bot.summary(Date.now(), m && m.ticker)); });
 app.post("/api/bot/toggle", (req, res) => { bot.setEnabled(!!(req.body && req.body.enabled)); const m = currentBtcMarket(); res.json(bot.summary(Date.now(), m && m.ticker)); });
 app.post("/api/bot/settings", (req, res) => { const b = req.body || {}; bot.setSettings({ startBalance: Number(b.startBalance), dailyLossPct: Number(b.dailyLossPct) }); const m = currentBtcMarket(); res.json(bot.summary(Date.now(), m && m.ticker)); });

@@ -40,3 +40,6 @@ condition before each purchase.
 - The server measures how much Coinbase reads above the Kalshi index (shown in `/api/status` → `brti.bias`) and removes it when only Coinbase is available.
 - Once the Kalshi feed is connected, the server saves one index reading per minute (`DATA_DIR/brti.json`). Strategy history uses those readings wherever
   it has them and bias-corrected Coinbase otherwise, so it gradually becomes tested on the real settlement index. (That index file only survives restarts if `DATA_DIR` is on a volume.)
+
+## Bot tester (side menu)
+Menu (cow logo) → Bot tester. Replays real settled Bitcoin 15-minute markets with fixed rules (Favorite, Long shot, Trend, Value gap, Quick flip), so a person can pick a starting amount, a look-back of 7 to 365 days, the kinds of bets, the minutes before close and the bet size. `backtest.js` does the replay (Kalshi fee + 1¢ slippage, $250 cap per bet, no tuning on the data). `GET /api/backtest?days&amount&kinds&minutes&pct`. History beyond what the app loaded at start is downloaded on demand (`POST /api/backtest/history {days}`, about 12 markets per day, in memory until restart). The live paper bot sits at the bottom of the same sheet.
