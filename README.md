@@ -70,3 +70,6 @@ Every card in **Preset Bots** (ready-made and saved) has a **Run for** menu: *Un
 
 ## Header and Coins panel
 The title is centered, the menu opens from a three-line button on the left, and a **Coins** button on the right slides in a panel listing the other Kalshi 15-minute crypto markets (ETH, SOL, XRP, DOGE, BNB, HYPE, ADA, BCH, ZEC, TON, NEAR) with live Yes bid/ask, time left and target. Read-only for now; bots are Bitcoin-only. Server feed: `GET /api/crypto15` (refreshed every 10 s).
+
+## ETH paper presets
+`ETH Trend 1.5×` and `ETH Trend 1.8×` run the same Trend idea on Kalshi's 15-minute Ethereum markets (KXETH15M), using Coinbase ETH-USD for the price and a 30-minute volatility. Year-long test (12 markets a day, Coinbase prices): 1.5× won 97.1% / +4.6% per bet / worst drop about 9%; 1.8× won 98.3% / +6.0% / about 5%. Both faded somewhat across the year, so they are paper-only. Presets carry an `asset` field; `assetOf(id)` picks which market the bot is fed. `GET /api/crypto15` also returns the live ETH feed state.

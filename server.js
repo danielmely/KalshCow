@@ -110,7 +110,7 @@ async function crypto15Loop() {
     await new Promise((r) => setTimeout(r, 10000));
   }
 }
-app.get("/api/crypto15", (req, res) => res.json(c15));
+app.get("/api/crypto15", (req, res) => res.json({ ...c15, eth: { spot: eth.spot, vol: eth.vol, spotAgoMs: eth.ts ? Date.now() - eth.ts : null, market: ethMk.m ? { ticker: ethMk.m.ticker, yesAsk: ethMk.m.yesAsk, noAsk: ethMk.m.noAsk, target: ethMk.m.target } : null } }));
 async function btcMarketLoop() {
   for (;;) {
     try {
@@ -318,6 +318,35 @@ export function currentBtcMarket(now = Date.now(), markets = live.markets) {
   const m = markets.filter((x) => /^KXBTC15M/.test(x.ticker) && x.close && Date.parse(x.close) > now).sort((a, b) => Date.parse(a.close) - Date.parse(b.close))[0];
   return m ? { ticker: m.ticker, close: Date.parse(m.close), yesAsk: m.yes, noAsk: m.no, target: m.floor, spot: adjBtc(btc).spot, vol: btc.vol30 || btc.vol } : null;
 }
+// Ethereum: its own spot price, 30-minute volatility and current 15-minute market, for the ETH paper bots
+const eth = { spot: null, vol: 0.6, ts: 0 }, ethMk = { m: null, ts: 0 };
+async function ethLoop() {
+  let lastVol = 0, lastMk = 0;
+  for (;;) {
+    try { let s = 0; try { s = Number((await getJson("https://api.exchange.coinbase.com/products/ETH-USD/ticker")).price); } catch {} if (!(s > 0)) s = Number((await getJson("https://api.coinbase.com/v2/prices/ETH-USD/spot")).data.amount); if (s > 0) { eth.spot = s; eth.ts = Date.now(); } } catch {}
+    if (Date.now() - lastVol > 60000) {
+      try {
+        const c = (await getJson("https://api.exchange.coinbase.com/products/ETH-USD/candles?granularity=60")).map((x) => x[4]).reverse();
+        const r = []; for (let i = 1; i < c.length; i++) r.push(Math.log(c[i] / c[i - 1]));
+        const r30 = r.slice(-30), m = r30.reduce((a, x) => a + x, 0) / r30.length, v = Math.sqrt(r30.reduce((a, x) => a + (x - m) ** 2, 0) / (r30.length - 1)) * Math.sqrt(60 * 24 * 365);
+        if (v > 0.05 && v < 5) { eth.vol = v; lastVol = Date.now(); }
+      } catch {}
+    }
+    if (Date.now() - lastMk > 2500) {
+      try {
+        const j = await getJson(BASE + "/markets?series_ticker=KXETH15M&status=open&limit=5");
+        const m = (j.markets || []).filter((x) => x.close_time && Date.parse(x.close_time) > Date.now()).sort((a, b) => Date.parse(a.close_time) - Date.parse(b.close_time))[0];
+        const ya = m ? Math.round(parseFloat(m.yes_ask_dollars) * 100) : NaN, na = m ? Math.round(parseFloat(m.no_ask_dollars) * 100) : NaN;
+        ethMk.m = m && ya > 0 && ya < 100 && na > 0 && na < 100 ? { ticker: m.ticker, close: Date.parse(m.close_time), yesAsk: ya, noAsk: na, target: Number(m.floor_strike) } : null; ethMk.ts = Date.now(); lastMk = Date.now();
+      } catch {}
+    }
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+}
+export function currentEthMarket(now = Date.now()) {
+  const m = ethMk.m;
+  return m && now - ethMk.ts < 15000 && now - eth.ts < 15000 && eth.spot && m.close > now ? { ...m, spot: eth.spot, vol: eth.vol } : null;
+}
 async function botLoop() {
   for (;;) {
     try {
@@ -328,8 +357,9 @@ async function botLoop() {
         botAsked[l.ticker] = now;
         try { const j = await getJson(BASE + "/markets/" + encodeURIComponent(l.ticker)); const r = j.market && j.market.result; if (r === "yes" || r === "no") botResults[l.ticker] = r; } catch {}
       }
-      const mkt = live.ts && now - live.ts < 15000 ? currentBtcMarket(now) : null;
+      const mkts = { BTC: live.ts && now - live.ts < 15000 ? currentBtcMarket(now) : null, ETH: currentEthMarket(now) };
       for (const id of botIds()) {
+        const mkt = mkts[botmod.assetOf(id)];
         const b = bots[id], sig = () => b.state.trades.length + b.state.lots.length + b.state.log.length + b.state.cash, before = sig();
         b.step(now, mkt, botResults);
         if (sig() !== before) botmod.saveState(b.state, id);
@@ -480,5 +510,5 @@ if (process.argv[1]?.endsWith("server.js")) {
   // (for example Kalshi answers "too many requests"), try again until it completes.
   const loadHistory = async () => { await hist.run(); if (!hist.state.finished) setTimeout(loadHistory, 60000); };
   setTimeout(loadHistory, 3000);
-  hist.loadDeep(); hist.loadBrti(); setInterval(() => { hist.saveBrti(); if (biasEma !== null) hist.setBtcBias(biasEma); }, 60000); startFeed(); startBrti(); accountLoop(); botLoop(); pastLoop(); crawlLoop(); btcLoop(); btcMarketLoop(); crypto15Loop(); seedTrace();
+  hist.loadDeep(); hist.loadBrti(); setInterval(() => { hist.saveBrti(); if (biasEma !== null) hist.setBtcBias(biasEma); }, 60000); startFeed(); startBrti(); accountLoop(); botLoop(); pastLoop(); crawlLoop(); btcLoop(); btcMarketLoop(); crypto15Loop(); ethLoop(); seedTrace();
 }

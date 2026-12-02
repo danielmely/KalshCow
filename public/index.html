@@ -580,7 +580,7 @@ function drawPresets(){const box=$('presets');if(!box||!S.bots)return;
  const line=b=>`<div class="pl">${b.enabled?'<b class="up">On</b>':'Off'} · <b>${bal(b.equity)}</b> paper balance · <span class="${b.pnl>=0?'up':'dn'}">${sgn(b.pnl)}</span> · ${b.stats.n} trade${b.stats.n===1?'':'s'}</div>`;
  const det=(b,id)=>`<details data-pk="${id}" ${pOpen(id)?'open':''}><summary>Paper account, trades and settings</summary>${botBody(b,id)}</details>`;
  let x=ids.map(id=>{const b=S.bots[id],pr=(b.presets||{})[id]||{},t=pr.test;
-  return `<div class="card pcard"><div class="botrow"><div style="flex:1;min-width:0"><h2>${esc(pr.label||id)}</h2><div style="margin-top:4px"><span class="tag paper">No real money</span>${pr.paid?'<span class="tag pro">💸 Pro soon</span>':''}</div></div>${sw(b,id,pr.label||id)}</div>
+  return `<div class="card pcard"><div class="botrow"><div style="flex:1;min-width:0"><h2>${esc(pr.label||id)}</h2><div style="margin-top:4px"><span class="tag paper">No real money</span>${pr.asset?'<span class="tag paper">'+esc(pr.asset)+'</span>':''}${pr.paid?'<span class="tag pro">💸 Pro soon</span>':''}</div></div>${sw(b,id,pr.label||id)}</div>
   <details class="pinfo" data-pk="i_${id}" ${pOpen('i_'+id)?'open':''}><summary>About this bot</summary><div class="small">${esc(pr.desc||'')}</div>
   ${t?`<div class="tst">Tested on a year of real history: <b>${t.win}%</b> won · <b>+${t.roi}%</b> per bet after fees · ${t.bets.toLocaleString()} bets · worst drop about ${t.drop}%</div>`:''}</details>
   ${line(b)}${durRow(b,id)}${det(b,id)}</div>`}).join('');

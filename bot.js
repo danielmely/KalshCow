@@ -23,6 +23,13 @@ PRESETS.trend18 = { label: "Trend 1.8×", paid: true, test: { win: 97.2, roi: 3.
 PRESETS.trend2 = { label: "Trend 1.5× + 1.8× (double bet)", paid: true, test: { win: 96.8, roi: 3.4, bets: 1136, drop: 19.6 },
   desc: "Two Trend bets per market: one at 1.5 typical moves and a second at 1.8, each 5% of the balance. It grew faster than 1.5× alone in the test but had a deeper worst drop. Both bets lose together.",
   cfg: { ...PRESETS.trend15.cfg, stack: { on: true, z: 1.8, pct: 5 } } };
+PRESETS.eth15 = { label: "ETH Trend 1.5×", asset: "ETH", paid: true, test: { win: 97.1, roi: 4.6, bets: 689, drop: 9 },
+  desc: "Trend 1.5× on Ethereum's 15-minute markets: bets the side Ether is already on, only when it is at least 1.5 typical moves clear of the target. Checked at 6, 5 and 4 minutes left.",
+  cfg: { ...PRESETS.trend15.cfg } };
+PRESETS.eth18 = { label: "ETH Trend 1.8×", asset: "ETH", paid: true, test: { win: 98.3, roi: 6.0, bets: 347, drop: 5 },
+  desc: "The pickier version on Ethereum: waits for Ether to be 1.8 typical moves clear. About half as many bets, a higher win rate.",
+  cfg: { ...PRESETS.trend15.cfg, kp: { trend: { z: 1.8, lo: 5, hi: 95 } } } };
+export const assetOf = (id) => (PRESETS[id] && PRESETS[id].asset) || "BTC";
 export function cleanCfg(o = {}, base = PRESETS.trend15.cfg) {
   const kp = {}; for (const k of new Set([...Object.keys(base.kp || {}), ...Object.keys(o.kp || {})])) kp[k] = { ...(base.kp || {})[k], ...(o.kp || {})[k] };
   const n = normalize({ ...base, ...o, kp, minutes: o.minutes ?? base.minutes });
@@ -82,7 +89,7 @@ export function createBot({ recFor, onChange = () => {}, state = newState() }) {
     if (j >= plan.partsEff) return;
     if (plan.filter && plan.filter.id !== "any") {
       const c = ctxOf(mkt.spot, mkt.target, mkt.vol, plan.minutes - j);
-      if (!passes(plan.filter, plan.side, c, sp)) return note(now, `Part ${j + 1} skipped: the Bitcoin condition (${filterText(plan.filter)}) is not met.`);
+      if (!passes(plan.filter, plan.side, c, sp)) return note(now, `Part ${j + 1} skipped: the price condition (${filterText(plan.filter)}) is not met.`);
     }
     if (!(sp >= plan.lo && sp < plan.hi)) return note(now, `Part ${j + 1} skipped: ${plan.side.toUpperCase()} at ${ask}¢ is outside ${plan.lo}-${plan.hi - 1}¢.`);
     const contracts = Math.floor(plan.stake / plan.partsEff / unit);
@@ -200,7 +207,7 @@ export function createBot({ recFor, onChange = () => {}, state = newState() }) {
     const ex = t.filter((x) => x.expected != null), exCost = ex.reduce((a, x) => a + x.cost, 0), expected = exCost ? ex.reduce((a, x) => a + x.expected * x.cost, 0) / exCost : null;
     const plan = currentTicker ? S.plans[currentTicker] || null : null;
     return {
-      enabled: S.enabled, runDays: S.runDays, run: S.run ? { days: S.run.days, start: S.run.start, until: S.run.until, done: !!S.run.done, end: S.run.end || null, n: S.run.n, winRate: S.run.n ? S.run.wins / S.run.n : null, pnl: equity() - S.run.equity0 } : null, mode: S.mode, preset: S.preset, cfg: S.cfg, presets: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, { label: v.label, desc: v.desc, paid: !!v.paid, test: v.test }])), defaults: DEF, startBalance: S.startBalance, cash: S.cash, equity: equity(), pnl: equity() - S.startBalance, realized: S.realized,
+      enabled: S.enabled, runDays: S.runDays, run: S.run ? { days: S.run.days, start: S.run.start, until: S.run.until, done: !!S.run.done, end: S.run.end || null, n: S.run.n, winRate: S.run.n ? S.run.wins / S.run.n : null, pnl: equity() - S.run.equity0 } : null, mode: S.mode, preset: S.preset, cfg: S.cfg, presets: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, { label: v.label, desc: v.desc, paid: !!v.paid, asset: v.asset || null, test: v.test }])), defaults: DEF, startBalance: S.startBalance, cash: S.cash, equity: equity(), pnl: equity() - S.startBalance, realized: S.realized,
       stats: { n, wins, winRate: n ? wins / n : null, avgReturn: cost ? pnl / cost : null, expectedReturn: expected },
       lots: S.lots.map((l) => ({ ticker: l.ticker, side: l.side, contracts: l.contracts, entry: l.entry, tp: l.tp, part: l.part, close: l.close })),
       trades: t.slice(0, 12), log: S.log.slice(0, 8), plan: plan && plan.preset ? { preset: true, skip: false, bought: Object.keys(plan.placed).length } : plan ? { skip: !!plan.skip, reason: plan.reason || null, minutes: plan.minutes, side: plan.side, lo: plan.lo, hi: plan.hi, parts: plan.parts, tier: plan.tier } : null,
