@@ -129,7 +129,7 @@ h2{font-size:17px;margin:0 0 6px}
 </div></div>
 <div class="sheet" id="presheet"><div class="pane" role="dialog" aria-label="Preset Bots">
 <div class="hd"><button class="backb" onclick="closePresets()" aria-label="Back"><i>‹</i>Back</button><b>Preset Bots 💸</b></div>
-<div class="small">Ready-made strategies from a year of real Kalshi history. Each one runs as its own paper bot with its own pretend account, so you can compare them side by side. Free while we test; these will become a paid feature.</div>
+<div class="small">Ready-made strategies from a year of real Kalshi history. Each one runs as its own paper bot with its own pretend account, so you can compare them side by side. The ready-made presets are free while we test and will become a paid feature. Bots you save from Custom Bot appear below them.</div>
 <div id="presets"></div>
 </div></div>
 <div class="sheet" id="csheet"><div class="pane" role="dialog" aria-label="Custom Bot">
@@ -150,6 +150,7 @@ h2{font-size:17px;margin:0 0 6px}
 <div class="card tcol trow" id="tc_pct"><span>Bet size</span><select class="tsel" id="tSelPct" aria-label="Bet size, share of the balance" onchange="tSet('tPct',+this.value)"></select></div>
 <details class="card tcol" id="tAdvBox" data-k="adv"><summary><span>Fine Tune</span><span class="tval"></span></summary><div id="tAdv"></div></details>
 </section>
+<div id="savebox"></div>
 </div></div>
 <div class="sheet" id="psheet"><div class="pane" role="dialog" aria-label="Paper bot">
 <div class="hd"><button class="backb" onclick="closePaper()" aria-label="Back"><i>‹</i>Back</button><b>🤖 Custom paper bot</b></div>
@@ -535,6 +536,7 @@ const sgn=v=>(v>=0?"+":"−")+"$"+Math.abs(v).toLocaleString(undefined,{minimumF
 const tm=t=>new Date(t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
 let botSync=false;
 async function botGet(){try{S.bots=await (await fetch('/api/bots')).json();S.bot=S.bots.custom;if(!botSync){botSync=true;if(CFG.botOn===true&&!S.bot.enabled)await botPost('/toggle',{enabled:true});else if(CFG.botOn===undefined)CFG.botOn=!!S.bot.enabled}drawBot();drawPresets()}catch(e){}setTimeout(botGet,3000)}
+async function botFetch(){try{S.bots=await (await fetch('/api/bots')).json();S.bot=S.bots.custom;drawBot();drawPresets()}catch(e){}}
 async function botPost(path,body,id='custom'){if(path==='/toggle'&&id==='custom'){CFG.botOn=!!(body&&body.enabled);saveCfg()}try{const r=await (await fetch('/api/bot'+path+'?b='+id,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body||{})})).json();(S.bots||(S.bots={}))[id]=r;if(id==='custom')S.bot=r;drawBot();drawPresets()}catch(e){}}
 // the stats, open positions, trades, log and settings of one paper bot (shared by the custom bot and every preset bot)
 function botBody(b,id){const st=b.stats,pnlPct=b.startBalance?b.pnl/b.startBalance:0;
@@ -554,17 +556,52 @@ function botBody(b,id){const st=b.stats,pnlPct=b.startBalance?b.pnl/b.startBalan
  <button class="btn2" onclick="if(confirm('Erase all paper trades and start over?'))botPost('/reset',{startBalance:+($('botStart_${id}').value)||100},'${id}')">Reset paper account</button></div></details>
  <div class="hint">Trades use live Kalshi prices: buys at the ask, sells at the bid, with fees. Results are the honest test of the strategy before any real money.</div>`}
 const pOpen=id=>(CFG.pOpen||{})[id]===true;
+const kindName=k=>(T_KINDS.find(t=>t[0]===k)||[0,k])[1];
+function cfgLine(c){if(!c)return '';const kp=c.kp||{},bits=c.kinds.map(k=>kindName(k)+(k==='trend'&&kp.trend?' ≥'+kp.trend.z+'x':k==='gap'&&kp.gap?' ≥'+kp.gap.g+'¢':'')),st=c.stack&&c.stack.on?' + 2nd bet ≥'+c.stack.z+'x':'';
+ return bits.join(' + ')+st+' · '+c.minutes.slice().sort((x,y)=>y-x).join(', ')+' min · '+(c.sizeMode==='fixed'?'$'+c.fixed+' a bet':c.pct+'% a bet')+(c.sides!=='both'?' · '+c.sides.toUpperCase()+' only':'')+(c.tp!==null&&c.tp>0?' · sell +'+c.tp+'¢':'')+(c.sl>0?' · stop −'+c.sl+'¢':'')}
+let renId=null;
 function drawPresets(){const box=$('presets');if(!box||!S.bots)return;
  if(box.contains(document.activeElement)&&document.activeElement.tagName==='INPUT')return;
- const ids=Object.keys(S.bots).filter(k=>k!=='custom');
- setIf('presets',ids.map(id=>{const b=S.bots[id],pr=(b.presets||{})[id]||{},t=pr.test,st=b.stats;
-  return `<div class="card pcard"><div class="botrow"><div style="flex:1;min-width:0"><h2>${esc(pr.label||id)}</h2><div style="margin-top:4px"><span class="tag paper">No real money</span>${pr.paid?'<span class="tag pro">💸 Pro soon</span>':''}</div></div>
-  <button class="sw ${b.enabled?'on':''}" role="switch" aria-checked="${b.enabled}" aria-label="Turn ${esc(pr.label||id)} on or off" onclick="botPost('/toggle',{enabled:${!b.enabled}},'${id}')"></button></div>
+ const all=Object.keys(S.bots).filter(k=>k!=='custom'),ids=all.filter(k=>!(S.bots[k].meta&&S.bots[k].meta.saved)),sv=all.filter(k=>S.bots[k].meta&&S.bots[k].meta.saved);
+ const sw=(b,id,label)=>`<button class="sw ${b.enabled?'on':''}" role="switch" aria-checked="${b.enabled}" aria-label="Turn ${esc(label)} on or off" onclick="botPost('/toggle',{enabled:${!b.enabled}},'${id}')"></button>`;
+ const line=b=>`<div class="pl">${b.enabled?'<b class="up">On</b>':'Off'} · <b>${bal(b.equity)}</b> paper balance · <span class="${b.pnl>=0?'up':'dn'}">${sgn(b.pnl)}</span> · ${b.stats.n} trade${b.stats.n===1?'':'s'}</div>`;
+ const det=(b,id)=>`<details data-pk="${id}" ${pOpen(id)?'open':''}><summary>Paper account, trades and settings</summary>${botBody(b,id)}</details>`;
+ let x=ids.map(id=>{const b=S.bots[id],pr=(b.presets||{})[id]||{},t=pr.test;
+  return `<div class="card pcard"><div class="botrow"><div style="flex:1;min-width:0"><h2>${esc(pr.label||id)}</h2><div style="margin-top:4px"><span class="tag paper">No real money</span>${pr.paid?'<span class="tag pro">💸 Pro soon</span>':''}</div></div>${sw(b,id,pr.label||id)}</div>
   <div class="small" style="margin-top:8px">${esc(pr.desc||'')}</div>
   ${t?`<div class="tst">Tested on a year of real history: <b>${t.win}%</b> won · <b>+${t.roi}%</b> per bet after fees · ${t.bets.toLocaleString()} bets · worst drop about ${t.drop}%</div>`:''}
-  <div class="pl">${b.enabled?'<b class="up">On</b>':'Off'} · <b>${bal(b.equity)}</b> paper balance · <span class="${b.pnl>=0?'up':'dn'}">${sgn(b.pnl)}</span> · ${st.n} trade${st.n===1?'':'s'}</div>
-  <details data-pk="${id}" ${pOpen(id)?'open':''}><summary>Paper account, trades and settings</summary>${botBody(b,id)}</details></div>`}).join('')+'<div class="hint" style="margin-top:12px">Past results do not guarantee future ones. The edge is small, so use these to test, not to bet real money yet.</div>');
- const on=ids.filter(k=>S.bots[k].enabled).length,hp=$('hubP');if(hp)hp.textContent=on+' of '+ids.length+' running · ready-made strategies tested on a year of real history'}
+  ${line(b)}${det(b,id)}</div>`}).join('');
+ x+=`<h2 style="margin:20px 0 4px">My saved bots</h2>`;
+ x+=sv.length?sv.map(id=>{const b=S.bots[id],m=b.meta,t=m.test;
+  const nameRow=renId===id?`<div style="display:flex;gap:8px;flex:1;min-width:0"><input class="mini" id="rn_${id}" value="${esc(m.name)}" maxlength="40" style="flex:1;min-width:0" aria-label="Bot name" onkeydown="if(event.key==='Enter')renameSave('${id}')"><button class="ib" style="width:44px;flex:none" onclick="renameSave('${id}')" aria-label="Save name">✓</button><button class="ib" style="width:44px;flex:none" onclick="if(document.activeElement)document.activeElement.blur();renId=null;drawPresets()" aria-label="Cancel">✕</button></div>`:`<div style="flex:1;min-width:0"><h2 style="word-break:break-word">${esc(m.name)}</h2> <button class="ib" style="width:34px;height:34px;font-size:15px;vertical-align:middle" onclick="renameOpen('${id}')" aria-label="Rename ${esc(m.name)}">✎</button></div>`;
+  return `<div class="card pcard"><div class="botrow">${nameRow}${renId===id?'':sw(b,id,m.name)}</div>
+  <div style="margin-top:4px"><span class="tag paper">No real money</span><span class="tag pro">Saved</span></div>
+  <div class="small" style="margin-top:8px">${esc(cfgLine(b.cfg))}</div>
+  ${t?`<div class="tst">When saved, tested on ${t.span} days of past markets: <b>${t.win}%</b> won · ${t.trades.toLocaleString()} bets · worst drop about ${t.drop}%</div>`:'<div class="tst">No past-data test was available when this was saved.</div>'}
+  ${line(b)}${det(b,id)}
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn2" onclick="savedToTester('${id}')">Open in tester</button><button class="btn2" onclick="savedDelete('${id}')">Delete</button></div></div>`}).join(''):`<div class="small">Nothing saved yet. Set up a bot in <b>Custom Bot</b>, then tap <b>Save bot</b> at the bottom and it will show up here.</div>`;
+ x+='<div class="hint" style="margin-top:12px">Past results do not guarantee future ones. The edge is small, so use these to test, not to bet real money yet.</div>';
+ setIf('presets',x);
+ const on=all.filter(k=>S.bots[k].enabled).length,hp=$('hubP');if(hp)hp.textContent=on+' of '+all.length+' running · ready-made and saved bots'}
+function renameOpen(id){renId=id;drawPresets();setTimeout(()=>{const i=$('rn_'+id);if(i){i.focus();i.select()}},30)}
+async function renameSave(id){const el=$('rn_'+id),n=(el||{}).value;if(el)el.blur();if(!n||!n.trim()){renId=null;drawPresets();return}
+ try{await fetch('/api/saved/rename',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id,name:n})})}catch(e){}renId=null;await botFetch()}
+async function savedDelete(id){const m=S.bots[id]&&S.bots[id].meta;if(!m||!confirm('Delete "'+m.name+'" and its paper account?'))return;
+ try{await fetch('/api/saved/delete',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id})})}catch(e){}if(S.bots)delete S.bots[id];await botFetch()}
+function savedToTester(id){const m=S.bots[id]&&S.bots[id].meta;if(!m)return;const t=m.tester;
+ CFG.tDays=t.days||30;CFG.tAmt=t.amount||100;CFG.tKinds=(t.kinds||[]).slice();CFG.tMins=(t.minutes||[4]).slice();CFG.tPct=t.pct||5;
+ CFG.tA={sides:t.sides,sizeMode:t.sizeMode,fixed:t.fixed,maxBet:t.maxBet,slip:t.slip,sl:t.sl||0,dayStop:t.dayStop||0,kp:JSON.parse(JSON.stringify(t.kp||{})),stack:{...(t.stack||{on:false})}};
+ if(t.tp!==null&&t.tp!==undefined)CFG.tA.tp=t.tp;saveCfg();closePresets();openCustom();$('tAmt').value=CFG.tAmt;tControls();tAdv();tHist();tGo(0);$('csheet').scrollTo(0,0)}
+// Save bot (bottom of the Custom Bot page): keeps everything set in the tester under a name
+let saveOpen=false,saveMsg='';
+function saveDefName(){const c=tcfg(),a=CFG.tA||{},kp=a.kp||{},k=c.kinds.map(x=>kindName(x)+(x==='trend'&&(kp.trend||{}).z?' '+kp.trend.z+'x':'')).join(' + ')||'Bot';return k+' '+c.mins.slice().sort((x,y)=>y-x).join(',')+'m'}
+function drawSave(){const b=$('savebox');if(!b)return;
+ b.innerHTML=`<div class="card">${saveMsg?`<div class="small" style="margin-bottom:8px;color:var(--g)"><b>${esc(saveMsg)}</b></div>`:''}`+(saveOpen?`<div class="q label" style="font-weight:650">Name this bot</div><input class="mini" id="saveName" maxlength="40" value="${esc(saveDefName())}" aria-label="Bot name" onkeydown="if(event.key==='Enter')saveBot()"><div class="hint">Saves everything you have set in the tester: kinds of bets, minutes, bet size, price history, starting amount and all the fine tuning. It goes into <b>Preset Bots</b>, where it runs as its own paper bot and you can rename or delete it.</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><button class="btn2" onclick="saveBot()"><b>Save</b></button><button class="btn2" onclick="saveOpen=false;drawSave()">Cancel</button></div>`:`<button class="btn2" style="margin-top:0;min-height:50px;font-weight:700" onclick="saveOpen=true;saveMsg='';drawSave();setTimeout(()=>{const i=$('saveName');if(i){i.focus();i.select()}},30)">💾 Save bot</button>${saveMsg?`<button class="btn2" onclick="closeCustom();openPresets()">Open Preset Bots</button>`:''}`)+`</div>`}
+async function saveBot(){const n=($('saveName')||{}).value,t=tPayload();if(!t.kinds.length){saveMsg='';alert('Pick at least one kind of bet first.');return}
+ try{const r=await fetch('/api/saved',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({name:n,tester:t})}),j=await r.json();
+  if(!r.ok){alert(j.error||'Could not save.');return}
+  saveOpen=false;saveMsg='Saved as "'+j.name+'". Find it in Preset Bots under My saved bots.';await botFetch()}catch(e){alert('Could not save. Check your connection.')}
+ drawSave()}
 document.addEventListener('toggle',e=>{const d=e.target;if(!d.dataset||!d.dataset.pk)return;const o=CFG.pOpen||(CFG.pOpen={});if(o[d.dataset.pk]!==d.open){o[d.dataset.pk]=d.open;saveCfg()}},true);
 function drawBot(){
  const b=S.bot,box=$('bot');if(!b||!box)return;
@@ -673,7 +710,7 @@ function closeCustom(){$('csheet').classList.remove('on');document.body.style.ov
 function openPresets(){$('presheet').classList.add('on');document.body.style.overflow='hidden';drawPresets()}
 function closePresets(){$('presheet').classList.remove('on');document.body.style.overflow=''}
 function openTester(){openCustom()}
-function initTester(){tInitCols();$('tAmt').value=tcfg().amt;tControls();tAdv();tHist();tGo(0);drawBot()}
+function initTester(){drawSave();tInitCols();$('tAmt').value=tcfg().amt;tControls();tAdv();tHist();tGo(0);drawBot()}
 function closeTester(){}
 $('tAmt').addEventListener('input',()=>{const v=parseFloat($('tAmt').value);if(v>=1){CFG.tAmt=v;saveCfg();tGo(250)}});
 $('tAmt').addEventListener('blur',()=>{tSels()});

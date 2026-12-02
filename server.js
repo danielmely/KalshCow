@@ -4,6 +4,8 @@ import WS from "ws";
 import * as botmod from "./bot.js";
 import * as hist from "./history.js";
 import * as strat from "./strategy.js";
+import fs from "fs";
+import path from "path";
 
 const app = express();
 const BASE = "https://external-api.kalshi.com/trade-api/v2";
@@ -279,9 +281,16 @@ async function btcLoop() {
 
 export const _setBtc = (o) => { btc = { ...btc, ...o }; }; // test hook
 // ---- Paper bot (no real money): decisions use live prices, fills are simulated ----
-export const BOT_IDS = ["custom", ...Object.keys(botmod.PRESETS)]; // "custom" is the bot you tune yourself; the others run one ready-made preset each
+// "custom" is the bot you tune yourself; then one bot per ready-made preset; then one per bot you saved from the Custom Bot page.
+const SAVED_FILE = path.join(process.env.DATA_DIR || "./data", "saved.json");
+export let saved = (() => { try { const j = JSON.parse(fs.readFileSync(SAVED_FILE, "utf8")); return Array.isArray(j) ? j : []; } catch { return []; } })();
+const saveSaved = () => { try { fs.mkdirSync(path.dirname(SAVED_FILE), { recursive: true }); fs.writeFileSync(SAVED_FILE, JSON.stringify(saved)); } catch {} };
+export const botIds = () => ["custom", ...Object.keys(botmod.PRESETS), ...saved.map((s) => s.id)];
 export const bots = {};
-for (const id of BOT_IDS) bots[id] = botmod.createBot({ recFor: (n) => strat.recommend(hist.getSamples(), { minutes: n, cat: hist.CATEGORY }), state: botmod.loadState(id), onChange: () => botmod.saveState(bots[id].state, id) });
+const mkBot = (id, state) => (bots[id] = botmod.createBot({ recFor: (n) => strat.recommend(hist.getSamples(), { minutes: n, cat: hist.CATEGORY }), state, onChange: () => botmod.saveState(bots[id].state, id) }));
+for (const id of ["custom", ...Object.keys(botmod.PRESETS)]) mkBot(id, botmod.loadState(id));
+const mkSaved = (m) => { const st = botmod.loadState(m.id); st.mode = "preset"; st.preset = null; st.cfg = botmod.cleanCfg(m.tester, {}); return mkBot(m.id, st); }; // a saved bot always runs exactly what was saved
+for (const m of saved) mkSaved(m);
 export const bot = bots.custom;
 const botResults = {}, botAsked = {};
 export function currentBtcMarket(now = Date.now(), markets = live.markets) {
@@ -292,14 +301,14 @@ async function botLoop() {
   for (;;) {
     try {
       const now = Date.now();
-      const lots = BOT_IDS.flatMap((id) => bots[id].state.lots);
+      const lots = botIds().flatMap((id) => bots[id].state.lots);
       for (const l of lots) { // ask Kalshi who won, for markets that have closed
         if (now < l.close + 3000 || botResults[l.ticker] || now - (botAsked[l.ticker] || 0) < 5000) continue;
         botAsked[l.ticker] = now;
         try { const j = await getJson(BASE + "/markets/" + encodeURIComponent(l.ticker)); const r = j.market && j.market.result; if (r === "yes" || r === "no") botResults[l.ticker] = r; } catch {}
       }
       const mkt = live.ts && now - live.ts < 15000 ? currentBtcMarket(now) : null;
-      for (const id of BOT_IDS) {
+      for (const id of botIds()) {
         const b = bots[id], sig = () => b.state.trades.length + b.state.lots.length + b.state.log.length + b.state.cash, before = sig();
         b.step(now, mkt, botResults);
         if (sig() !== before) botmod.saveState(b.state, id);
@@ -323,13 +332,28 @@ app.get("/api/backtest/history", (_req, res) => res.json(hist.deepInfo()));
 app.get("/api/backtest/export", (_req, res) => res.json(hist.deepExport()));
 app.post("/api/backtest/import", express.json({ limit: "25mb" }), (req, res) => res.json({ imported: hist.deepImport(req.body), ...hist.deepInfo() }));
 const botFor = (req) => { const id = String((req.query && req.query.b) || (req.body && req.body.b) || "custom"); return bots[id] ? { id, b: bots[id] } : null; };
-const botOut = (b) => { const m = currentBtcMarket(); return b.summary(Date.now(), m && m.ticker); };
-app.get("/api/bots", (_req, res) => res.json(Object.fromEntries(BOT_IDS.map((id) => [id, botOut(bots[id])]))));
-app.get("/api/bot", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); res.json(botOut(x.b)); });
-app.post("/api/bot/toggle", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); x.b.setEnabled(!!(req.body && req.body.enabled)); res.json(botOut(x.b)); });
-app.post("/api/bot/settings", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); const b = req.body || {}; x.b.setSettings({ startBalance: Number(b.startBalance), dailyLossPct: Number(b.dailyLossPct) }); res.json(botOut(x.b)); });
-app.post("/api/bot/strategy", (req, res) => { const x = botFor(req); if (!x || x.id !== "custom") return res.status(x ? 403 : 404).json({}); const b = req.body || {}; x.b.setStrategy({ mode: b.mode, preset: b.preset, cfg: b.cfg }); res.json(botOut(x.b)); }); // preset bots are fixed
-app.post("/api/bot/reset", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); x.b.reset(Number(req.body && req.body.startBalance)); res.json(botOut(x.b)); });
+const botOut = (b, id) => { const m = currentBtcMarket(), o = b.summary(Date.now(), m && m.ticker), s = saved.find((x) => x.id === id); if (s) o.meta = { saved: true, name: s.name, tester: s.tester, test: s.test, created: s.created }; return o; };
+app.get("/api/bots", (_req, res) => res.json(Object.fromEntries(botIds().map((id) => [id, botOut(bots[id], id)]))));
+app.get("/api/bot", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); res.json(botOut(x.b, x.id)); });
+app.post("/api/bot/toggle", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); x.b.setEnabled(!!(req.body && req.body.enabled)); res.json(botOut(x.b, x.id)); });
+app.post("/api/bot/settings", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); const b = req.body || {}; x.b.setSettings({ startBalance: Number(b.startBalance), dailyLossPct: Number(b.dailyLossPct) }); res.json(botOut(x.b, x.id)); });
+app.post("/api/bot/strategy", (req, res) => { const x = botFor(req); if (!x || x.id !== "custom") return res.status(x ? 403 : 404).json({}); const b = req.body || {}; x.b.setStrategy({ mode: b.mode, preset: b.preset, cfg: b.cfg }); res.json(botOut(x.b, x.id)); }); // preset bots are fixed
+app.post("/api/bot/reset", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); x.b.reset(Number(req.body && req.body.startBalance)); res.json(botOut(x.b, x.id)); });
+
+// ---- saved bots: whatever was set in the Custom Bot tester, kept under a name and run as its own paper bot ----
+const cleanName = (n) => String(n ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 40);
+const testSummary = (t) => { try { const r = backtest(hist.getSamples(), t); return r.trades ? { days: r.days, span: Math.round(r.coverage.spanDays), trades: r.trades, win: Math.round(r.winRate * 1000) / 10, ret: Math.round(r.ret * 1000) / 10, drop: Math.round(r.maxDrawdown * 1000) / 10 } : null; } catch { return null; } };
+app.post("/api/saved", (req, res) => {
+  if (saved.length >= 20) return res.status(400).json({ error: "You can keep up to 20 saved bots. Delete one first." });
+  const t = (req.body && req.body.tester) || {}, cfg = botmod.cleanCfg(t, {});
+  if (!cfg.kinds.length) return res.status(400).json({ error: "Pick at least one kind of bet first." });
+  const m = { id: "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: cleanName(req.body.name) || "My bot", tester: { ...t, days: Math.round(Number(t.days)) || 30, amount: Number(t.amount) || 100 }, created: Date.now() };
+  m.test = testSummary(m.tester);
+  saved.push(m); saveSaved(); mkSaved(m);
+  res.json({ id: m.id, name: m.name });
+});
+app.post("/api/saved/rename", (req, res) => { const m = saved.find((x) => x.id === (req.body && req.body.id)), n = cleanName(req.body && req.body.name); if (!m || !n) return res.status(400).json({}); m.name = n; saveSaved(); res.json({ id: m.id, name: m.name }); });
+app.post("/api/saved/delete", (req, res) => { const i = saved.findIndex((x) => x.id === (req.body && req.body.id)); if (i < 0) return res.status(404).json({}); const [m] = saved.splice(i, 1); delete bots[m.id]; botmod.forgetState(m.id); saveSaved(); res.json({ ok: true }); });
 
 // ---- API ----
 const asNum = (v) => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };

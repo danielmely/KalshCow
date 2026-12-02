@@ -229,6 +229,7 @@ export function loadState(id = "custom") {
   return S;
 }
 const pending = {};
+export function forgetState(id) { clearTimeout(pending[id]); try { fs.unlinkSync(FILE(id)); } catch {} }
 export function saveState(S, id = "custom") {
   clearTimeout(pending[id]);
   pending[id] = setTimeout(() => { try { fs.mkdirSync(path.dirname(FILE(id)), { recursive: true }); fs.writeFileSync(FILE(id), JSON.stringify({ ...S, plans: {} })); } catch {} }, 500);
