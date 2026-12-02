@@ -99,6 +99,12 @@ async function getJson(url) { const r = await fetch(url, { headers: HEADERS, sig
 const brti = { on: false, ts: 0, err: null, msgs: 0 };
 // Raw tick history of each price feed (last 90 s), used by the feed comparison panel.
 const cbTicks = [], brTicks = [];
+// Coinbase minus Kalshi index, smoothed: Coinbase reads a few dollars high, which matters close to the target.
+let biasEma = null;
+const biasNow = (now = Date.now()) => { const lc = cbTicks[cbTicks.length - 1], lb = brTicks[brTicks.length - 1]; if (lc && lb && now - lc[0] < 1500 && now - lb[0] < 1500) { const d = lc[1] - lb[1]; if (Math.abs(d) < 200) biasEma = biasEma === null ? d : biasEma + (d - biasEma) * 0.0007; } };
+export const getBias = () => biasEma;
+// when only Coinbase is available, remove the measured bias so distances to the target line up with Kalshi's index
+export const adjBtc = (b) => (b && b.src === "Coinbase" && biasEma !== null && b.spot ? { ...b, spot: b.spot - biasEma } : b);
 const pushTick = (arr, p) => { const t = Date.now(); arr.push([t, p]); while (arr.length > 800 || (arr.length && t - arr[0][0] > 90000)) arr.shift(); };
 const rateOf = (arr, now) => arr.filter((x) => now - x[0] <= 10000).length / 10;
 function holdGrid(arr, t0, t1, step) { const out = []; let i = 0, last = null; for (let t = t0; t <= t1; t += step) { while (i < arr.length && arr[i][0] <= t) last = arr[i++][1]; out.push(last); } return out; }
@@ -154,7 +160,7 @@ export function compareData(now = Date.now()) {
   const lc = cbTicks.length ? cbTicks[cbTicks.length - 1] : null, lb = brTicks.length ? brTicks[brTicks.length - 1] : null;
   return { now, cb: { p: lc && lc[1], age: lc ? now - lc[0] : null, rate: rateOf(cbTicks, now), on: !!lc && now - lc[0] < 5000 },
     br: { p: lb && lb[1], age: lb ? now - lb[0] : null, rate: rateOf(brTicks, now), on: !!lb && now - lb[0] < 5000, err: brti.err },
-    diff: lc && lb && now - lc[0] < 5000 && now - lb[0] < 5000 ? lc[1] - lb[1] : null, lag: lagMs(cbTicks, brTicks, now), series: { cb: dec(cbTicks), br: dec(brTicks) } };
+    diff: lc && lb && now - lc[0] < 5000 && now - lb[0] < 5000 ? lc[1] - lb[1] : null, bias: biasEma, lag: lagMs(cbTicks, brTicks, now), series: { cb: dec(cbTicks), br: dec(brTicks) } };
 }
 const brtiFresh = () => Date.now() - brti.ts < 3000;
 // Railway/phone pastes often mangle a PEM (quotes, literal \n, spaces instead of line breaks, missing header). Rebuild it cleanly.
@@ -195,7 +201,7 @@ function startBrti() {
   ws.on("open", () => { brti.on = true; brti.err = null; ws.send(JSON.stringify({ id: 1, cmd: "subscribe", params: { channels: ["cfbenchmarks_value_5hz"], index_ids: ["BRTI"] } })); });
   ws.on("message", (raw) => {
     const v = parseBrti(String(raw));
-    if (typeof v === "number") { brti.ts = Date.now(); brti.msgs++; pushTick(brTicks, v); btc = { ...btc, spot: v, ts: brti.ts, src: "Kalshi index (BRTI)" }; }
+    if (typeof v === "number") { brti.ts = Date.now(); brti.msgs++; pushTick(brTicks, v); hist.noteBrti(v); biasNow(); btc = { ...btc, spot: v, ts: brti.ts, src: "Kalshi index (BRTI)" }; }
     else if (v && v.error) brti.err = v.error;
   });
   const again = () => { brti.on = false; setTimeout(startBrti, brti.err && /401|403|key/i.test(brti.err) ? 60000 : 3000); };
@@ -212,7 +218,7 @@ function startFeed() {
   ws.on("open", () => { feedErr = null; feedLast = Date.now(); ws.send(JSON.stringify({ type: "subscribe", product_ids: ["BTC-USD"], channels: ["ticker"] })); });
   ws.on("message", (raw) => {
     feedLast = Date.now();
-    try { const d = JSON.parse(String(raw)); const p = Number(d.price); if (d.type === "ticker" && p > 0) { feedAlive = true; pushTick(cbTicks, p); if (!brtiFresh()) btc = { ...btc, spot: p, ts: Date.now(), src: "Coinbase" }; } } catch {}
+    try { const d = JSON.parse(String(raw)); const p = Number(d.price); if (d.type === "ticker" && p > 0) { feedAlive = true; pushTick(cbTicks, p); biasNow(); if (!brtiFresh()) btc = { ...btc, spot: p, ts: Date.now(), src: "Coinbase" }; } } catch {}
   });
   const wd = setInterval(() => { if (Date.now() - feedLast > 10000) { try { ws.terminate(); } catch {} } }, 3000); // silent connection: reconnect
   let done = false;
@@ -246,7 +252,7 @@ export const bot = botmod.createBot({
 const botResults = {}, botAsked = {};
 export function currentBtcMarket(now = Date.now(), markets = live.markets) {
   const m = markets.filter((x) => /^KXBTC15M/.test(x.ticker) && x.close && Date.parse(x.close) > now).sort((a, b) => Date.parse(a.close) - Date.parse(b.close))[0];
-  return m ? { ticker: m.ticker, close: Date.parse(m.close), yesAsk: m.yes, noAsk: m.no, target: m.floor, spot: btc.spot, vol: btc.vol30 || btc.vol } : null;
+  return m ? { ticker: m.ticker, close: Date.parse(m.close), yesAsk: m.yes, noAsk: m.no, target: m.floor, spot: adjBtc(btc).spot, vol: btc.vol30 || btc.vol } : null;
 }
 async function botLoop() {
   for (;;) {
@@ -289,11 +295,11 @@ export function strategyFor(query, { samples = hist.getSamples(), markets = live
   if (!(money >= 1 && money <= 1e7)) return { error: "Enter an amount between $1 and $10,000,000." };
   if (!(minutes >= 1 && minutes <= 14)) return { error: "Pick between 1 and 14 minutes left." };
   const rec = strat.recommend(samples, { minutes, cat });
-  if (!rec.ok) return { money, minutes, rec, pace: pace(minutes, null, btcInfo, markets, now) };
+  if (!rec.ok) return { money, minutes, rec, pace: pace(minutes, null, adjBtc(btcInfo), markets, now) };
   const stake = money * rec.fraction;
-  const picks = strat.matchLive(markets, rec, { stake, btc: btcInfo.spot ? btcInfo : null, now });
+  const ab = adjBtc(btcInfo), picks = strat.matchLive(markets, rec, { stake, btc: ab.spot ? ab : null, now });
   const oneContract = rec.tier === "none" ? null : (() => { const mid = (rec.band[0] + rec.band[1]) / 2 + strat.SLIP; return (mid + strat.feeC(mid)) / 100; })();
-  return { money, minutes, cat, rec, pace: pace(minutes, rec, btcInfo, markets, now), stake, tooSmall: oneContract !== null && stake > 0 && stake < oneContract, picks };
+  return { money, minutes, cat, rec, pace: pace(minutes, rec, ab, markets, now), stake, tooSmall: oneContract !== null && stake > 0 && stake < oneContract, picks };
 }
 app.get("/api/strategy", (req, res) => {
   const out = strategyFor(req.query);
@@ -302,10 +308,16 @@ app.get("/api/strategy", (req, res) => {
 });
 function progress() {
   const s = hist.state;
-  return { status: s.status, used: s.used, sampled: s.sampled, seriesDone: s.seriesDone, seriesTotal: s.seriesTotal, total: hist.getSamples().length, finished: s.finished, error: s.error, warn: s.warn, liveMarkets: live.markets.length, liveTs: live.ts, liveDone: live.done, btc: btc.spot ? { spot: btc.spot, vol: btc.vol, volSource: btc.volSource, src: btc.src } : null, feed: { coinbaseWs: feedAlive, lastMsgAgoMs: feedLast ? Date.now() - feedLast : null, err: feedErr, node: process.version, spotAgoMs: btc.ts ? Date.now() - btc.ts : null }, brti: { on: brti.on, fresh: brtiFresh(), msgs: brti.msgs, err: brti.err } };
+  return { status: s.status, used: s.used, sampled: s.sampled, seriesDone: s.seriesDone, seriesTotal: s.seriesTotal, total: hist.getSamples().length, finished: s.finished, error: s.error, warn: s.warn, liveMarkets: live.markets.length, liveTs: live.ts, liveDone: live.done, btc: btc.spot ? { spot: btc.spot, vol: btc.vol, volSource: btc.volSource, src: btc.src } : null, feed: { coinbaseWs: feedAlive, lastMsgAgoMs: feedLast ? Date.now() - feedLast : null, err: feedErr, node: process.version, spotAgoMs: btc.ts ? Date.now() - btc.ts : null }, brti: { on: brti.on, fresh: brtiFresh(), msgs: brti.msgs, err: brti.err, bias: biasEma, savedMinutes: hist.brtiMin.size } };
 }
 // The currently open 15-minute Bitcoin market: target, time left, prices, and Coinbase's view of it.
 export const past = []; // results of the last few 15-minute Bitcoin markets, oldest first
+// Average price so far inside the final-60-seconds settlement window (Kalshi index when connected), from the live trace.
+export function settleAvg(closeMs, now = Date.now(), points = trace) {
+  const t0 = closeMs - 60000; if (now < t0) return { avg: null, n: 0 };
+  let s = 0, n = 0; for (const p of points) if (p.t >= t0 && p.t <= now && p.spot > 0) { s += p.spot; n++; }
+  return n >= 3 ? { avg: s / n, n } : { avg: null, n };
+}
 export function liveBtc({ markets = live.markets, btcInfo = btc, now = Date.now(), points = trace, withTrace = true } = {}) {
   const cands = markets.filter((m) => /^KXBTC15M/.test(m.ticker) && m.close && Date.parse(m.close) > now).sort((a, b) => Date.parse(a.close) - Date.parse(b.close));
   const m = cands[0] || null;
@@ -313,8 +325,9 @@ export function liveBtc({ markets = live.markets, btcInfo = btc, now = Date.now(
   if (m) {
     const left = (Date.parse(m.close) - now) / 1000;
     let fair = null;
-    if (btcInfo.spot) { const fy = strat.fairYes(btcInfo.spot, btcInfo.vol, left / 3600, m); if (fy !== null) fair = Math.round(fy * 100); }
-    market = { ticker: m.ticker, title: m.title, target: m.floor, yes: m.yes, no: m.no, vol24: m.vol24, close: m.close, secondsLeft: Math.round(left), fairYes: fair };
+    const sa = settleAvg(Date.parse(m.close), now, points);
+    if (btcInfo.spot) { const fy = strat.fairYes(btcInfo.spot, btcInfo.vol, left / 3600, m, sa.avg); if (fy !== null) fair = Math.round(fy * 100); }
+    market = { ticker: m.ticker, title: m.title, target: m.floor, yes: m.yes, no: m.no, vol24: m.vol24, close: m.close, secondsLeft: Math.round(left), fairYes: fair, avgSoFar: sa.avg, avgN: sa.n };
   }
   const openMs = m ? Date.parse(m.close) - 15 * 60000 : null;
   // last 65 minutes: full detail for the newest 20, every 5th sample before that
@@ -358,5 +371,5 @@ if (process.argv[1]?.endsWith("server.js")) {
   const stale = !hist.state.finished || Date.now() - hist.state.finished > 12 * 3600 * 1000 || !hist.getSamples().some((s) => s.b); // also refetch once to add the Bitcoin prices the new strategies need
   if (stale) setTimeout(() => hist.run(), 3000);
   setInterval(() => hist.run(), 12 * 3600 * 1000);
-  startFeed(); startBrti(); botLoop(); pastLoop(); crawlLoop(); btcLoop(); btcMarketLoop(); seedTrace();
+  hist.loadBrti(); setInterval(() => { hist.saveBrti(); if (biasEma !== null) hist.setBtcBias(biasEma); }, 60000); startFeed(); startBrti(); botLoop(); pastLoop(); crawlLoop(); btcLoop(); btcMarketLoop(); seedTrace();
 }

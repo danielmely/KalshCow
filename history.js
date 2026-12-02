@@ -58,9 +58,22 @@ export async function fetchBtcMinutes(fromSec, toSec) {
   }
   return map;
 }
+// Kalshi's own index (BRTI), one reading per minute, saved as the app runs. Used in place of Coinbase wherever we have it.
+const BRFILE = path.join(process.env.DATA_DIR || "./data", "brti.json");
+export const brtiMin = new Map(); // minute start (sec) -> last BRTI price seen in that minute
+let btcBias = 0; // Coinbase minus BRTI, dollars (measured live); removed from Coinbase-only minutes
+export const setBtcBias = (x) => { if (Number.isFinite(x)) btcBias = x; };
+let curMin = 0, curVal = 0;
+export function noteBrti(p, tMs = Date.now()) {
+  const m = Math.floor(tMs / 60000) * 60;
+  if (curMin && m !== curMin && curVal > 0) { brtiMin.set(curMin, curVal); if (brtiMin.size > 5000) { const keys = [...brtiMin.keys()].sort((a, b) => a - b); for (const k of keys.slice(0, brtiMin.size - 4500)) brtiMin.delete(k); } }
+  curMin = m; curVal = p;
+}
+export function saveBrti() { try { fs.mkdirSync(path.dirname(BRFILE), { recursive: true }); fs.writeFileSync(BRFILE, JSON.stringify([...brtiMin])); } catch {} }
+export function loadBrti() { try { for (const [k, v] of JSON.parse(fs.readFileSync(BRFILE, "utf8"))) brtiMin.set(k, v); } catch {} return brtiMin.size; }
 export function buildBtc(map, closeSec) {
   const b = new Float32Array(B_LEN); let n = 0;
-  for (let k = 0; k < B_LEN; k++) { const v = map.get(closeSec - k * 60 - 60); if (v > 0) { b[k] = v; n++; } }
+  for (let k = 0; k < B_LEN; k++) { const t = closeSec - k * 60 - 60, br = brtiMin.get(t), v = br > 0 ? br : map.get(t) > 0 ? map.get(t) - btcBias : 0; if (v > 0) { b[k] = v; n++; } }
   return n >= 20 && b[1] > 0 && b[2] > 0 ? b : null;
 }
 

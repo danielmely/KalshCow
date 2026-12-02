@@ -85,6 +85,7 @@ table.ses{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px}tabl
 .cmpgo .btn{width:100%;min-height:46px;border-radius:12px;border:0;background:var(--tx);color:var(--bg);font:inherit;font-weight:700;font-size:15px;cursor:pointer}.cmpgo .btn:disabled{background:var(--soft);color:var(--mut);cursor:default}
 .scores{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:10px}.scr{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:10px 6px;text-align:center}.scr .n{font-size:30px;font-weight:800;letter-spacing:-1px;line-height:1.1}.scr .t{font-weight:700;font-size:13px;margin-top:2px}.scr .s{font-size:11px;color:var(--mut);margin-top:2px;line-height:1.2}
 .sw{display:inline-block;width:12px;height:4px;border-radius:2px;margin:0 4px 2px 8px}.rt{width:100%;border-collapse:collapse;font-size:13.5px}.rt th{text-align:right;color:var(--mut);font-weight:600;padding:4px 0}.rt td{padding:6px 0;border-top:1px solid var(--bd);text-align:right}.rt td:first-child,.rt th:first-child{text-align:left}
+.avgbox{margin-top:8px;padding:10px 12px;border-radius:12px;background:var(--soft);font-size:14px;line-height:1.45}
 .ydet{margin-top:8px}.ydet summary{font-size:13px;min-height:32px}
 h2{font-size:17px;margin:0 0 6px}
 .live{border:2px solid var(--b)}.row{display:flex;justify-content:space-between;align-items:center;gap:8px}.clock{font-variant-numeric:tabular-nums;font-size:30px;font-weight:800;letter-spacing:-1px}
@@ -144,7 +145,10 @@ let deb;$('money').addEventListener('input',()=>{chips();clearTimeout(deb);deb=s
 
 
 const erfJ=x=>{const t=1/(1+0.3275911*Math.abs(x)),y=1-(((((1.061405429*t-1.453152027)*t)+1.421413741)*t-0.284496736)*t+0.254829592)*t*Math.exp(-x*x);return x>=0?y:-y};
-function fairNow(spot,vol,secs,target){if(!(spot>0&&target>0&&vol>0))return null;const T=Math.max(secs,0.5)/31536000,sd=vol*Math.sqrt(T);return Math.round(100*0.5*(1+erfJ((Math.log(spot/target)-0.5*vol*vol*T)/sd/Math.SQRT2)))}
+// Settles on the average of the last 60 s: more than 60 s left the spread is (wait + ~20 s), inside the window part of the average is already known.
+function fairNow(spot,vol,secs,target,avg){if(!(spot>0&&target>0&&vol>0))return null;const sig2=(spot*vol)**2/31536000;let mu=spot,v;
+ if(secs>60)v=sig2*(secs-60+20);else{const r=Math.max(0,secs),e=60-r,known=avg>0?avg:spot;mu=(e*known+r*spot)/60;v=(r/60)**2*sig2*r/3}
+ if(v<1e-9)return mu>=target?100:0;return Math.round(100*0.5*(1+erfJ((mu-target)/Math.sqrt(v)/Math.SQRT2)))}
 function liveMin(){const m=S.live&&S.live.market;if(!m)return 0;const s=m.secondsLeft-(Date.now()-S.live.at)/1000;return s<=45?0:Math.min(14,Math.max(1,Math.round(s/60)))}
 
 // ---- smooth live view ----
@@ -222,8 +226,10 @@ function updateText(m,j,p,tNow,close,ser){
  setTxt('lvSpot',money2(p));
  const fresh=Date.now()-S.lastTick<2500&&(S.srcAge||0)<3000;
  if(m.target){const gap=p-m.target,up=gap>=0;setHtml('lvDelta',`<span class="${up?'up':'dn'}">${up?'▲':'▼'} $${Math.abs(gap).toFixed(2)}</span><span class="dot ${fresh?'on':''}" title="${fresh?'live':'delayed'}"></span>`)}
- const fair=fairNow(p,j.vol,left,m.target)??m.fairYes;setTxt('lvFair',fair!==null&&fair!==undefined?'Model: YES worth about '+fair+'¢':'');
- let avg='';if(left<=60&&m.target){const ws=ser.filter(t=>t[0]>=close-60000&&t[0]<=tNow);if(ws.length){const a=ws.reduce((x,t)=>x+t[1],0)/ws.length;avg=`<div class="gap ${a>=m.target?'up':'dn'}" style="font-size:14px">Final-minute average so far: $${a.toFixed(2)} (${a>=m.target?'+':'−'}$${Math.abs(a-m.target).toFixed(2)} vs target)</div>`}}
+ const wa=ser.filter(t=>t[0]>=close-60000&&t[0]<=tNow),avgS=left<=60&&wa.length>=3?wa.reduce((x,t)=>x+t[1],0)/wa.length:0;
+ const fair=fairNow(p,j.vol,left,m.target,avgS)??m.fairYes;setTxt('lvFair',fair!==null&&fair!==undefined?'Model: YES worth about '+fair+'¢':'');
+ let avg='';if(left<=60&&m.target&&avgS>0){const e=60-left,need=left>=1?(60*m.target-e*avgS)/left:null,a=avgS,win=a>=m.target;
+  avg=`<div class="avgbox"><div class="${win?'up':'dn'}" style="font-weight:700">Final-minute average so far: $${a.toFixed(2)} (${win?'+':'−'}$${Math.abs(a-m.target).toFixed(2)} vs target)</div>`+(need!=null?`<div class="small">To settle YES it needs to average at least <b>$${need.toFixed(2)}</b> over the last ${Math.round(left)} s. Right now that is ${need<=p?'<b class="up">$'+(p-need).toFixed(2)+' below</b> the price, so it has that much room':'<b class="dn">$'+(need-p).toFixed(2)+' above</b> the price, so it must rise'}.</div>`:'')+`</div>`}
  setHtml('lvAvg',avg);
  // paper-bot position profit, like the "+ $2" tag
  let pnl='';const bl=(S.bot&&S.bot.lots||[]).filter(l=>l.ticker===m.ticker);

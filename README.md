@@ -32,3 +32,11 @@ target) and **gap** (bet only when a fair-value model says the contract is worth
 Coinbase 1-minute Bitcoin prices for every market; the first refresh after this update refetches history to add them. Same honesty
 rules as before: chosen on older markets, confirmed on the newest 30%, fees and slippage included. The paper bot checks the live
 condition before each purchase.
+
+## Settlement-aware model, bias correction, Kalshi index history
+- Markets settle on the **average of the last 60 seconds** of Kalshi's index, so the fair-price model, the distance-to-target filters and the live card
+  now use that spread (and, inside the final minute, the part of the average already locked in). The card shows what Bitcoin must average over the
+  remaining seconds to settle YES.
+- The server measures how much Coinbase reads above the Kalshi index (shown in `/api/status` → `brti.bias`) and removes it when only Coinbase is available.
+- Once the Kalshi feed is connected, the server saves one index reading per minute (`DATA_DIR/brti.json`). Strategy history uses those readings wherever
+  it has them and bias-corrected Coinbase otherwise, so it gradually becomes tested on the real settlement index. Use a Railway volume for `DATA_DIR`.

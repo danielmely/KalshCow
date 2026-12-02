@@ -25,10 +25,22 @@ export function volFromB(b, k) {
   const m = r.reduce((x, y) => x + y, 0) / r.length, sd = Math.sqrt(r.reduce((x, y) => x + (y - m) ** 2, 0) / (r.length - 1));
   return Math.min(5, Math.max(0.05, sd * Math.sqrt(MIN_YEAR)));
 }
-// d = distance from target in volatility units; fair = model value of YES in cents
+// These markets settle on the AVERAGE of the last 60 seconds of Kalshi's index, not the last price. With `leftSec` seconds to go:
+// - more than 60 s left: the average is centred on today's price, and its uncertainty is the wait until the window opens plus ~20 s-equivalent for averaging
+// - 60 s or less: part of the average is already known (`avgSoFar` over the elapsed part); only the remaining seconds are uncertain
+export function settleProb({ spot, target, vol, leftSec, avgSoFar }) {
+  if (!(spot > 0 && target > 0 && vol > 0)) return null;
+  const sig2 = (spot * vol) ** 2 / (MIN_YEAR * 60); // price variance per second
+  let mu = spot, v;
+  if (leftSec > 60) v = sig2 * (leftSec - 60 + 20);
+  else { const r = Math.max(0, leftSec), e = 60 - r, known = avgSoFar > 0 ? avgSoFar : spot; mu = (e * known + r * spot) / 60; v = (r / 60) ** 2 * sig2 * (r / 3); }
+  if (v < 1e-9) return mu >= target ? 1 : 0;
+  return PhiN((mu - target) / Math.sqrt(v));
+}
+// d = distance from target in volatility units (using the averaged-settlement spread); fair = model value of YES in cents
 export function ctxOf(spot, target, vol, minutes) {
   if (!(spot > 0 && target > 0 && vol > 0 && minutes > 0)) return null;
-  const sd = vol * Math.sqrt(minutes / MIN_YEAR), d = Math.log(spot / target) / sd;
+  const sd = vol * Math.sqrt(Math.max(20, 60 * minutes - 40) / (MIN_YEAR * 60)), d = Math.log(spot / target) / sd;
   return { d, fair: 100 * PhiN(d - 0.5 * sd) };
 }
 // sp = the price (cents) of the side being bought, before slippage
@@ -221,7 +233,8 @@ export function buildStack(sorted, split, minutes, st, fraction) {
 // ---- Live matching ----
 const erf = (x) => { const t = 1 / (1 + 0.3275911 * Math.abs(x)), y = 1 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x); return x >= 0 ? y : -y; };
 const Phi = (x) => 0.5 * (1 + erf(x / Math.SQRT2));
-export function fairYes(spot, vol, hours, m) {
+export function fairYes(spot, vol, hours, m, avg) {
+  if ((m.stype === "greater" || m.stype === "greater_or_equal") && m.floor != null) return settleProb({ spot, target: m.floor, vol, leftSec: Math.max(hours * 3600, 0.5), avgSoFar: avg });
   const T = Math.max(hours, 0.01) / 8760, sd = vol * Math.sqrt(T);
   const above = (K) => Phi((Math.log(spot / K) - 0.5 * vol * vol * T) / sd);
   if ((m.stype === "greater" || m.stype === "greater_or_equal") && m.floor != null) return above(m.floor);
