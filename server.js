@@ -338,6 +338,7 @@ app.get("/api/bot", (req, res) => { const x = botFor(req); if (!x) return res.st
 app.post("/api/bot/toggle", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); x.b.setEnabled(!!(req.body && req.body.enabled)); res.json(botOut(x.b, x.id)); });
 app.post("/api/bot/settings", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); const b = req.body || {}; x.b.setSettings({ startBalance: Number(b.startBalance), dailyLossPct: Number(b.dailyLossPct) }); res.json(botOut(x.b, x.id)); });
 app.post("/api/bot/strategy", (req, res) => { const x = botFor(req); if (!x || x.id !== "custom") return res.status(x ? 403 : 404).json({}); const b = req.body || {}; x.b.setStrategy({ mode: b.mode, preset: b.preset, cfg: b.cfg }); res.json(botOut(x.b, x.id)); }); // preset bots are fixed
+app.post("/api/bot/duration", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); x.b.setDuration(req.body && req.body.days); res.json(botOut(x.b, x.id)); });
 app.post("/api/bot/reset", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); x.b.reset(Number(req.body && req.body.startBalance)); res.json(botOut(x.b, x.id)); });
 
 // ---- saved bots: whatever was set in the Custom Bot tester, kept under a name and run as its own paper bot ----

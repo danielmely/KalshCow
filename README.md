@@ -64,3 +64,6 @@ The app only learns from and trades one token's 15-minute series (Bitcoin, `KXBT
 - **Custom Bot** page: the Bot tester plus the custom paper bot (🤖 row), with every fine-tuning option (state file `bot.json`).
 - API: `GET /api/bots` returns all bots; `/api/bot*` routes take `?b=custom|trend15|trend18|trend2` (strategy edits are custom only).
 - **Save bot** (bottom of the Custom Bot page): saves everything set in the tester (kinds, minutes, bet size, price history, starting amount, fine tuning, second bet) under a name. It appears under **My saved bots** on the Preset Bots page as its own paper bot (state in `bot-<id>.json`, list in `saved.json`), where it can be run, renamed, opened back in the tester, or deleted (up to 20). A saved bot always runs exactly what was saved.
+
+## Timed paper runs
+Every card in **Preset Bots** (ready-made and saved) has a **Run for** menu: *Until I stop it* or 1–30 days. When the bot is switched on, a timed run starts; when the time is up it stops taking new bets (open bets still settle) and the card shows the result: profit/loss, trades and win rate. Turning it on again starts a fresh run. Paper money only. API: `POST /api/bot/duration?b=<id>` with `{"days": 7}` (`null` = until stopped).

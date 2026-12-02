@@ -30,7 +30,7 @@ export function cleanCfg(o = {}, base = PRESETS.trend15.cfg) {
   return { kinds: n.kinds, minutes: n.minutes, kp: n.kp, sides: n.sides, pct: n.pct, sizeMode: n.sizeMode, fixed: n.fixed, maxBet: n.maxBet, tp: n.tp, sl: n.sl, stack: { on: !!st.on, z: c(st.z, 0.1, 10, 1.8), pct: c(st.pct, 1, 100, 5) } };
 }
 export function newState(start = 100, key = "trend15") {
-  return { v: 1, mode: "preset", preset: key, cfg: cleanCfg({}, PRESETS[key].cfg), enabled: false, startBalance: start, cash: start, realized: 0, lots: [], trades: [], plans: {}, log: [], dailyLossPct: 10, day: { key: "", startEquity: start, pnl: 0, halted: false }, seq: 0 };
+  return { v: 1, mode: "preset", preset: key, cfg: cleanCfg({}, PRESETS[key].cfg), enabled: false, runDays: null, run: null, startBalance: start, cash: start, realized: 0, lots: [], trades: [], plans: {}, log: [], dailyLossPct: 10, day: { key: "", startEquity: start, pnl: 0, halted: false }, seq: 0 };
 }
 
 export function createBot({ recFor, onChange = () => {}, state = newState() }) {
@@ -39,6 +39,7 @@ export function createBot({ recFor, onChange = () => {}, state = newState() }) {
   const openCost = () => S.lots.reduce((a, l) => a + (l.contracts * l.entry) / 100 + l.fee, 0);
   const equity = () => S.cash + openCost();
 
+  const startRun = (now) => { S.run = S.runDays ? { days: S.runDays, start: now, until: now + S.runDays * 86400000, equity0: equity(), n: 0, wins: 0, done: false } : null; };
   function rollDay(now) {
     const key = new Date(now).toISOString().slice(0, 10);
     if (S.day.key !== key) S.day = { key, startEquity: equity(), pnl: 0, halted: false };
@@ -46,6 +47,7 @@ export function createBot({ recFor, onChange = () => {}, state = newState() }) {
   function closeLot(lot, now, reason, result, payout) {
     const cost = (lot.contracts * lot.entry) / 100 + lot.fee, total = lot.proceeds + payout, pnl = total - cost;
     S.cash += payout; S.realized += pnl; S.day.pnl += pnl;
+    if (S.run) { S.run.n++; if (pnl > 0) S.run.wins++; }
     S.trades.unshift({ t: now, ticker: lot.ticker, side: lot.side, minute: lot.minute, part: lot.part, contracts: lot.contracts, entry: lot.entry, cost, pnl, ret: cost ? pnl / cost : 0, reason, result, expected: lot.expected });
     if (S.trades.length > 500) S.trades.length = 500;
     S.lots = S.lots.filter((l) => l !== lot);
@@ -95,6 +97,9 @@ export function createBot({ recFor, onChange = () => {}, state = newState() }) {
 
   function step(now, mkt, results = {}) {
     rollDay(now);
+    if (S.enabled && S.run && !S.run.done && now >= S.run.until) { // a timed paper run is over: stop taking new bets (open ones still settle)
+      S.enabled = false; S.run.done = true; S.run.end = now; note(now, `Finished the ${S.run.days}-day paper run.`); onChange();
+    }
     // 1. settle finished markets
     for (const lot of [...S.lots]) {
       if (now < lot.close) continue;
@@ -195,7 +200,7 @@ export function createBot({ recFor, onChange = () => {}, state = newState() }) {
     const ex = t.filter((x) => x.expected != null), exCost = ex.reduce((a, x) => a + x.cost, 0), expected = exCost ? ex.reduce((a, x) => a + x.expected * x.cost, 0) / exCost : null;
     const plan = currentTicker ? S.plans[currentTicker] || null : null;
     return {
-      enabled: S.enabled, mode: S.mode, preset: S.preset, cfg: S.cfg, presets: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, { label: v.label, desc: v.desc, paid: !!v.paid, test: v.test }])), defaults: DEF, startBalance: S.startBalance, cash: S.cash, equity: equity(), pnl: equity() - S.startBalance, realized: S.realized,
+      enabled: S.enabled, runDays: S.runDays, run: S.run ? { days: S.run.days, start: S.run.start, until: S.run.until, done: !!S.run.done, end: S.run.end || null, n: S.run.n, winRate: S.run.n ? S.run.wins / S.run.n : null, pnl: equity() - S.run.equity0 } : null, mode: S.mode, preset: S.preset, cfg: S.cfg, presets: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, { label: v.label, desc: v.desc, paid: !!v.paid, test: v.test }])), defaults: DEF, startBalance: S.startBalance, cash: S.cash, equity: equity(), pnl: equity() - S.startBalance, realized: S.realized,
       stats: { n, wins, winRate: n ? wins / n : null, avgReturn: cost ? pnl / cost : null, expectedReturn: expected },
       lots: S.lots.map((l) => ({ ticker: l.ticker, side: l.side, contracts: l.contracts, entry: l.entry, tp: l.tp, part: l.part, close: l.close })),
       trades: t.slice(0, 12), log: S.log.slice(0, 8), plan: plan && plan.preset ? { preset: true, skip: false, bought: Object.keys(plan.placed).length } : plan ? { skip: !!plan.skip, reason: plan.reason || null, minutes: plan.minutes, side: plan.side, lo: plan.lo, hi: plan.hi, parts: plan.parts, tier: plan.tier } : null,
@@ -211,13 +216,18 @@ export function createBot({ recFor, onChange = () => {}, state = newState() }) {
       else if (cfg && typeof cfg === "object") { S.cfg = cleanCfg(cfg, S.cfg); S.preset = null; }
       S.plans = {}; onChange();
     },
-    setEnabled(v) { S.enabled = !!v; if (S.enabled) S.day.halted = S.day.halted; onChange(); },
+    setDuration(days) {
+      const d = Math.round(Number(days)); S.runDays = Number.isFinite(d) && d >= 1 ? Math.min(30, d) : null;
+      if (S.enabled) startRun(Date.now()); else if (S.run && S.run.done) S.run = null;
+      onChange();
+    },
+    setEnabled(v) { const was = S.enabled; S.enabled = !!v; if (S.enabled && !was) startRun(Date.now()); if (!S.enabled && S.run && !S.run.done) S.run = null; onChange(); },
     setSettings({ startBalance, dailyLossPct }) {
       if (Number.isFinite(dailyLossPct) && dailyLossPct >= 1 && dailyLossPct <= 100) S.dailyLossPct = dailyLossPct;
       if (Number.isFinite(startBalance) && startBalance >= 1 && startBalance <= 1e7 && S.lots.length === 0 && S.trades.length === 0) { S.startBalance = startBalance; S.cash = startBalance; S.day.startEquity = startBalance; }
       onChange();
     },
-    reset(start) { const keep = S.enabled; Object.assign(S, newState(Number.isFinite(start) && start >= 1 ? start : S.startBalance), { enabled: false, mode: S.mode, preset: S.preset, cfg: S.cfg }); void keep; onChange(); }
+    reset(start) { const keep = S.enabled; Object.assign(S, newState(Number.isFinite(start) && start >= 1 ? start : S.startBalance), { enabled: false, mode: S.mode, preset: S.preset, cfg: S.cfg, runDays: S.runDays, run: null }); void keep; onChange(); }
   };
 }
 
