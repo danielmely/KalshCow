@@ -54,11 +54,11 @@ export function buildPath(candles, closeSec) {
 }
 
 // Bitcoin 1-minute closes from Coinbase (public), used to measure how far BTC was from the target.
-export async function fetchBtcMinutes(fromSec, toSec) {
+export async function fetchBtcMinutes(fromSec, toSec, product = "BTC-USD") {
   const map = new Map(); // candle start (sec) -> close
   for (let a = Math.floor(fromSec / 60) * 60; a < toSec; a += 290 * 60) {
     const b = Math.min(a + 290 * 60, Math.ceil(toSec / 60) * 60);
-    const u = "https://api.exchange.coinbase.com/products/BTC-USD/candles?granularity=60&start=" + new Date(a * 1000).toISOString() + "&end=" + new Date(b * 1000).toISOString();
+    const u = "https://api.exchange.coinbase.com/products/" + product + "/candles?granularity=60&start=" + new Date(a * 1000).toISOString() + "&end=" + new Date(b * 1000).toISOString();
     try { const rows = await feeds.getJson(u); for (const r of rows) if (Array.isArray(r) && r[4] > 0) map.set(Number(r[0]), Number(r[4])); } catch (e) { state.warn = "Bitcoin history: " + String(e.message || e).slice(0, 120); }
     await sleep(150);
   }
@@ -251,5 +251,57 @@ export async function deepRun(days, perDay = 12) {
     }
     deep.status = "done"; deep.finished = Date.now();
   } catch (e) { deep.status = "error"; deep.error = String(e.message || e).slice(0, 200); }
+  return true;
+}
+
+// ---- Deeper history for other coins (ETH, SOL), kept apart from Bitcoin so the tester can replay any of them ----
+export const COINS = { BTC: { series: "KXBTC15M", product: "BTC-USD", label: "Bitcoin" }, ETH: { series: "KXETH15M", product: "ETH-USD", label: "Ethereum" }, SOL: { series: "KXSOL15M", product: "SOL-USD", label: "Solana" } };
+export const coinOk = (c) => Object.prototype.hasOwnProperty.call(COINS, c);
+const xs = {};
+const XS = (a) => xs[a] || (xs[a] = { samples: [], deep: { status: "idle", days: 0, phase: "", done: 0, total: 0, added: 0, started: 0, finished: 0, error: null } });
+const buildCoin = (map, closeSec) => { const b = new Float32Array(B_LEN); let n = 0; for (let k = 0; k < B_LEN; k++) { const v = map.get(closeSec - k * 60 - 60); if (v > 0) { b[k] = v; n++; } } return n >= 20 && b[1] > 0 && b[2] > 0 ? b : null; };
+const xFile = (a) => path.join(process.env.DATA_DIR || "./data", "deep-" + a + ".json");
+export const samplesFor = (a) => (a === "BTC" || !coinOk(a) ? samples : XS(a).samples);
+export const deepInfoFor = (a) => { if (a === "BTC" || !coinOk(a)) return deepInfo(); const s = XS(a); return { ...s.deep, count: s.samples.length, oldest: s.samples.length ? Math.min(...s.samples.map((x) => x.close)) * 1000 : null }; };
+export function deepExportFor(a) { if (a === "BTC" || !coinOk(a)) return deepExport(); const s = XS(a); return { v: 1, coin: a, days: s.deep.days, at: s.deep.finished || Date.now(), s: s.samples.map(encS) }; }
+export function deepImportFor(a, j, force = false) {
+  if (a === "BTC" || !coinOk(a)) return deepImport(j, force);
+  try {
+    const s = XS(a); if (!j || !Array.isArray(j.s) || (!force && s.samples.length)) return 0;
+    const rows = j.s.map(decS).map((x) => ({ ...x, asset: a })).filter((x) => x.p.length === MAX_H + 1 && x.b.length === B_LEN && x.close > 0);
+    if (!rows.length) return 0;
+    s.samples = rows; Object.assign(s.deep, { days: Number(j.days) || s.deep.days, finished: Number(j.at) || Date.now(), status: s.deep.status === "running" ? "running" : "done" });
+    return rows.length;
+  } catch { return 0; }
+}
+export function saveDeepFor(a) { if (a === "BTC" || !coinOk(a)) return saveDeep(); try { fs.mkdirSync(path.dirname(xFile(a)), { recursive: true }); fs.writeFileSync(xFile(a), JSON.stringify(deepExportFor(a))); } catch {} }
+export function loadDeepFor(a) { if (a === "BTC" || !coinOk(a)) return loadDeep(); try { return deepImportFor(a, JSON.parse(fs.readFileSync(xFile(a), "utf8"))); } catch { return 0; } }
+export async function deepRunFor(a, days, perDay = 12) {
+  if (a === "BTC" || !coinOk(a)) return deepRun(days, perDay);
+  const S = XS(a), d = S.deep; if (d.status === "running") return false;
+  days = Math.max(1, Math.min(365, Math.round(days) || 30));
+  const { series, product } = COINS[a];
+  Object.assign(d, { status: "running", days, phase: "Listing past markets", done: 0, total: 0, added: 0, started: Date.now(), finished: 0, error: null, warn: null });
+  try {
+    const byDay = new Map();
+    const { markets, warn } = await listSettled(series, Date.now() / 1000 - days * 86400, (t) => { d.phase = "Listing past markets (" + t + ")"; });
+    if (warn) d.warn = warn;
+    for (const m of markets) { const k = Math.floor(m.close / 86400); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(m); }
+    const queue = [];
+    for (const arr of byDay.values()) { arr.sort((x, y) => x.close - y.close); const n = Math.min(perDay, arr.length); for (let i = 0; i < n; i++) queue.push(arr[Math.floor(((i + 0.5) * arr.length) / n)]); }
+    d.total = queue.length; d.phase = "Reading prices"; const fresh = [];
+    const worker = async () => { for (;;) { const m = queue.shift(); if (!m) return;
+      try { const { path: p, valid } = await readPath(series, m); if (valid >= 1) fresh.push({ cat: CATEGORY, asset: a, close: m.close, won: m.won, ev: m.ev, tg: m.tg, b: null, p, deep: true }); }
+      catch (e) { d.warn = String(e.message || e).slice(0, 160); }
+      d.done++; await sleep(paceMs); } };
+    await Promise.all(Array.from({ length: 3 }, worker));
+    if (fresh.length) {
+      d.phase = "Reading " + COINS[a].label + " prices";
+      const lo = Math.min(...fresh.map((s) => s.close)) - B_LEN * 60 - 120, hi = Math.max(...fresh.map((s) => s.close)) + 60, map = await fetchBtcMinutes(lo, hi, product);
+      for (const s of fresh) s.b = buildCoin(map, s.close);
+      const ok = fresh.filter((s) => s.b); if (ok.length) S.samples = ok; d.added = ok.length; saveDeepFor(a);
+    }
+    d.status = "done"; d.finished = Date.now();
+  } catch (e) { d.status = "error"; d.error = String(e.message || e).slice(0, 200); }
   return true;
 }

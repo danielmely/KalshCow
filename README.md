@@ -73,3 +73,6 @@ The title is centered, the menu opens from a three-line button on the left, and 
 
 ## ETH paper presets
 `ETH Trend 1.5×` and `ETH Trend 1.8×` run the same Trend idea on Kalshi's 15-minute Ethereum markets (KXETH15M), using Coinbase ETH-USD for the price and a 30-minute volatility. Year-long test (12 markets a day, Coinbase prices): 1.5× won 97.1% / +4.6% per bet / worst drop about 9%; 1.8× won 98.3% / +6.0% / about 5%. Both faded somewhat across the year, so they are paper-only. Presets carry an `asset` field; `assetOf(id)` picks which market the bot is fed. `GET /api/crypto15` also returns the live ETH feed state.
+
+## Coin picker in the Bot tester
+The first choice in the tester is the coin: Bitcoin, Ethereum or Solana. Each coin has its own year of price history (`deep.json` for BTC, `deep-ETH.json`, `deep-SOL.json`), downloaded on first use and kept in `DATA_DIR`. All `/api/backtest*` routes take `coin` (`?coin=ETH`, or `coin` inside the backtest settings). A bot saved from the tester remembers its coin and runs as its own paper bot on that coin's live market (`coinLoop` feeds ETH and SOL prices and markets). The Custom Bot page's own paper bot stays Bitcoin-only.
