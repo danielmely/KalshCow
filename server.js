@@ -421,7 +421,7 @@ export function overview(samples = hist.getSamples()) {
 app.get("/api/overview", (_req, res) => res.json({ total: hist.getSamples().length, minutes: overview() }));
 app.get("/api/account", (_req, res) => res.json({ ...account, keySet: !!(process.env.KALSHI_KEY_ID && process.env.KALSHI_PRIVATE_KEY) }));
 app.get("/api/status", (_req, res) => res.json({ ...progress() }));
-app.use(express.static("public"));
+app.use(express.static("public", { maxAge: 0, setHeaders: (res) => res.set("Cache-Control", "no-cache, must-revalidate") })); // always fetch the newest page, never a cached copy
 
 // ---- Boot ----
 export { app };
