@@ -67,3 +67,6 @@ The app only learns from and trades one token's 15-minute series (Bitcoin, `KXBT
 
 ## Timed paper runs
 Every card in **Preset Bots** (ready-made and saved) has a **Run for** menu: *Until I stop it* or 1–30 days. When the bot is switched on, a timed run starts; when the time is up it stops taking new bets (open bets still settle) and the card shows the result: profit/loss, trades and win rate. Turning it on again starts a fresh run. Paper money only. API: `POST /api/bot/duration?b=<id>` with `{"days": 7}` (`null` = until stopped).
+
+## Header and Coins panel
+The title is centered, the menu opens from a three-line button on the left, and a **Coins** button on the right slides in a panel listing the other Kalshi 15-minute crypto markets (ETH, SOL, XRP, DOGE, BNB, HYPE, ADA, BCH, ZEC, TON, NEAR) with live Yes bid/ask, time left and target. Read-only for now; bots are Bitcoin-only. Server feed: `GET /api/crypto15` (refreshed every 10 s).

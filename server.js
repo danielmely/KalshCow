@@ -90,6 +90,27 @@ async function pastLoop() {
     await new Promise((r) => setTimeout(r, 20000));
   }
 }
+// Other 15-minute crypto markets on Kalshi (read-only list for the Markets menu)
+const C15 = [["ETH","Ethereum","KXETH15M"],["SOL","Solana","KXSOL15M"],["XRP","XRP","KXXRP15M"],["DOGE","Dogecoin","KXDOGE15M"],["BNB","BNB","KXBNB15M"],["HYPE","Hyperliquid","KXHYPE15M"],["ADA","Cardano","KXADA15M"],["BCH","Bitcoin Cash","KXBCH15M"],["ZEC","Zcash","KXZEC15M"],["TON","Toncoin","KXTON15M"],["NEAR","NEAR","KXNEAR15M"]];
+let c15 = { ts: 0, items: [] };
+async function crypto15Loop() {
+  for (;;) {
+    try {
+      const out = await Promise.all(C15.map(async ([sym, name, series]) => {
+        try {
+          const j = await getJson(BASE + "/markets?series_ticker=" + series + "&status=open&limit=5");
+          const m = (j.markets || []).filter((x) => x.close_time && Date.parse(x.close_time) > Date.now()).sort((a, b) => Date.parse(a.close_time) - Date.parse(b.close_time))[0];
+          if (!m) return { sym, name, series, open: false };
+          const bid = Math.round(parseFloat(m.yes_bid_dollars) * 100), ask = Math.round(parseFloat(m.yes_ask_dollars) * 100);
+          return { sym, name, series, open: true, ticker: m.ticker, target: m.floor_strike, yesBid: Number.isFinite(bid) ? bid : null, yesAsk: Number.isFinite(ask) ? ask : null, close: m.close_time };
+        } catch (e) { return { sym, name, series, open: false }; }
+      }));
+      c15 = { ts: Date.now(), items: out };
+    } catch (e) {}
+    await new Promise((r) => setTimeout(r, 10000));
+  }
+}
+app.get("/api/crypto15", (req, res) => res.json(c15));
 async function btcMarketLoop() {
   for (;;) {
     try {
@@ -459,5 +480,5 @@ if (process.argv[1]?.endsWith("server.js")) {
   // (for example Kalshi answers "too many requests"), try again until it completes.
   const loadHistory = async () => { await hist.run(); if (!hist.state.finished) setTimeout(loadHistory, 60000); };
   setTimeout(loadHistory, 3000);
-  hist.loadDeep(); hist.loadBrti(); setInterval(() => { hist.saveBrti(); if (biasEma !== null) hist.setBtcBias(biasEma); }, 60000); startFeed(); startBrti(); accountLoop(); botLoop(); pastLoop(); crawlLoop(); btcLoop(); btcMarketLoop(); seedTrace();
+  hist.loadDeep(); hist.loadBrti(); setInterval(() => { hist.saveBrti(); if (biasEma !== null) hist.setBtcBias(biasEma); }, 60000); startFeed(); startBrti(); accountLoop(); botLoop(); pastLoop(); crawlLoop(); btcLoop(); btcMarketLoop(); crypto15Loop(); seedTrace();
 }

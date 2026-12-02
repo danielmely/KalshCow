@@ -100,8 +100,10 @@ h2{font-size:17px;margin:0 0 6px}
 .live{border:2px solid var(--b)}.row{display:flex;justify-content:space-between;align-items:center;gap:8px}.clock{font-variant-numeric:tabular-nums;font-size:30px;font-weight:800;letter-spacing:-1px}
 .grid3{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}.grid3 .l{font-size:12px;color:var(--mut)}.grid3 .n{font-size:19px;font-weight:750;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .cv{display:block;width:100%;margin-top:10px}.gap{font-weight:700;margin-top:8px}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#bbb;margin:0 4px 0 2px}.dot.on{background:#0f7b43}.prices{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:8px}
+.top{display:grid!important;grid-template-columns:44px 1fr 44px;align-items:center;gap:8px}.top h1{text-align:center;margin:0;white-space:nowrap}.menub{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;width:44px;height:44px;padding:0}.menub i{display:block;width:18px;height:2px;border-radius:2px;background:var(--tx)}.mktb{width:44px;height:44px;border-radius:11px;border:1.5px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;font-size:12px;font-weight:700;cursor:pointer;padding:0;line-height:1.1}
+.drawer.r{left:auto;right:0;transform:translateX(100%);width:min(340px,90vw)}.drawerbg.on .drawer.r{transform:none}.mk{border:1px solid var(--bd);background:var(--card);border-radius:14px;padding:10px 12px;margin:0 0 8px}.mk .t{display:flex;justify-content:space-between;align-items:baseline;gap:8px}.mk b{font-size:16px}.mk .s{font-size:12.5px;color:var(--mut);margin-top:3px;font-variant-numeric:tabular-nums}.mk .p{font-weight:750;font-variant-numeric:tabular-nums}
 </style></head><body><main>
-<header class="top"><div class="lg"><button class="menub" id="btnMenu" onclick="openMenu()" aria-label="Open menu" aria-haspopup="dialog">🐮</button><h1>KalshCow</h1></div></header>
+<header class="top"><button class="menub" id="btnMenu" onclick="openMenu()" aria-label="Open menu" aria-haspopup="dialog"><i></i><i></i><i></i></button><h1>KalshCow</h1><button class="mktb" onclick="openMkts()" aria-label="Other 15-minute crypto markets" aria-haspopup="dialog">Coins</button></header>
 <section id="home" aria-label="Home"><h2 class="th">Paper-trade Kalshi Bitcoin bots</h2>
 <div class="small">Bots that trade pretend money on live 15-minute Bitcoin markets, so you can see what works before risking anything real.</div>
 <button class="card hub" onclick="openPresets()"><span class="hi">💸</span><span><b>Preset Bots</b><span class="s" id="hubP">Ready-made strategies tested on a year of real history</span></span><span class="chev" aria-hidden="true">›</span></button>
@@ -113,6 +115,11 @@ h2{font-size:17px;margin:0 0 6px}
 <div class="card small" id="how"></div>
 </div>
 </main>
+<div class="drawerbg" id="mdrawer" onclick="if(event.target===this)closeMkts()"><nav class="drawer r" role="dialog" aria-label="Other 15-minute crypto markets">
+<div class="dh"><span class="dl"><b>15-minute crypto</b></span><button class="ib" onclick="closeMkts()" aria-label="Close">✕</button></div>
+<div class="small" style="margin:0 2px 10px">Other coins Kalshi lists every 15 minutes: will the price be up? Prices are the cost of Yes. Bots are Bitcoin-only for now.</div>
+<div id="mlist"><div class="small">Loading…</div></div>
+</nav></div>
 <div class="drawerbg" id="drawer" onclick="if(event.target===this)closeMenu()"><nav class="drawer" role="dialog" aria-label="Menu">
 <div class="dh"><span class="dl">🐮 <b>KalshCow</b></span><button class="ib" onclick="closeMenu()" aria-label="Close menu">✕</button></div>
 <button class="mi balrow" id="balBtn" onclick="closeMenu();openBal()" aria-label="Account balance. Tap to change"><span class="mie">💰</span><span>Balance</span><b id="balTxt">$5</b></button>
@@ -808,6 +815,13 @@ function openLive(){S.built=null;$('lsheet').classList.add('on');document.body.s
 function closeLive(){$('lsheet').classList.remove('on');document.body.style.overflow=''}
 function openPaper(){$('psheet').classList.add('on');document.body.style.overflow='hidden';drawBot()}
 function closePaper(){$('psheet').classList.remove('on');document.body.style.overflow=$('csheet').classList.contains('on')?'hidden':''}
+let mkTimer=null;
+async function mktsLoad(){try{const j=await (await fetch('/api/crypto15')).json();const now=Date.now();
+ const f=c=>{const t=Math.max(0,Math.floor((Date.parse(c)-now)/1000));return Math.floor(t/60)+':'+String(t%60).padStart(2,'0')};
+ const x=(j.items||[]).map(m=>m.open?`<div class="mk"><div class="t"><b>${esc(m.sym)} <span class="small" style="font-weight:600">${esc(m.name)}</span></b><span class="p">${m.yesBid??'–'}¢ / ${m.yesAsk??'–'}¢</span></div><div class="s">Up in next 15 min? · ${f(m.close)} left · target $${Number(m.target).toLocaleString(undefined,{maximumFractionDigits:m.target<10?4:2})}</div></div>`:`<div class="mk"><div class="t"><b>${esc(m.sym)} <span class="small" style="font-weight:600">${esc(m.name)}</span></b><span class="small">Not open</span></div></div>`).join('');
+ setIf('mlist',x||'<div class="small">No markets right now.</div>')}catch(e){}}
+function openMkts(){$('mdrawer').classList.add('on');document.body.style.overflow='hidden';mktsLoad();clearInterval(mkTimer);mkTimer=setInterval(mktsLoad,4000)}
+function closeMkts(){$('mdrawer').classList.remove('on');document.body.style.overflow='';clearInterval(mkTimer)}
 function openMenu(){$('drawer').classList.add('on');document.body.style.overflow='hidden'}
 function closeMenu(){$('drawer').classList.remove('on');document.body.style.overflow=''}
 function closeSettings(){$('sheet').classList.remove('on');document.body.style.overflow=''}
