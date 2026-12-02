@@ -138,7 +138,7 @@ export function createBot({ recFor, onChange = () => {}, state = newState() }) {
 }
 
 export function loadState() {
-  try { const j = JSON.parse(fs.readFileSync(FILE(), "utf8")); if (j && j.v === 1) return Object.assign(newState(), j, { enabled: false }); } catch {}
+  try { const j = JSON.parse(fs.readFileSync(FILE(), "utf8")); if (j && j.v === 1) return Object.assign(newState(), j); } catch {}
   return newState();
 }
 let pending = null;
