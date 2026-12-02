@@ -553,6 +553,7 @@ function drawBot(){
  <div class="hint">Trades use live Kalshi prices: buys at the ask, sells at the bid, with fees. Results are the honest test of the strategy before any real money.</div></div></div>`);
 }
 
+const zSel=(v,fn)=>{const cur=Number.isFinite(+v)?Math.round(+v*100)/100:1.5,list=[];for(let i=10;i<=50;i++)list.push(i/10);if(!list.includes(cur))list.push(cur);list.sort((a,b)=>a-b);return `<select class="tsel" style="width:100%;max-width:none;flex:none" aria-label="Trend size in typical moves" onchange="${fn}">${list.map(z=>`<option value="${z}" ${z===cur?'selected':''}>${z.toFixed(1)}x typical move${z===1.5?' (preset)':''}</option>`).join('')}</select>`};
 // ---- paper bot: strategy chooser and fine tuning ----
 function pStrat(b){const box=$('pstrat');if(!box||!b.cfg)return;
  const a=document.activeElement;if(box.contains(a)&&(a.tagName==='INPUT'||a.tagName==='SELECT'))return;
@@ -573,7 +574,7 @@ function pStrat(b){const box=$('pstrat');if(!box||!b.cfg)return;
   x+=row('Stop loss: sell when it falls',`<div class="grid4" style="grid-template-columns:repeat(4,1fr)">${[[0,'None'],[5,'−5¢'],[10,'−10¢'],[20,'−20¢']].map(([k,l])=>chip((C.sl||0)===k,`pCfg({sl:${k}})`,l)).join('')}</div>`);
   C.kinds.forEach(kd=>{const d=D[kd]||{},o=C.kp[kd]||d,nm=(T_KINDS.find(t=>t[0]===kd)||[0,kd])[1];
    x+=`<div class="q label" style="font-weight:650;margin-top:16px">${nm}: settings</div><div class="lab" style="margin-top:6px"><span class="small">Price of the side you buy, from ¢ to ¢</span></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${num(o.lo,d.lo,`pKp('${kd}','lo',this.value)`)}${num(o.hi,d.hi,`pKp('${kd}','hi',this.value)`)}</div>`;
-   if(kd==='trend')x+=`<div class="lab" style="margin-top:8px"><span class="small">Bitcoin must be this many typical moves from the target</span></div>`+num(o.z,d.z,`pKp('trend','z',this.value)`);
+   if(kd==='trend')x+=`<div class="lab" style="margin-top:8px"><span class="small">How far from the target counts as a trend (1.0x to 5.0x typical moves)</span></div>`+zSel(o.z??d.z,`pKp('trend','z',this.value)`);
    if(kd==='gap')x+=`<div class="lab" style="margin-top:8px"><span class="small">Price must be at least this many ¢ below the model's value</span></div>`+num(o.g,d.g,`pKp('gap','g',this.value)`);
    if(kd==='flip')x+=`<div class="lab" style="margin-top:8px"><span class="small">Sell when it gains this many ¢</span></div>`+num(o.tp,d.tp,`pKp('flip','tp',this.value)`)});
   x+=`<button class="btn2" onclick="botPost('/strategy',{preset:'${Object.keys(b.presets||{})[0]}'})">Reset to the preset</button>`;
@@ -607,7 +608,7 @@ function tAdv(){const a=CFG.tA||{},c=tcfg(),chip=(on,fn,l)=>`<span class="chip $
  const kp=a.kp||{};
  c.kinds.forEach(kd=>{const d=TDEF[kd],o=kp[kd]||{},nm=T_KINDS.find(t=>t[0]===kd)[1];
   x+=`<div class="q label" style="font-weight:650;margin-top:16px">${nm}: settings</div><div class="lab" style="margin-top:6px"><span class="small">Price of the side you buy, from ¢ to ¢</span></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${num(o.lo,d.lo,`tSetK('${kd}','lo',this.value)`)}${num(o.hi,d.hi,`tSetK('${kd}','hi',this.value)`)}</div>`;
-  if(kd==='trend')x+=`<div class="lab" style="margin-top:8px"><span class="small">Bitcoin must be this many typical moves from the target</span></div>`+num(o.z,d.z,`tSetK('trend','z',this.value)`);
+  if(kd==='trend')x+=`<div class="lab" style="margin-top:8px"><span class="small">How far from the target counts as a trend (1.0x to 5.0x typical moves)</span></div>`+zSel(o.z??d.z,`tSetK('trend','z',this.value)`);
   if(kd==='gap')x+=`<div class="lab" style="margin-top:8px"><span class="small">Price must be at least this many ¢ below the model's value</span></div>`+num(o.g,d.g,`tSetK('gap','g',this.value)`)});
  x+='<button class="btn2" onclick="tReset()">Reset fine-tuning</button>';
  $('tAdv').innerHTML=x}
