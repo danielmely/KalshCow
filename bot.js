@@ -4,13 +4,25 @@
 import fs from "fs";
 import path from "path";
 import { feeC, SLIP, ctxOf, passes, filterText } from "./strategy.js";
+import { normalize, DEF, KINDS } from "./backtest.js";
 
 const FILE = () => path.join(process.env.DATA_DIR || "./data", "bot.json");
 const WINDOW = 25;           // seconds after a minute mark during which that part may still be bought
 const VOID_AFTER = 2 * 3600; // seconds after close with no result before a position is voided (cost refunded)
 
+// Ready-made strategies you can paper-trade. "trend15" came out of a 365-day sweep of real settled markets: it was positive in every
+// third of the year at 3-8 minutes left, but the edge is small (about +3% per bet after fees), so it needs a live paper test.
+export const PRESETS = {
+  trend15: { label: "Trend 1.5×", desc: "Bet the side Bitcoin is already on, only when it is at least 1.5 typical moves clear of the target. Checked at 6, 5 and 4 minutes left.",
+    cfg: { kinds: ["trend"], minutes: [6, 5, 4], kp: { trend: { z: 1.5, lo: 5, hi: 95 } }, sides: "both", pct: 5, sizeMode: "pct", fixed: 5, maxBet: 250, tp: null, sl: 0 } },
+};
+export function cleanCfg(o = {}, base = PRESETS.trend15.cfg) {
+  const kp = {}; for (const k of new Set([...Object.keys(base.kp || {}), ...Object.keys(o.kp || {})])) kp[k] = { ...(base.kp || {})[k], ...(o.kp || {})[k] };
+  const n = normalize({ ...base, ...o, kp, minutes: o.minutes ?? base.minutes });
+  return { kinds: n.kinds, minutes: n.minutes, kp: n.kp, sides: n.sides, pct: n.pct, sizeMode: n.sizeMode, fixed: n.fixed, maxBet: n.maxBet, tp: n.tp, sl: n.sl };
+}
 export function newState(start = 100) {
-  return { v: 1, enabled: false, startBalance: start, cash: start, realized: 0, lots: [], trades: [], plans: {}, log: [], dailyLossPct: 10, day: { key: "", startEquity: start, pnl: 0, halted: false }, seq: 0 };
+  return { v: 1, mode: "preset", preset: "trend15", cfg: cleanCfg(), enabled: false, startBalance: start, cash: start, realized: 0, lots: [], trades: [], plans: {}, log: [], dailyLossPct: 10, day: { key: "", startEquity: start, pnl: 0, halted: false }, seq: 0 };
 }
 
 export function createBot({ recFor, onChange = () => {}, state = newState() }) {
@@ -86,19 +98,21 @@ export function createBot({ recFor, onChange = () => {}, state = newState() }) {
     }
     if (!mkt) return;
     const left = (mkt.close - now) / 1000;
-    // 2. take profit on this market's open positions
+    // 2. take profit / stop loss on this market's open positions
     if (left > 5) for (const lot of [...S.lots]) {
-      if (lot.ticker !== mkt.ticker || lot.tp === null) continue;
+      if (lot.ticker !== mkt.ticker || (lot.tp === null && !(lot.sl > 0))) continue;
       const bid = lot.side === "yes" ? 100 - mkt.noAsk : 100 - mkt.yesAsk;
-      if (!(bid >= lot.tp)) continue;
-      const left0 = lot.contracts - lot.soldCnt, cnt = lot.half ? Math.max(1, Math.floor(lot.contracts / 2)) : left0, n = Math.min(cnt, left0);
+      const hitTp = lot.tp !== null && bid >= lot.tp, hitSl = !hitTp && lot.sl > 0 && bid <= lot.sl;
+      if (!hitTp && !hitSl) continue;
+      const left0 = lot.contracts - lot.soldCnt, cnt = hitTp && lot.half ? Math.max(1, Math.floor(lot.contracts / 2)) : left0, n = Math.min(cnt, left0);
       const money = (n * bid) / 100 - (n * feeC(bid)) / 100;
-      lot.soldCnt += n; lot.proceeds += money; S.cash += money; lot.tp = null;
-      note(now, `Sold ${n} ${lot.side.toUpperCase()} at ${bid}¢ (target hit).`);
-      if (lot.soldCnt >= lot.contracts) closeLot(lot, now, "target hit", null, 0);
+      lot.soldCnt += n; lot.proceeds += money; S.cash += money; lot.tp = null; if (hitSl) lot.sl = 0;
+      note(now, `Sold ${n} ${lot.side.toUpperCase()} at ${bid}¢ (${hitTp ? "target hit" : "stop loss"}).`);
+      if (lot.soldCnt >= lot.contracts) closeLot(lot, now, hitTp ? "target hit" : "stop loss", null, 0);
     }
     // 3. entries
     if (!S.enabled) return;
+    if (S.mode === "preset") return presetEntries(now, mkt, left);
     let plan = S.plans[mkt.ticker];
     if (!plan) {
       plan = S.plans[mkt.ticker] = decide(now, mkt);
@@ -112,28 +126,84 @@ export function createBot({ recFor, onChange = () => {}, state = newState() }) {
     }
   }
 
+  // Preset / custom strategy: at each chosen minute, every chosen kind of bet is checked once; a kind bets at most once per market.
+  function presetPick(kind, mkt, m, q, sides) {
+    const ya = mkt.yesAsk, na = mkt.noAsk; if (!(ya > 0 && ya < 100 && na > 0 && na < 100)) return null;
+    const ok = (side) => sides === "both" || sides === side, inb = (sp) => sp >= q.lo && sp <= q.hi, spOf = (side) => (side === "yes" ? ya : na) - SLIP;
+    const fav = (ya + 100 - na) / 2 >= 50 ? "yes" : "no", dog = fav === "yes" ? "no" : "yes";
+    if (kind === "favorite") return ok(fav) && inb(spOf(fav)) ? { side: fav } : null;
+    if (kind === "longshot") return ok(dog) && inb(spOf(dog)) ? { side: dog } : null;
+    if (kind === "flip") return ok(fav) && inb(spOf(fav)) ? { side: fav, tp: q.tp } : null;
+    const c = ctxOf(mkt.spot, mkt.target, mkt.vol, m); if (!c) return null;
+    if (kind === "trend") { const side = c.d >= 0 ? "yes" : "no"; return ok(side) && inb(spOf(side)) && passes({ id: "far", z: q.z }, side, c, spOf(side)) ? { side } : null; }
+    if (kind === "gap") {
+      let best = null;
+      for (const side of ["yes", "no"]) { const g = (side === "yes" ? c.fair : 100 - c.fair) - spOf(side); if (ok(side) && inb(spOf(side)) && passes({ id: "gap", g: q.g }, side, c, spOf(side)) && (!best || g > best.g)) best = { side, g }; }
+      return best;
+    }
+    return null;
+  }
+  function presetBuy(now, mkt, kind, m, pk) {
+    const C = S.cfg, ask = pk.side === "yes" ? mkt.yesAsk : mkt.noAsk, unit = (ask + feeC(ask)) / 100;
+    let stake = C.sizeMode === "fixed" ? C.fixed : (C.pct / 100) * equity(); stake = Math.min(stake, C.maxBet, S.cash);
+    const contracts = Math.floor(stake / unit);
+    if (contracts < 1) return note(now, `${KINDS[kind].label} at ${m} min: stake $${stake.toFixed(2)} is less than one contract.`);
+    const fee = (contracts * feeC(ask)) / 100, cost = (contracts * ask) / 100 + fee;
+    if (cost > S.cash + 1e-9) return note(now, `${KINDS[kind].label} at ${m} min: not enough cash.`);
+    const tpx = C.tp === null ? pk.tp || 0 : C.tp, tp = tpx && ask + tpx <= 99 ? ask + tpx : null, sl = C.sl > 0 && ask - C.sl >= 1 ? ask - C.sl : 0;
+    S.cash -= cost;
+    S.lots.push({ id: ++S.seq, ticker: mkt.ticker, close: mkt.close, side: pk.side, kind, minute: m, part: 1, contracts, entry: ask, fee, tp, sl, half: false, soldCnt: 0, proceeds: 0, expected: null, openedAt: now });
+    note(now, `Bought ${contracts} ${pk.side.toUpperCase()} at ${ask}¢ (${KINDS[kind].label}, ${m} min left).`);
+  }
+  function presetEntries(now, mkt, left) {
+    const C = S.cfg;
+    let plan = S.plans[mkt.ticker];
+    if (!plan) {
+      plan = S.plans[mkt.ticker] = { preset: true, skip: false, placed: {}, tried: {} };
+      const keys = Object.keys(S.plans); if (keys.length > 60) for (const k of keys.slice(0, keys.length - 60)) delete S.plans[k];
+    }
+    if (S.day.halted) return;
+    for (const m of C.minutes) {
+      if (!(left <= m * 60 && left >= m * 60 - WINDOW && left > 8)) continue;
+      for (const kind of C.kinds) {
+        const key = kind + "|" + m;
+        if (plan.tried[key] || plan.placed[kind] || S.lots.some((l) => l.ticker === mkt.ticker && l.kind === kind)) continue;
+        plan.tried[key] = true;
+        const pk = presetPick(kind, mkt, m, C.kp[kind], C.sides);
+        if (!pk) { note(now, `${KINDS[kind].label} at ${m} min: no bet (conditions not met).`); continue; }
+        plan.placed[kind] = true; presetBuy(now, mkt, kind, m, pk);
+      }
+    }
+  }
+
   function summary(now, currentTicker) {
     const t = S.trades, n = t.length, wins = t.filter((x) => x.pnl > 0).length, cost = t.reduce((a, x) => a + x.cost, 0), pnl = t.reduce((a, x) => a + x.pnl, 0);
-    const expected = cost ? t.reduce((a, x) => a + x.expected * x.cost, 0) / cost : null;
+    const ex = t.filter((x) => x.expected != null), exCost = ex.reduce((a, x) => a + x.cost, 0), expected = exCost ? ex.reduce((a, x) => a + x.expected * x.cost, 0) / exCost : null;
     const plan = currentTicker ? S.plans[currentTicker] || null : null;
     return {
-      enabled: S.enabled, startBalance: S.startBalance, cash: S.cash, equity: equity(), pnl: equity() - S.startBalance, realized: S.realized,
+      enabled: S.enabled, mode: S.mode, preset: S.preset, cfg: S.cfg, presets: Object.fromEntries(Object.entries(PRESETS).map(([k, v]) => [k, { label: v.label, desc: v.desc }])), defaults: DEF, startBalance: S.startBalance, cash: S.cash, equity: equity(), pnl: equity() - S.startBalance, realized: S.realized,
       stats: { n, wins, winRate: n ? wins / n : null, avgReturn: cost ? pnl / cost : null, expectedReturn: expected },
       lots: S.lots.map((l) => ({ ticker: l.ticker, side: l.side, contracts: l.contracts, entry: l.entry, tp: l.tp, part: l.part, close: l.close })),
-      trades: t.slice(0, 12), log: S.log.slice(0, 8), plan: plan ? { skip: !!plan.skip, reason: plan.reason || null, minutes: plan.minutes, side: plan.side, lo: plan.lo, hi: plan.hi, parts: plan.parts, tier: plan.tier } : null,
+      trades: t.slice(0, 12), log: S.log.slice(0, 8), plan: plan && plan.preset ? { preset: true, skip: false, bought: Object.keys(plan.placed).length } : plan ? { skip: !!plan.skip, reason: plan.reason || null, minutes: plan.minutes, side: plan.side, lo: plan.lo, hi: plan.hi, parts: plan.parts, tier: plan.tier } : null,
       day: S.day, dailyLossPct: S.dailyLossPct, now
     };
   }
 
   return {
     state: S, step, summary, equity,
+    setStrategy({ mode, preset, cfg }) {
+      if (mode === "auto" || mode === "preset") S.mode = mode;
+      if (preset && PRESETS[preset]) { S.preset = preset; S.cfg = cleanCfg({}, PRESETS[preset].cfg); S.mode = "preset"; }
+      else if (cfg && typeof cfg === "object") { S.cfg = cleanCfg(cfg, S.cfg); S.preset = null; }
+      S.plans = {}; onChange();
+    },
     setEnabled(v) { S.enabled = !!v; if (S.enabled) S.day.halted = S.day.halted; onChange(); },
     setSettings({ startBalance, dailyLossPct }) {
       if (Number.isFinite(dailyLossPct) && dailyLossPct >= 1 && dailyLossPct <= 100) S.dailyLossPct = dailyLossPct;
       if (Number.isFinite(startBalance) && startBalance >= 1 && startBalance <= 1e7 && S.lots.length === 0 && S.trades.length === 0) { S.startBalance = startBalance; S.cash = startBalance; S.day.startEquity = startBalance; }
       onChange();
     },
-    reset(start) { const keep = S.enabled; Object.assign(S, newState(Number.isFinite(start) && start >= 1 ? start : S.startBalance), { enabled: false }); void keep; onChange(); }
+    reset(start) { const keep = S.enabled; Object.assign(S, newState(Number.isFinite(start) && start >= 1 ? start : S.startBalance), { enabled: false, mode: S.mode, preset: S.preset, cfg: S.cfg }); void keep; onChange(); }
   };
 }
 

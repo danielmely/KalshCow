@@ -15,9 +15,11 @@ main{max-width:480px;margin:0 auto}
 .btl{display:flex;align-items:center;gap:6px;font-size:13px;margin:2px 2px 6px}.btl span:last-child{color:var(--mut);font-size:12px}.lvdot{width:7px;height:7px;border-radius:50%;background:var(--g);animation:pulse 1.4s infinite}@keyframes pulse{50%{opacity:.25}}.bt{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px}.bc{min-width:0;background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:9px 10px 8px}.bh{display:flex;justify-content:space-between;align-items:center;gap:4px}.bk{font-size:10px;font-weight:700;letter-spacing:.6px;text-transform:uppercase;color:var(--mut);white-space:nowrap}.bs{font-size:11px;font-weight:800;padding:2px 6px;border-radius:6px;white-space:nowrap}.bs.y{background:var(--gbg);color:var(--g)}.bs.n{background:var(--rbg);color:var(--r)}.bbig{font-size:25px;font-weight:800;letter-spacing:-.6px;font-variant-numeric:tabular-nums;margin:2px 0 0;white-space:nowrap}.bbig small{font-size:11px;font-weight:600;color:var(--mut);letter-spacing:0;margin-left:3px}.bc canvas{width:100%;height:42px;display:block;margin:2px 0}.bf{font-size:11.5px;color:var(--mut);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-variant-numeric:tabular-nums}.balbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:44px;min-width:92px;max-width:150px;padding:2px 12px;border-radius:12px;border:1.5px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;cursor:pointer;line-height:1.1}.balbtn .bl{font-size:10px;font-weight:700;letter-spacing:.8px;text-transform:uppercase;color:var(--mut)}.balbtn b{font-size:17px;font-weight:800;font-variant-numeric:tabular-nums;letter-spacing:-.3px;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .top-pad{}.top h1{margin:4px 0 2px}h1{font-size:26px;letter-spacing:-.5px}
 .icons{display:flex;gap:6px}.ib{width:44px;height:44px;border-radius:12px;border:1.5px solid var(--bd);background:var(--card);font-size:20px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
-.sheet{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:flex-end;justify-content:center;z-index:50}.sheet.on{display:flex}
-.sheet .pane{background:var(--bg);width:100%;max-width:480px;max-height:88vh;overflow:auto;border-radius:20px 20px 0 0;padding:16px 14px max(24px,env(safe-area-inset-bottom))}
-.pane .hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:6px}.pane .hd b{font-size:19px}
+.sheet{position:fixed;inset:0;background:var(--bg);display:none;z-index:50;overflow-y:auto;-webkit-overflow-scrolling:touch}.sheet.on{display:block}
+.sheet .pane{max-width:480px;margin:0 auto;min-height:100%;padding:0 14px max(28px,env(safe-area-inset-bottom))}
+.pane .hd{display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:3;background:var(--bg);margin:0 -14px 10px;padding:max(8px,env(safe-area-inset-top)) 14px 8px;border-bottom:1px solid var(--bd)}.pane .hd b{font-size:19px}
+.backb{flex:none;min-height:44px;border:1.5px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;font-size:16px;font-weight:600;border-radius:12px;padding:0 14px 0 10px;cursor:pointer;display:inline-flex;align-items:center;gap:4px}.backb i{font-style:normal;font-size:26px;line-height:1;margin-top:-3px}
+.tlink{width:100%;text-align:left;color:inherit;font:inherit;cursor:pointer}.tlink .tval{margin-left:auto}.tlink .chev{margin-left:6px}
 .seg{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-top:8px}.seg .chip{justify-content:center;padding:0 4px;min-height:42px;font-size:15px;border-radius:12px}
 .kv{display:flex;justify-content:space-between;gap:10px;padding:8px 0;border-top:1px solid var(--bd);font-size:14px}.kv:first-of-type{border-top:0}.kv span:last-child{text-align:right;font-weight:600}
 .btn2{width:100%;min-height:44px;border-radius:12px;border:1.5px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;margin-top:8px;cursor:pointer}
@@ -103,6 +105,7 @@ h2{font-size:17px;margin:0 0 6px}
 <section id="tsheet" class="on" aria-label="Bot tester"><h2 class="th">Bot tester</h2>
 <div class="small">An automatic bot that replays real past Kalshi Bitcoin 15-minute markets and trades them for you, so you can see how a kind of bet would have done. No real money.</div>
 <div id="tres"></div>
+<button class="card tcol trow tlink" id="tc_bot" onclick="openPaper()" aria-label="Open the paper bot"><span>🤖 Paper bot</span><span class="tval" id="tv_bot">Off</span><span class="chev" aria-hidden="true">›</span></button>
 <div class="card tcol trow" id="tc_hist"><span>Price history</span><select class="tsel" id="tSelHist" aria-label="Days of price history" onchange="tHistSel(this.value)"></select></div>
 <div class="card tcol trow" id="tc_amt"><span>Starting amount</span><select class="tsel" id="tSelAmt" aria-label="Starting amount" onchange="tAmtSel(this.value)"></select><div id="tAmtCustom" hidden style="flex-basis:100%"><div class="money" style="margin:6px 0 2px"><span>$</span><input id="tAmt" type="number" inputmode="decimal" min="1" aria-label="Starting amount in dollars"></div></div></div>
 <details class="card tcol" id="tc_days" data-k="days"><summary><span>Look back</span><span class="tval" id="tv_days"></span></summary><div class="grid4" id="tDays" style="grid-template-columns:repeat(5,1fr)"></div></details>
@@ -122,32 +125,32 @@ h2{font-size:17px;margin:0 0 6px}
 <div class="dh"><span class="dl">🐮 <b>KalshCow</b></span><button class="ib" onclick="closeMenu()" aria-label="Close menu">✕</button></div>
 <button class="mi balrow" id="balBtn" onclick="closeMenu();openBal()" aria-label="Account balance. Tap to change"><span class="mie">💰</span><span>Balance</span><b id="balTxt">$5</b></button>
 <button class="mi" onclick="closeMenu();openLive()"><span class="mie">🔴</span><span>LIVE</span></button>
-<button class="mi" onclick="closeMenu();openPaper()"><span class="mie">🤖</span><span>Paper bot</span></button>
 <button class="mi" onclick="closeMenu();openSettings()"><span class="mie">👤</span><span>Account &amp; settings</span></button>
 <button class="mi" onclick="toggleTheme()"><span class="mie" id="btnTheme">🌙</span><span id="themeLbl">Night mode</span></button>
 <button class="mi" onclick="closeMenu();openTester()"><span class="mie">🧪</span><span>Bot tester</span></button>
 <div class="small" style="margin:14px 6px">Live 15-minute Bitcoin markets on Kalshi. Not financial advice.</div>
 </nav></div>
-<div class="sheet" id="lsheet" onclick="if(event.target===this)closeLive()"><div class="pane" style="max-height:94vh" role="dialog" aria-label="Live Bitcoin">
-<div class="hd"><b>🔴 LIVE</b><button class="ib" onclick="closeLive()" aria-label="Close">✕</button></div>
+<div class="sheet" id="lsheet"><div class="pane" role="dialog" aria-label="Live Bitcoin">
+<div class="hd"><button class="backb" onclick="closeLive()" aria-label="Back"><i>‹</i>Back</button><b>🔴 LIVE</b></div>
 <div id="best" hidden><div class="btl"><b>Best trade right now</b><span class="lvdot"></span><span>live</span></div><div class="bt"><div class="bc" id="bcA"><div class="bh"><span class="bk">Best chance</span><span class="bs" id="bsA"></span></div><div class="bbig" id="bbA"></div><canvas id="bcvA"></canvas><div class="bf" id="bfA"></div></div><div class="bc" id="bcB"><div class="bh"><span class="bk">Biggest win</span><span class="bs" id="bsB"></span></div><div class="bbig" id="bbB"></div><canvas id="bcvB"></canvas><div class="bf" id="bfB"></div></div></div></div>
 <div id="live"></div>
 </div></div>
-<div class="sheet" id="psheet" onclick="if(event.target===this)closePaper()"><div class="pane" style="max-height:94vh" role="dialog" aria-label="Paper bot">
-<div class="hd"><b>🤖 Paper bot</b><button class="ib" onclick="closePaper()" aria-label="Close">✕</button></div>
+<div class="sheet" id="psheet"><div class="pane" role="dialog" aria-label="Paper bot">
+<div class="hd"><button class="backb" onclick="closePaper()" aria-label="Back"><i>‹</i>Back</button><b>🤖 Paper bot</b></div>
 <div class="small">Trades pretend money on live Kalshi prices, around the clock, even when this app is closed. It stays on or off exactly as you leave this switch.</div>
 <div id="bot"></div>
+<div id="pstrat"></div>
 </div></div>
-<div class="sheet" id="bsheet" onclick="if(event.target===this)closeBal()"><div class="pane" role="dialog" aria-label="Account balance">
-<div class="hd"><b>Your portfolio balance</b><button class="ib" onclick="closeBal()" aria-label="Close">✕</button></div>
+<div class="sheet" id="bsheet"><div class="pane" role="dialog" aria-label="Account balance">
+<div class="hd"><button class="backb" onclick="closeBal()" aria-label="Back"><i>‹</i>Back</button><b>Your portfolio balance</b></div>
 <div class="small">The bet size is a share of this. Enter what you have on Kalshi.</div>
 <div class="money" style="margin-top:12px"><span>$</span><input id="money" type="number" inputmode="decimal" min="1" value="5" aria-label="Portfolio balance in dollars"></div>
 <div class="grid4" id="mchips"></div>
 <div id="acct"></div>
 <button class="btn2" style="width:100%;margin-top:14px;min-height:46px" onclick="closeBal()">Done</button>
 </div></div>
-<div class="sheet" id="sheet" onclick="if(event.target===this)closeSettings()"><div class="pane" role="dialog" aria-label="Account and settings">
-<div class="hd"><b>Account &amp; settings</b><button class="ib" onclick="closeSettings()" aria-label="Close">✕</button></div>
+<div class="sheet" id="sheet"><div class="pane" role="dialog" aria-label="Account and settings">
+<div class="hd"><button class="backb" onclick="closeSettings()" aria-label="Back"><i>‹</i>Back</button><b>Account &amp; settings</b></div>
 <div class="card"><div class="q label" style="font-weight:650">Appearance</div><div class="seg" id="segTheme"></div></div>
 <div class="card"><div class="q label" style="font-weight:650">Price chart</div><div class="seg" id="segChart" style="grid-template-columns:repeat(2,1fr)"></div><div class="hint">TradingView loads its own live chart from tradingview.com (Coinbase BTC/USD, 1-minute). It does not draw the target line, so the target and distance stay in the numbers above it.</div></div>
 <div class="card"><div class="q label" style="font-weight:650">Defaults</div><div class="hint">Used when the app opens.</div>
@@ -521,7 +524,10 @@ function drawBot(){
  const b=S.bot,box=$('bot');if(!b||!box)return;
  if(box.contains(document.activeElement)&&document.activeElement.tagName==='INPUT')return; // don't clobber typing
  const p=b.plan,st=b.stats;
- let status=!b.enabled?'Off. Turn it on and it watches each 15-minute Bitcoin market and trades paper money by the strategy.':!p?'On. Waiting for the next market.':p.skip?`This market: skipping (${esc(p.reason||'no plan')}).`:`This market: buy <b>${p.side.toUpperCase()}</b> at ${p.lo}¢ to ${p.hi===100?99:p.hi-1}¢ with <b>${p.minutes} min</b> left${p.parts>1?', in '+p.parts+' parts':''}.`;
+ pStrat(b);
+ const pre=b.mode==='preset',kn=pre&&b.cfg?b.cfg.kinds.map(k=>(T_KINDS.find(t=>t[0]===k)||[0,k])[1]).join(' + '):'',mn=pre&&b.cfg?b.cfg.minutes.slice().sort((x,y)=>y-x).join(', '):'',nm=pre?(b.preset&&b.presets&&b.presets[b.preset]?b.presets[b.preset].label:'Custom'):'Automatic';
+ let status=!b.enabled?'Off. Turn it on and it watches each 15-minute Bitcoin market and trades paper money by the strategy.':pre?`On. <b>${esc(nm)}</b>: checks ${esc(kn||'no bet kinds')} at ${esc(mn)} min left in every market.${p&&p.bought?' Bought in this market.':''}`:!p?'On. Waiting for the next market.':p.skip?`This market: skipping (${esc(p.reason||'no plan')}).`:`This market: buy <b>${p.side.toUpperCase()}</b> at ${p.lo}¢ to ${p.hi===100?99:p.hi-1}¢ with <b>${p.minutes} min</b> left${p.parts>1?', in '+p.parts+' parts':''}.`;
+ const tvb=$('tv_bot');if(tvb)tvb.textContent=(b.enabled?'On':'Off')+' · '+sgn(b.pnl);
  const pnlPct=b.startBalance?b.pnl/b.startBalance:0;
  const lots=b.lots.length?`<div class="small" style="margin-top:10px"><b>Open now</b></div>`+b.lots.map(l=>`<div class="tl"><span>${l.contracts} ${l.side.toUpperCase()} at ${l.entry}¢${l.part>1?' (part '+l.part+')':''}<div class="s">${l.tp?'sell at '+l.tp+'¢':'hold to settle'} · closes ${tm(l.close)}</div></span><span></span></div>`).join(''):'';
  const tr=b.trades.length?`<div class="small" style="margin-top:10px"><b>Recent trades</b></div>`+b.trades.slice(0,8).map(t=>`<div class="tl"><span>${t.contracts} ${t.side.toUpperCase()} at ${t.entry}¢<div class="s">${tm(t.t)} · ${esc(t.reason)}${t.result?' · '+t.result.toUpperCase()+' won':''}</div></span><b class="${t.pnl>=0?'up':'dn'}">${sgn(t.pnl)}</b></div>`).join(''):'';
@@ -546,6 +552,39 @@ function drawBot(){
  <button class="btn2" onclick="if(confirm('Erase all paper trades and start over?'))botPost('/reset',{startBalance:+($('botStart').value)||100})">Reset paper account</button></div></details>
  <div class="hint">Trades use live Kalshi prices: buys at the ask, sells at the bid, with fees. Results are the honest test of the strategy before any real money.</div></div></div>`);
 }
+
+// ---- paper bot: strategy chooser and fine tuning ----
+function pStrat(b){const box=$('pstrat');if(!box||!b.cfg)return;
+ const a=document.activeElement;if(box.contains(a)&&(a.tagName==='INPUT'||a.tagName==='SELECT'))return;
+ const C=b.cfg,pre=b.mode==='preset',cur=!pre?'auto':b.preset?'preset:'+b.preset:'custom',D=b.defaults||{};
+ const chip=(on,fn,l)=>`<span class="chip ${on?'on':''}" onclick="${fn}">${l}</span>`,row=(t,body,hint)=>`<div class="q label" style="font-weight:650;margin-top:14px">${t}</div>${body}${hint?`<div class="hint">${hint}</div>`:''}`;
+ const num=(v,ph,fn)=>`<input class="mini" type="number" inputmode="decimal" value="${v===undefined||v===null?'':v}" placeholder="${ph}" onchange="${fn}">`;
+ const opts=Object.entries(b.presets||{}).map(([k,v])=>`<option value="preset:${k}" ${cur==='preset:'+k?'selected':''}>${esc(v.label)} (tested preset)</option>`).join('');
+ const desc=cur==='auto'?'The app picks a strategy on its own from the Kalshi history it has learned.':cur==='custom'?'Your own settings. Change anything below.':esc((b.presets[b.preset]||{}).desc||'');
+ let x=`<div class="card"><h2 style="margin:0 0 8px">Strategy</h2><select id="pMode" aria-label="Paper bot strategy" onchange="pMode(this.value)">${opts}<option value="custom" ${cur==='custom'?'selected':''}>Custom (my own settings)</option><option value="auto" ${cur==='auto'?'selected':''}>Automatic (the app picks)</option></select><div class="hint" style="margin-top:8px">${desc}</div>`;
+ if(pre){
+  x+=`<button class="btn2" onclick="pToTester()">Test these settings on past data</button>`;
+  x+=row('Kinds of bets',T_KINDS.map(([k,l,d])=>`<div class="tk ${C.kinds.includes(k)?'on':''}" role="checkbox" aria-checked="${C.kinds.includes(k)}" tabindex="0" onclick="pKind('${k}')"><i>${C.kinds.includes(k)?'✓':''}</i><div><b>${l}</b><div class="s">${d}</div></div></div>`).join(''));
+  x+=row('Minutes before close',`<div class="grid4" style="grid-template-columns:repeat(7,1fr)">${[1,2,3,4,5,6,7,8,9,10,11,12,13,14].map(v=>chip(C.minutes.includes(v),`pMin(${v})`,v+'m')).join('')}</div>`,'Up to 6. Each kind bets at most once per market, at the first chosen time that fits.');
+  x+=row('Which side to bet',`<div class="grid4" style="grid-template-columns:repeat(3,1fr)">${[['both','Either'],['yes','YES only'],['no','NO only']].map(([k,l])=>chip(C.sides===k,`pCfg({sides:'${k}'})`,l)).join('')}</div>`);
+  x+=row('Bet size',`<div class="grid4" style="grid-template-columns:repeat(2,1fr)">${chip(C.sizeMode==='pct',"pCfg({sizeMode:'pct'})",'% of balance')}${chip(C.sizeMode==='fixed',"pCfg({sizeMode:'fixed'})",'Fixed $ per bet')}</div>`+(C.sizeMode==='fixed'?`<div class="lab" style="margin-top:8px"><span class="small">Dollars per bet</span></div>`+num(C.fixed,'5',"pCfg({fixed:+this.value})"):`<div class="grid4" style="grid-template-columns:repeat(3,1fr);margin-top:8px">${[1,2,5,10,20,50].map(v=>chip(C.pct===v,`pCfg({pct:${v}})`,v+'%')).join('')}</div>`));
+  x+=row('Biggest single bet ($)',num(C.maxBet,'250',"pCfg({maxBet:+this.value})"),'Thin markets: a bigger order would move the price.');
+  x+=row('Sell early when it gains',`<div class="grid4" style="grid-template-columns:repeat(3,1fr)">${[[null,'Each bet’s own'],[0,'Never (hold)'],[3,'+3¢'],[6,'+6¢'],[10,'+10¢'],[20,'+20¢']].map(([k,l])=>chip(C.tp===k,`pCfg({tp:${k}})`,l)).join('')}</div>`);
+  x+=row('Stop loss: sell when it falls',`<div class="grid4" style="grid-template-columns:repeat(4,1fr)">${[[0,'None'],[5,'−5¢'],[10,'−10¢'],[20,'−20¢']].map(([k,l])=>chip((C.sl||0)===k,`pCfg({sl:${k}})`,l)).join('')}</div>`);
+  C.kinds.forEach(kd=>{const d=D[kd]||{},o=C.kp[kd]||d,nm=(T_KINDS.find(t=>t[0]===kd)||[0,kd])[1];
+   x+=`<div class="q label" style="font-weight:650;margin-top:16px">${nm}: settings</div><div class="lab" style="margin-top:6px"><span class="small">Price of the side you buy, from ¢ to ¢</span></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${num(o.lo,d.lo,`pKp('${kd}','lo',this.value)`)}${num(o.hi,d.hi,`pKp('${kd}','hi',this.value)`)}</div>`;
+   if(kd==='trend')x+=`<div class="lab" style="margin-top:8px"><span class="small">Bitcoin must be this many typical moves from the target</span></div>`+num(o.z,d.z,`pKp('trend','z',this.value)`);
+   if(kd==='gap')x+=`<div class="lab" style="margin-top:8px"><span class="small">Price must be at least this many ¢ below the model's value</span></div>`+num(o.g,d.g,`pKp('gap','g',this.value)`);
+   if(kd==='flip')x+=`<div class="lab" style="margin-top:8px"><span class="small">Sell when it gains this many ¢</span></div>`+num(o.tp,d.tp,`pKp('flip','tp',this.value)`)});
+  x+=`<button class="btn2" onclick="botPost('/strategy',{preset:'${Object.keys(b.presets||{})[0]}'})">Reset to the preset</button>`;
+ }
+ x+='</div>';setIf('pstrat',x)}
+function pMode(v){if(v==='auto')botPost('/strategy',{mode:'auto'});else if(v==='custom')botPost('/strategy',{mode:'preset',cfg:{}});else botPost('/strategy',{preset:v.slice(7)})}
+function pCfg(o){botPost('/strategy',{mode:'preset',cfg:o})}
+function pKind(k){const c=S.bot.cfg.kinds.slice(),i=c.indexOf(k);if(i>=0)c.splice(i,1);else c.push(k);pCfg({kinds:c})}
+function pMin(v){const c=S.bot.cfg.minutes.slice(),i=c.indexOf(v);if(i>=0){if(c.length>1)c.splice(i,1)}else if(c.length<6)c.push(v);else return;pCfg({minutes:c})}
+function pKp(kd,k,v){if(v==='')return;pCfg({kp:{[kd]:{[k]:+v}}})}
+function pToTester(){const C=S.bot.cfg;CFG.tKinds=C.kinds.slice();CFG.tMins=C.minutes.slice();CFG.tPct=C.pct;CFG.tA={sides:C.sides,sizeMode:C.sizeMode,fixed:C.fixed,maxBet:C.maxBet,tp:C.tp,sl:C.sl,kp:JSON.parse(JSON.stringify(C.kp))};if(C.tp===null)delete CFG.tA.tp;saveCfg();closePaper();tControls();tAdv();tGo(0);window.scrollTo(0,0)}
 
 // ---- Bot tester ----
 const T_KINDS=[['favorite','Favorite','Buy the side most likely to win (60-90¢) and hold to the end.'],['longshot','Long shot','Buy the cheap side (10-35¢) and hold. Wins rarely, pays a lot.'],['trend','Trend','Bet the side Bitcoin is already on, only when it is well clear of the target.'],['gap','Value gap','Bet only when a Bitcoin fair-value model says the price is at least 8¢ too low.'],['flip','Quick flip','Buy a near 50/50 side and sell as soon as it gains 6¢.']];

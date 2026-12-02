@@ -322,6 +322,7 @@ app.post("/api/backtest/import", express.json({ limit: "25mb" }), (req, res) => 
 app.get("/api/bot", (_req, res) => { const m = currentBtcMarket(); res.json(bot.summary(Date.now(), m && m.ticker)); });
 app.post("/api/bot/toggle", (req, res) => { bot.setEnabled(!!(req.body && req.body.enabled)); const m = currentBtcMarket(); res.json(bot.summary(Date.now(), m && m.ticker)); });
 app.post("/api/bot/settings", (req, res) => { const b = req.body || {}; bot.setSettings({ startBalance: Number(b.startBalance), dailyLossPct: Number(b.dailyLossPct) }); const m = currentBtcMarket(); res.json(bot.summary(Date.now(), m && m.ticker)); });
+app.post("/api/bot/strategy", (req, res) => { const b = req.body || {}; bot.setStrategy({ mode: b.mode, preset: b.preset, cfg: b.cfg }); const m = currentBtcMarket(); res.json(bot.summary(Date.now(), m && m.ticker)); });
 app.post("/api/bot/reset", (req, res) => { bot.reset(Number(req.body && req.body.startBalance)); res.json(bot.summary(Date.now(), null)); });
 
 // ---- API ----
