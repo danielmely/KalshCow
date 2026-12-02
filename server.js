@@ -124,8 +124,23 @@ export function compareData(now = Date.now()) {
     diff: lc && lb && now - lc[0] < 5000 && now - lb[0] < 5000 ? lc[1] - lb[1] : null, lag: lagMs(cbTicks, brTicks, now), series: { cb: dec(cbTicks), br: dec(brTicks) } };
 }
 const brtiFresh = () => Date.now() - brti.ts < 3000;
+// Railway/phone pastes often mangle a PEM (quotes, literal \n, spaces instead of line breaks, missing header). Rebuild it cleanly.
+export function normalizePem(raw) {
+  let s = String(raw || "").trim().replace(/^["']|["']$/g, "").replace(/\\n/g, "\n").replace(/\r/g, "");
+  const m = s.match(/-----BEGIN ([A-Z0-9 ]+)-----([\s\S]*?)-----END \1-----/);
+  let label = m ? m[1] : "PRIVATE KEY", body = (m ? m[2] : s).replace(/\s+/g, "");
+  if (!m && /^[A-Za-z0-9+/=]+$/.test(body) && Buffer.from(body, "base64").toString("latin1").startsWith("-----BEGIN")) return normalizePem(Buffer.from(body, "base64").toString("utf8")); // whole PEM base64-encoded
+  return "-----BEGIN " + label + "-----\n" + (body.match(/.{1,64}/g) || []).join("\n") + "\n-----END " + label + "-----\n";
+}
+export function loadKey(raw) {
+  const pem = normalizePem(raw), m = pem.match(/-----BEGIN ([A-Z0-9 ]+)-----/), body = pem.replace(/-----[A-Z0-9 ]+-----|\s/g, "");
+  const tries = [pem]; // as given, then the other common labels for the same bytes
+  for (const l of ["PRIVATE KEY", "RSA PRIVATE KEY"]) if (!m || m[1] !== l) tries.push("-----BEGIN " + l + "-----\n" + (body.match(/.{1,64}/g) || []).join("\n") + "\n-----END " + l + "-----\n");
+  let err; for (const t of tries) { try { return crypto.createPrivateKey(t); } catch (e) { err = err || e; } }
+  throw err;
+}
 export function signKalshi(pem, text) {
-  const key = crypto.createPrivateKey(pem), msg = Buffer.from(text, "utf8");
+  const key = loadKey(pem), msg = Buffer.from(text, "utf8");
   const sig = key.asymmetricKeyType === "ed25519" ? crypto.sign(null, msg, key)
     : crypto.sign("sha256", msg, { key, padding: crypto.constants.RSA_PKCS1_PSS_PADDING, saltLength: crypto.constants.RSA_PSS_SALTLEN_DIGEST });
   return sig.toString("base64");
@@ -138,12 +153,12 @@ export function _startBrti() { return startBrti(); }
 function startBrti() {
   const id = process.env.KALSHI_KEY_ID, pemRaw = process.env.KALSHI_PRIVATE_KEY;
   if (!id || !pemRaw) { brti.err = "no Kalshi key set"; return; }
-  const pem = pemRaw.replace(/\\n/g, "\n"), url = process.env.KALSHI_WS_URL || "wss://external-api-ws.kalshi.com/trade-api/ws/v2";
+  const pem = pemRaw, url = process.env.KALSHI_WS_URL || "wss://external-api-ws.kalshi.com/trade-api/ws/v2";
   let ws;
   try {
     const ts = String(Date.now()), path = new URL(url).pathname;
     ws = new WS(url, { headers: { "KALSHI-ACCESS-KEY": id, "KALSHI-ACCESS-SIGNATURE": signKalshi(pem, ts + "GET" + path), "KALSHI-ACCESS-TIMESTAMP": ts } });
-  } catch (e) { brti.err = "key problem: " + String(e.message).slice(0, 120); return; }
+  } catch (e) { brti.err = "key problem: " + String(e.message).slice(0, 120) + " (the value of KALSHI_PRIVATE_KEY is not a readable private key; length " + String(pemRaw).length + ")"; return; }
   ws.on("open", () => { brti.on = true; brti.err = null; ws.send(JSON.stringify({ id: 1, cmd: "subscribe", params: { channels: ["cfbenchmarks_value_5hz"], index_ids: ["BRTI"] } })); });
   ws.on("message", (raw) => {
     const v = parseBrti(String(raw));
