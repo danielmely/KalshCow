@@ -100,8 +100,7 @@ h2{font-size:17px;margin:0 0 6px}
 <p class="sub">Live 15-minute Bitcoin bets, and a bot that tests strategies on real past markets.</p>
 <div id="dlbar"></div>
 <div id="learn"></div>
-<div id="best" hidden><div class="btl"><b>Best trade right now</b><span class="lvdot"></span><span>live</span></div><div class="bt"><div class="bc" id="bcA"><div class="bh"><span class="bk">Best chance</span><span class="bs" id="bsA"></span></div><div class="bbig" id="bbA"></div><canvas id="bcvA"></canvas><div class="bf" id="bfA"></div></div><div class="bc" id="bcB"><div class="bh"><span class="bk">Biggest win</span><span class="bs" id="bsB"></span></div><div class="bbig" id="bbB"></div><canvas id="bcvB"></canvas><div class="bf" id="bfB"></div></div></div></div>
-<div id="live"></div>
+
 <section id="tsheet" class="on" aria-label="Bot tester"><h2 class="th">Bot tester</h2>
 <div class="small">An automatic bot that replays real past Kalshi Bitcoin 15-minute markets and trades them for you, so you can see how a kind of bet would have done. No real money.</div>
 <div id="tres"></div>
@@ -125,12 +124,18 @@ h2{font-size:17px;margin:0 0 6px}
 </main>
 <div class="drawerbg" id="drawer" onclick="if(event.target===this)closeMenu()"><nav class="drawer" role="dialog" aria-label="Menu">
 <div class="dh"><span class="dl">🐮 <b>KalshCow</b></span><button class="ib" onclick="closeMenu()" aria-label="Close menu">✕</button></div>
+<button class="mi" onclick="closeMenu();openLive()"><span class="mie">🔴</span><span>LIVE</span></button>
 <button class="mi" onclick="closeMenu();openSettings()"><span class="mie">👤</span><span>Account &amp; settings</span></button>
 <button class="mi" onclick="toggleTheme()"><span class="mie" id="btnTheme">🌙</span><span id="themeLbl">Night mode</span></button>
 <button class="mi" onclick="closeMenu();openTester()"><span class="mie">🤖</span><span>Bot tester</span></button>
 <button class="mi" onclick="closeMenu();openBal()"><span class="mie">💰</span><span>Account balance</span></button>
 <div class="small" style="margin:14px 6px">Live 15-minute Bitcoin markets on Kalshi. Not financial advice.</div>
 </nav></div>
+<div class="sheet" id="lsheet" onclick="if(event.target===this)closeLive()"><div class="pane" style="max-height:94vh" role="dialog" aria-label="Live Bitcoin">
+<div class="hd"><b>🔴 LIVE</b><button class="ib" onclick="closeLive()" aria-label="Close">✕</button></div>
+<div id="best" hidden><div class="btl"><b>Best trade right now</b><span class="lvdot"></span><span>live</span></div><div class="bt"><div class="bc" id="bcA"><div class="bh"><span class="bk">Best chance</span><span class="bs" id="bsA"></span></div><div class="bbig" id="bbA"></div><canvas id="bcvA"></canvas><div class="bf" id="bfA"></div></div><div class="bc" id="bcB"><div class="bh"><span class="bk">Biggest win</span><span class="bs" id="bsB"></span></div><div class="bbig" id="bbB"></div><canvas id="bcvB"></canvas><div class="bf" id="bfB"></div></div></div></div>
+<div id="live"></div>
+</div></div>
 <div class="sheet" id="bsheet" onclick="if(event.target===this)closeBal()"><div class="pane" role="dialog" aria-label="Account balance">
 <div class="hd"><b>Your portfolio balance</b><button class="ib" onclick="closeBal()" aria-label="Close">✕</button></div>
 <div class="small">The bet size is a share of this. Enter what you have on Kalshi.</div>
@@ -369,7 +374,7 @@ function bestDraw(tNow){
 let lastF=0,lastText=0;
 function frame(ts){
  requestAnimationFrame(frame);
- const j=S.live,m=j&&j.market;if(!m||!$('lvClock'))return;
+ const j=S.live,m=j&&j.market;if(!m||!$('lvClock')||!$('lsheet').classList.contains('on'))return;
  const dt=Math.min(0.1,(ts-(lastF||ts))/1000);lastF=ts;
  const tNow=nowS(),tr=tNow-DELAY,ser=series(),close=Date.parse(m.close),open=close-900000;
  const p=priceAt(ser,tr)??j.spot;if(!(p>0))return;
@@ -649,6 +654,8 @@ async function openSettings(){
   const row=(k,v)=>`<div class="kv"><span>${k}</span><span>${v}</span></div>`;
   $('feeds').innerHTML=row('Bitcoin price source',esc(j.btc?j.btc.src:'not connected'))+row('Kalshi index (BRTI) feed',b.fresh?'connected':b.err==='no Kalshi key set'?'no Kalshi key set':'not connected'+(b.err?' ('+esc(b.err)+')':''))+row('Past markets learned from',(j.total||0).toLocaleString())+row('History status',esc(j.status))+row('Live price feed',j.feed?(j.feed.coinbaseWs?'connected':'not connected'+(j.feed.err?' ('+esc(j.feed.err)+')':''))+(j.feed.spotAgoMs!=null?', last price '+(j.feed.spotAgoMs/1000).toFixed(1)+'s ago':''):'?')+row('Open crypto markets',(j.liveMarkets||0).toLocaleString())}
  catch(e){$('feeds').textContent='Could not load status.'}}
+function openLive(){S.built=null;$('lsheet').classList.add('on');document.body.style.overflow='hidden';lastBest=0;if(typeof drawLive==='function')drawLive()}
+function closeLive(){$('lsheet').classList.remove('on');document.body.style.overflow=''}
 function openMenu(){$('drawer').classList.add('on');document.body.style.overflow='hidden'}
 function closeMenu(){$('drawer').classList.remove('on');document.body.style.overflow=''}
 function closeSettings(){$('sheet').classList.remove('on');document.body.style.overflow=''}
