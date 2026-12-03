@@ -132,6 +132,7 @@ h2{font-size:17px;margin:0 0 6px}
 <button class="mi balrow" id="balBtn" onclick="closeMenu();openBal()" aria-label="Account balance. Tap to change"><span class="mie">💰</span><span>Balance</span><b id="balTxt">$5</b></button>
 <button class="mi" onclick="closeMenu();showBots()"><span class="mie">🤖</span><span>Bots</span></button>
 <button class="mi" onclick="closeMenu();openLive()"><span class="mie">🔴</span><span>LIVE</span></button>
+<button class="mi" onclick="closeMenu();openReal()"><span class="mie">💵</span><span>Real bot</span></button>
 <button class="mi" onclick="closeMenu();openSettings()"><span class="mie">👤</span><span>Account &amp; settings</span></button>
 <button class="mi" onclick="toggleTheme()"><span class="mie" id="btnTheme">🌙</span><span id="themeLbl">Night mode</span></button>
 <div class="small" style="margin:14px 6px">Live 15-minute Bitcoin markets on Kalshi. Not financial advice.</div>
@@ -181,6 +182,10 @@ h2{font-size:17px;margin:0 0 6px}
 <div class="grid4" id="mchips"></div>
 <div id="acct"></div>
 <button class="btn2" style="width:100%;margin-top:14px;min-height:46px" onclick="closeBal()">Done</button>
+</div></div>
+<div class="sheet" id="rsheet"><div class="pane" role="dialog" aria-label="Real bot">
+<div class="hd"><button class="backb" onclick="closeReal()" aria-label="Back"><i>‹</i>Back</button><b>Real bot 💵</b></div>
+<div id="real"><div class="small">Loading…</div></div>
 </div></div>
 <div class="sheet" id="sheet"><div class="pane" role="dialog" aria-label="Account and settings">
 <div class="hd"><button class="backb" onclick="closeSettings()" aria-label="Back"><i>‹</i>Back</button><b>Account &amp; settings</b></div>
@@ -819,6 +824,35 @@ async function admDraw(msg){const el=$('adm');if(!el)return;let st={configured:f
  el.innerHTML=st.unlocked?'<div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><span class="small"><b style="color:var(--g)">Unlocked</b> for 12 hours</span><button class="btn2" onclick="admLock()">Lock</button></div>':'<div style="display:flex;gap:8px"><input id="admPw" type="password" autocomplete="current-password" placeholder="Admin password" aria-label="Admin password" style="flex:1;min-width:0;min-height:44px" onkeydown="if(event.key===\'Enter\')admGo()"><button class="btn2" onclick="admGo()">Unlock</button></div>'+(msg?'<div class="small" style="margin-top:6px;color:var(--r)">'+esc(msg)+'</div>':'')}
 async function admGo(){const pw=$('admPw').value;try{const r=await fetch('/api/admin/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({password:pw})}),j=await r.json();if(j.ok){try{localStorage.setItem('kc_admin',j.token)}catch(e){}admDraw()}else admDraw(j.error||'Could not unlock.')}catch(e){admDraw('Could not reach the server.')}}
 function admLock(){try{localStorage.removeItem('kc_admin')}catch(e){}admDraw()}
+let realTimer=null,realCfgDirty=false;
+const money=n=>n==null?'–':(n<0?'-':'')+'$'+Math.abs(n).toFixed(2);
+async function realApi(path,body){const r=await fetch('/api/live'+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...admHdr()},body:body===undefined?undefined:JSON.stringify(body)});let j={};try{j=await r.json()}catch(e){}return {ok:r.ok,status:r.status,j}}
+async function drawReal(msg){const el=$('real');if(!el)return;const a=document.activeElement;if(a&&(a.tagName==='INPUT'||a.tagName==='SELECT')&&!msg)return;
+ const {ok,status,j}=await realApi('');
+ if(status===401){el.innerHTML='<div class="card"><div class="q label" style="font-weight:650">Locked</div><div class="small" style="margin-top:4px">Unlock the admin password first (Account &amp; settings → Admin lock).</div><button class="btn2" style="width:100%;margin-top:10px;min-height:46px" onclick="closeReal();openSettings()">Open Account &amp; settings</button></div>';return}
+ if(!ok){el.innerHTML='<div class="card"><div class="small">Could not load.</div></div>';return}
+ const on=j.armed,dis=on?'disabled':'';
+ const bots=(j.bots||[]).map(b=>`<option value="${esc(b.id)}" ${j.botId===b.id?'selected':''}>${esc(b.coin)} · ${esc(b.label)}</option>`).join('');
+ const rows=(j.orders||[]).map(o=>`<div class="kv"><span>${new Date(o.t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})} · ${esc(o.side||'').toUpperCase()} ${esc((o.ticker||'').replace(/^KX/,''))}</span><span>${o.status==='error'?'<b style="color:var(--r)">error</b>':esc(o.status||'')+' · '+(o.filled||0)+'/'+o.wanted}</span></div>`).join('')||'<div class="small">No real orders yet.</div>';
+ const evs=(j.events||[]).map(e=>`<div class="small" style="margin-top:6px"><b>${new Date(e.t).toLocaleString([],{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})}</b> · ${esc(e.msg)}</div>`).join('')||'<div class="small">Nothing yet.</div>';
+ el.innerHTML=`<div class="card" style="border-color:${on?'var(--r)':'var(--bd)'}"><div style="display:flex;align-items:center;justify-content:space-between;gap:10px"><b style="font-size:18px;color:${on?'var(--r)':'var(--mut)'}">${on?'🔴 LIVE · armed':'Off'}</b>${on?'<button class="btn2" style="min-height:44px" onclick="realArm(false)">Switch off</button>':''}</div>
+ <div class="small" style="margin-top:6px">${on?'Every time the chosen bot buys, a real order is placed on your Kalshi account.':'Nothing is traded with real money while this is off.'}</div></div>
+ <div class="card"><div class="q label" style="font-weight:650">Kalshi account</div>${j.keySet?`<div class="kv"><span>Balance</span><span>${money(j.balance)}</span></div><div class="kv"><span>Open bets (cost)</span><span>${money(j.openCost)}</span></div><div class="kv"><span>Today</span><span class="${(j.todayPnl||0)<0?'dn':'up'}">${j.todayPnl==null?'–':(j.todayPnl>=0?'+':'')+money(j.todayPnl)}</span></div>${j.error?'<div class="small" style="color:var(--r);margin-top:6px">'+esc(j.error)+'</div>':''}`:'<div class="small">No Kalshi key is set on the server.</div>'}</div>
+ <div class="card"><div class="q label" style="font-weight:650">Settings</div><div class="hint">It follows one paper bot. That bot must also be switched on in Preset Bots, because the real order is placed when it buys. Real orders are buy-only, held to the end of the market.</div>
+ <div class="lab" style="margin-top:10px"><span class="small">Bot to follow</span></div><select id="rBot" ${dis} style="width:100%;min-height:44px"><option value="">Choose a bot…</option>${bots}</select>
+ <div class="lab" style="margin-top:10px"><span class="small">Most per bet (max $${j.hard.perBetCap})</span></div><div class="money"><span>$</span><input id="rCap" type="number" inputmode="decimal" min="1" max="${j.hard.perBetCap}" value="${j.perBetCap}" ${dis}></div>
+ <div class="lab" style="margin-top:10px"><span class="small">Stop for the day if down (max $${j.hard.dailyLossLimit})</span></div><div class="money"><span>$</span><input id="rLoss" type="number" inputmode="decimal" min="1" max="${j.hard.dailyLossLimit}" value="${j.dailyLossLimit}" ${dis}></div>
+ <div class="lab" style="margin-top:10px"><span class="small">Most open at once (max $${j.hard.maxOpen})</span></div><div class="money"><span>$</span><input id="rOpen" type="number" inputmode="decimal" min="1" max="${j.hard.maxOpen}" value="${j.maxOpen}" ${dis}></div>
+ ${on?'':'<button class="btn2" style="width:100%;margin-top:12px;min-height:46px" onclick="realSave()">Save settings</button>'}${msg?'<div class="small" style="margin-top:8px;color:var(--r)">'+esc(msg)+'</div>':''}</div>
+ ${on?'':`<div class="card"><div class="q label" style="font-weight:650">Go live</div><div class="hint">This uses real money. Type GO LIVE to confirm.</div><input id="rConf" placeholder="GO LIVE" autocapitalize="characters" style="width:100%;min-height:44px;margin-top:8px;border:1px solid var(--bd);border-radius:12px;padding:0 12px;background:var(--card);color:var(--tx);font:inherit;box-sizing:border-box"><button class="btn2" style="width:100%;margin-top:10px;min-height:48px;border-color:var(--r);color:var(--r);font-weight:700" onclick="realArm(true)">Arm real bot</button></div>`}
+ <button class="btn2" style="width:100%;min-height:52px;margin-top:4px;border-color:var(--r);background:var(--rbg);color:var(--r);font-weight:800;font-size:16px" onclick="realKill()">KILL SWITCH · stop and cancel orders</button>
+ <div class="card" style="margin-top:12px"><div class="q label" style="font-weight:650;margin-bottom:4px">Real orders</div>${rows}</div>
+ <div class="card"><div class="q label" style="font-weight:650">Log</div>${evs}</div>`}
+async function realSave(){const r=await realApi('/config',{botId:$('rBot').value||null,perBetCap:Number($('rCap').value),dailyLossLimit:Number($('rLoss').value),maxOpen:Number($('rOpen').value)});drawReal(r.ok?'':(r.j.error||'Could not save.'));return r.ok}
+async function realArm(v){if(v){if(!(await realSave()))return;const r=await realApi('/arm',{armed:true,confirm:$('rConf').value.trim()});drawReal(r.ok?'':(r.j.error||'Could not arm.'))}else{await realApi('/arm',{armed:false});drawReal()}}
+async function realKill(){await realApi('/kill',{});drawReal()}
+function openReal(){$('rsheet').classList.add('on');document.body.style.overflow='hidden';drawReal();clearInterval(realTimer);realTimer=setInterval(()=>drawReal(),5000)}
+function closeReal(){$('rsheet').classList.remove('on');document.body.style.overflow='';clearInterval(realTimer)}
 async function openSettings(){
  $('defMoney').value=CFG.money;segs();chipInputs();$('sheet').classList.add('on');document.body.style.overflow='hidden';admDraw();
  try{const j=await (await fetch('/api/status')).json(),b=j.brti||{};

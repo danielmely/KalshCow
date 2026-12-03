@@ -40,7 +40,7 @@ export function newState(start = 100, key = "trend15") {
   return { v: 1, mode: "preset", preset: key, cfg: cleanCfg({}, PRESETS[key].cfg), enabled: false, runDays: null, run: null, startBalance: start, cash: start, realized: 0, lots: [], trades: [], plans: {}, log: [], dailyLossPct: 10, day: { key: "", startEquity: start, pnl: 0, halted: false }, seq: 0 };
 }
 
-export function createBot({ recFor, onChange = () => {}, state = newState() }) {
+export function createBot({ recFor, onChange = () => {}, onEntry = () => {}, state = newState() }) {
   const S = state;
   const note = (now, msg) => { S.log.unshift({ t: now, msg }); if (S.log.length > 40) S.log.length = 40; };
   const openCost = () => S.lots.reduce((a, l) => a + (l.contracts * l.entry) / 100 + l.fee, 0);
@@ -173,7 +173,7 @@ export function createBot({ recFor, onChange = () => {}, state = newState() }) {
     const tpx = C.tp === null ? pk.tp || 0 : C.tp, tp = tpx && ask + tpx <= 99 ? ask + tpx : null, sl = C.sl > 0 && ask - C.sl >= 1 ? ask - C.sl : 0;
     S.cash -= cost;
     S.lots.push({ id: ++S.seq, ticker: mkt.ticker, close: mkt.close, side: pk.side, kind, tier: key, minute: m, part: 1, contracts, entry: ask, fee, tp, sl, half: false, soldCnt: 0, proceeds: 0, expected: null, openedAt: now });
-    note(now, `Bought ${contracts} ${pk.side.toUpperCase()} at ${ask}¢ (${KINDS[kind].label}${key === "trend2" ? " 2nd bet" : ""}, ${m} min left).`);
+    note(now, `Bought ${contracts} ${pk.side.toUpperCase()} at ${ask}¢ (${KINDS[kind].label}${key === "trend2" ? " 2nd bet" : ""}, ${m} min left).`);    try { onEntry({ ticker: mkt.ticker, close: mkt.close, side: pk.side, ask, tier: key, kind, minute: m }); } catch {}
   }
   function presetEntries(now, mkt, left) {
     const C = S.cfg;
