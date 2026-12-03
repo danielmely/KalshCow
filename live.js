@@ -11,7 +11,7 @@ export function loadLive(file = FILE()) { try { return { ...fresh(), ...JSON.par
 const clamp = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 const cents = (x) => Math.round(Number(x) * 100);
 
-export function createLive({ api, getKeySet, state = loadLive(), persist = (s) => { try { fs.mkdirSync(path.dirname(FILE()), { recursive: true }); fs.writeFileSync(FILE(), JSON.stringify(s)); } catch {} }, now = () => Date.now() }) {
+export function createLive({ api, getKeySet, entitled = () => true, state = loadLive(), persist = (s) => { try { fs.mkdirSync(path.dirname(FILE()), { recursive: true }); fs.writeFileSync(FILE(), JSON.stringify(s)); } catch {} }, now = () => Date.now() }) {
   const S = state;
   const save = () => persist(S);
   const ev = (msg) => { S.events.unshift({ t: now(), msg }); S.events.length = Math.min(S.events.length, 60); save(); };
@@ -35,6 +35,7 @@ export function createLive({ api, getKeySet, state = loadLive(), persist = (s) =
   function disarm(why) { if (S.armed) { S.armed = false; ev("Real bot switched OFF: " + why); } else save(); }
   async function onEntry(botId, e) { // e: {ticker, side, ask, tier, close}
     if (!S.armed || S.botId !== botId) return { skipped: "not armed for this bot" };
+    if (!entitled()) return disarm("your subscription is not active"), { skipped: "no subscription" };
     try {
       if (!getKeySet()) return disarm("no Kalshi key"), { skipped: "no key" };
       if (!(e.close > now() + 10000)) return { skipped: "market closing" };
@@ -75,6 +76,7 @@ export function createLive({ api, getKeySet, state = loadLive(), persist = (s) =
   async function arm(confirm) {
     if (confirm !== "GO LIVE") throw new Error('Type GO LIVE to confirm.');
     if (!S.botId) throw new Error("Choose which bot to follow first.");
+    if (!entitled()) throw new Error("An active subscription is needed to go live.");
     if (!getKeySet()) throw new Error("No Kalshi key is set on the server.");
     const snap = await snapshot(); // proves the key works and starts today's loss tracking from here
     if (snap.balance < 100) throw new Error("Kalshi balance is under $1.");

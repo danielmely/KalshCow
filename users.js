@@ -70,7 +70,20 @@ export function logout(token) {
   const h = sha(token), db = load();
   for (const u of Object.values(db.users)) { const n = (u.sessions || []).length; u.sessions = (u.sessions || []).filter((s) => !same(s.h, h)); if (u.sessions.length !== n) save(); }
 }
-export function me(uid) { const u = load().users[uid]; return u ? { email: u.email, kalshiConnected: !!u.kalshi, kalshiKeyId: u.kalshi ? u.kalshi.id.slice(0, 8) + "…" : null, keysEnabled: keysEnabled() } : null; }
+// --- subscription ($4.99/month through Apple In-App Purchase) ---
+export const subRequired = () => process.env.SUBSCRIPTION_REQUIRED !== "off";
+const freeEmails = () => String(process.env.FREE_EMAILS || "").split(",").map((x) => x.trim().toLowerCase()).filter(Boolean);
+export function isSubscribed(uid, now = Date.now()) {
+  if (!subRequired()) return true;
+  const u = load().users[uid]; if (!u) return false;
+  if (freeEmails().includes(u.email)) return true; // comped accounts (you)
+  return !!(u.sub && !u.sub.revoked && u.sub.expires > now);
+}
+export function subInfo(uid) { const u = load().users[uid]; return { required: subRequired(), subscribed: isSubscribed(uid), comped: !!u && freeEmails().includes(u.email), expires: u && u.sub ? u.sub.expires : null, revoked: !!(u && u.sub && u.sub.revoked) }; }
+export function appToken(uid) { const u = load().users[uid]; if (!u) return null; if (!u.appToken) { u.appToken = crypto.randomUUID(); save(); } return u.appToken; }
+export const userByAppToken = (tok) => { const t = String(tok || "").toLowerCase(); return t ? (Object.values(load().users).find((u) => u.appToken && u.appToken.toLowerCase() === t) || {}).id || null : null; };
+export function setSub(uid, s) { const u = load().users[uid]; if (!u) return false; u.sub = { productId: s.productId, originalTransactionId: s.originalTransactionId, expires: s.expires, revoked: !!s.revoked, environment: s.environment, at: Date.now() }; save(); return true; }
+export function me(uid) { const u = load().users[uid]; return u ? { email: u.email, kalshiConnected: !!u.kalshi, kalshiKeyId: u.kalshi ? u.kalshi.id.slice(0, 8) + "…" : null, keysEnabled: keysEnabled(), sub: subInfo(uid) } : null; }
 export const allUserIds = () => Object.keys(load().users);
 
 export function checkPassword(uid, password) { const u = load().users[uid]; return !!u && same(hashPw(password, u.pw.salt).hash, u.pw.hash); }

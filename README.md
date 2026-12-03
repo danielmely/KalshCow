@@ -85,3 +85,10 @@ The **LIVE** page (the start page) is the real-money bot, and it is per user:
 - Safety (per user): off by default, typed `GO LIVE`, per-bet cap, open cap, daily loss limit (auto-off), buy-only IOC limit orders via Kalshi's V2 order endpoint (`POST /portfolio/events/orders`), kill switch, auto-off after 3 failed orders in a row. Hard ceilings: $25/bet, $100/day loss, $100 open.
 - Data lives in `DATA_DIR` (`users.json`, `live/<userId>.json`), so a **Railway Volume is required** or accounts vanish on every deploy.
 - Env: `KEY_ENC_SECRET` (required for connecting keys). `KALSHI_KEY_ID` / `KALSHI_PRIVATE_KEY` are now only the server's own read-only data key (price feed), not used for anyone's orders.
+
+### Subscription ($4.99 / month, Apple In-App Purchase)
+Arming the live bot needs an active subscription (the bot auto-disarms if it lapses or is refunded).
+- Purchase happens in the iPhone app (`ios/KalshCowStore.swift`, StoreKit 2). The app POSTs Apple's **signed transaction** to `/api/sub/apple`; `apple.js` verifies the signature and certificate chain itself (pinned Apple Root CA G3). Each account has an `appToken` used as the purchase's `appAccountToken`, so a receipt can't be shared between accounts.
+- Renewals, cancellations and refunds arrive at `/api/apple/notify` (App Store Server Notifications V2). Set that URL in App Store Connect for production and sandbox.
+- Env: `APPLE_BUNDLE_ID` (your app's bundle id), `APPLE_PRODUCT_ID` (must match the Swift `productID` and App Store Connect), `FREE_EMAILS` (comma-separated emails that never need a subscription, e.g. the owner), `SUBSCRIPTION_REQUIRED=off` (disables the gate; for testing only).
+- Web (non-iOS) users have no payment path; they see a note to subscribe in the iPhone app.

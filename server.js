@@ -6,6 +6,7 @@ import * as botmod from "./bot.js";
 import * as hist from "./history.js";
 import * as strat from "./strategy.js";
 import * as users from "./users.js";
+import * as apple from "./apple.js";
 import { createLive, loadLive } from "./live.js";
 import fs from "fs";
 import path from "path";
@@ -422,7 +423,7 @@ function liveFor(uid) {
   let c = lives.get(uid);
   if (!c) {
     const file = path.join(LIVE_DIR(), uid + ".json"), keyOf = () => { const k = users.getKalshiKey(uid); if (!k) throw new Error("No Kalshi key connected."); return { id: k.id, pem: k.pem }; };
-    c = createLive({ state: loadLive(file), persist: (st) => { try { fs.mkdirSync(LIVE_DIR(), { recursive: true }); fs.writeFileSync(file, JSON.stringify(st), { mode: 0o600 }); } catch {} }, getKeySet: () => users.hasKalshiKey(uid) && !!users.getKalshiKey(uid),
+    c = createLive({ entitled: () => users.isSubscribed(uid), state: loadLive(file), persist: (st) => { try { fs.mkdirSync(LIVE_DIR(), { recursive: true }); fs.writeFileSync(file, JSON.stringify(st), { mode: 0o600 }); } catch {} }, getKeySet: () => users.hasKalshiKey(uid) && !!users.getKalshiKey(uid),
       api: { get: (p) => kalshiReadWith(keyOf(), p), post: (p, b) => kalshiSend("POST", p, b, keyOf()), del: (p) => kalshiSend("DELETE", p, undefined, keyOf()) } });
     lives.set(uid, c);
   }
@@ -431,7 +432,7 @@ function liveFor(uid) {
 for (const uid of users.allUserIds()) liveFor(uid); // bring back everyone's saved real-bot state after a restart
 const liveBots = () => Object.keys(botmod.PRESETS).map((id) => ({ id, label: botmod.PRESETS[id].label || id, coin: assetFor(id) }));
 const wrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(409).json({ error: String(e.message || e).slice(0, 200) }); } };
-app.get("/api/live", users.requireUser, wrap(async (req, res) => res.json({ ...(await liveFor(req.uid).view()), bots: liveBots(), keysEnabled: users.keysEnabled() })));
+app.get("/api/live", users.requireUser, wrap(async (req, res) => res.json({ ...(await liveFor(req.uid).view()), bots: liveBots(), keysEnabled: users.keysEnabled(), sub: { ...users.subInfo(req.uid), appToken: users.appToken(req.uid), price: "$4.99", period: "month" } })));
 app.post("/api/live/config", users.requireUser, wrap((req, res) => { const b = req.body || {}; if (b.botId && !botmod.PRESETS[b.botId]) throw new Error("Pick one of the preset bots."); liveFor(req.uid).config(b); res.json({ ok: true }); }));
 app.post("/api/live/arm", users.requireUser, wrap(async (req, res) => {
   const c = liveFor(req.uid);
@@ -441,6 +442,20 @@ app.post("/api/live/arm", users.requireUser, wrap(async (req, res) => {
   res.json({ ok: true });
 }));
 app.post("/api/live/kill", users.requireUser, wrap(async (req, res) => res.json({ ok: true, ...(await liveFor(req.uid).kill()) })));
+// ---- subscription: Apple In-App Purchase, $4.99/month. The app sends the signed transaction; Apple also notifies us of renewals/refunds. ----
+app.post("/api/sub/apple", users.requireUser, wrap((req, res) => {
+  let sub; try { sub = apple.subscriptionFromTransaction(req.body && req.body.signedTransaction); } catch (e) { throw new Error("Could not verify that purchase: " + String(e.message || e).slice(0, 80)); }
+  if (!sub.appToken || sub.appToken !== String(users.appToken(req.uid)).toLowerCase()) throw new Error("That purchase belongs to a different account.");
+  users.setSub(req.uid, sub);
+  res.json({ ok: true, ...users.subInfo(req.uid) });
+}));
+app.post("/api/apple/notify", (req, res) => { // App Store Server Notifications V2 (set this URL in App Store Connect)
+  try {
+    const n = apple.subscriptionFromNotification(req.body && req.body.signedPayload), uid = n.sub && users.userByAppToken(n.sub.appToken);
+    if (uid) { users.setSub(uid, { ...n.sub, revoked: n.sub.revoked || ["REFUND", "REVOKE"].includes(n.type) }); const c = lives.get(uid); if (c && !users.isSubscribed(uid)) c.disarm("your subscription is not active"); }
+    res.json({ ok: true });
+  } catch (e) { res.status(400).json({ error: "invalid" }); }
+});
 // ---- accounts ----
 app.post("/api/auth/signup", (req, res) => { const r = users.signup(req.body && req.body.email, req.body && req.body.password, req.ip); res.status(r.ok ? 200 : 400).json(r); });
 app.post("/api/auth/login", (req, res) => { const r = users.login(req.body && req.body.email, req.body && req.body.password, req.ip); res.status(r.ok ? 200 : 401).json(r); });
