@@ -15,6 +15,12 @@ export function createLive({ api, getKeySet, state = loadLive(), persist = (s) =
   const S = state;
   const save = () => persist(S);
   const ev = (msg) => { S.events.unshift({ t: now(), msg }); S.events.length = Math.min(S.events.length, 60); save(); };
+  let snapCache = null; // {t, snap}: reads are cached so page refreshes never hammer Kalshi (rate limit 429)
+  async function cachedSnapshot(maxAge = 15000) {
+    if (snapCache && now() - snapCache.t < maxAge) return { snap: snapCache.snap, stale: false };
+    try { const snap = await snapshot(); snapCache = { t: now(), snap }; return { snap, stale: false }; }
+    catch (e) { if (snapCache) return { snap: snapCache.snap, stale: true }; throw e; }
+  }
   async function snapshot() { // balance + cost of open positions = what the account is worth at cost
     const bal = await api.get("/portfolio/balance"), pos = await api.get("/portfolio/positions?limit=200&count_filter=position").catch(() => ({ market_positions: [] }));
     const balance = Number.isFinite(Number(bal.balance)) ? Number(bal.balance) : cents(bal.balance_dollars);
@@ -80,7 +86,7 @@ export function createLive({ api, getKeySet, state = loadLive(), persist = (s) =
   }
   async function view() {
     const o = { armed: S.armed, botId: S.botId, perBetCap: S.perBetCap, dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, hard: HARD, keySet: !!getKeySet(), orders: S.orders.slice(0, 20), events: S.events.slice(0, 20), balance: null, openCost: null, todayPnl: null };
-    if (o.keySet) try { const snap = await snapshot(); o.balance = snap.balance / 100; o.openCost = snap.open / 100; if (S.day && S.day.key === dayKey(now())) o.todayPnl = (snap.equity - S.day.equity0) / 100; } catch (e) { o.error = String(e.message || e).slice(0, 140); }
+    if (o.keySet) try { const { snap, stale } = await cachedSnapshot(); if (stale) o.stale = true; o.balance = snap.balance / 100; o.openCost = snap.open / 100; if (S.day && S.day.key === dayKey(now())) o.todayPnl = (snap.equity - S.day.equity0) / 100; } catch (e) { o.error = String(e.message || e).slice(0, 140); }
     return o;
   }
   return { onEntry, config, arm, kill, view, disarm, state: S };

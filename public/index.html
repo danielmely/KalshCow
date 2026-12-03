@@ -851,7 +851,7 @@ async function drawReal(msg){const el=$('real');if(!el)return;const a=document.a
 async function realSave(){const r=await realApi('/config',{botId:$('rBot').value||null,perBetCap:Number($('rCap').value),dailyLossLimit:Number($('rLoss').value),maxOpen:Number($('rOpen').value)});drawReal(r.ok?'':(r.j.error||'Could not save.'));return r.ok}
 async function realArm(v){if(v){if(!(await realSave()))return;const r=await realApi('/arm',{armed:true,confirm:$('rConf').value.trim()});drawReal(r.ok?'':(r.j.error||'Could not arm.'))}else{await realApi('/arm',{armed:false});drawReal()}}
 async function realKill(){await realApi('/kill',{});drawReal()}
-function openReal(){$('rsheet').classList.add('on');document.body.style.overflow='hidden';drawReal();clearInterval(realTimer);realTimer=setInterval(()=>drawReal(),5000)}
+function openReal(){$('rsheet').classList.add('on');document.body.style.overflow='hidden';drawReal();clearInterval(realTimer);realTimer=setInterval(()=>drawReal(),15000)}
 function closeReal(){$('rsheet').classList.remove('on');document.body.style.overflow='';clearInterval(realTimer)}
 async function openSettings(){
  $('defMoney').value=CFG.money;segs();chipInputs();$('sheet').classList.add('on');document.body.style.overflow='hidden';admDraw();
