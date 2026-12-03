@@ -315,8 +315,22 @@ export const botIds = () => ["custom", ...Object.keys(botmod.PRESETS), ...saved.
 export const bots = {};
 const lives = new Map(); // userId -> that user's real-money controller (live.js)
 export function fanOut(botId, e) { for (const c of lives.values()) { if (c.state.armed && c.state.botId === botId) c.onEntry(botId, e).catch(() => {}); } }
-const mkBot = (id, state) => (bots[id] = botmod.createBot({ recFor: (n) => strat.recommend(hist.getSamples(), { minutes: n, cat: hist.CATEGORY }), state, onChange: () => botmod.saveState(bots[id].state, id), onEntry: (e) => { fanOut(id, e); } }));
+// Every closed preset trade is also appended to a file that is never trimmed, so Reports can cover any length of time (the live state keeps only the latest 500).
+const REPORT_DIR = () => path.join(process.env.DATA_DIR || "./data", "reports");
+const tkey = (x) => [x.t, x.ticker, x.part, x.side, x.contracts].join("|");
+const archiveTrade = (id, tr) => { try { fs.mkdirSync(REPORT_DIR(), { recursive: true }); fs.appendFileSync(path.join(REPORT_DIR(), id + ".ndjson"), JSON.stringify(tr) + "\n"); } catch {} };
+function readTrades(id) {
+  const seen = new Set(), out = [];
+  const add = (x) => { if (!x || !Number.isFinite(x.t)) return; const k = tkey(x); if (seen.has(k)) return; seen.add(k); out.push(x); };
+  try { for (const line of fs.readFileSync(path.join(REPORT_DIR(), id + ".ndjson"), "utf8").split("\n")) { if (line) { try { add(JSON.parse(line)); } catch {} } } } catch {}
+  for (const x of (bots[id] && bots[id].state.trades) || []) add(x); // trades from before the archive existed
+  return out.sort((a, b) => a.t - b.t);
+}
+const mkBot = (id, state) => (bots[id] = botmod.createBot({ recFor: (n) => strat.recommend(hist.getSamples(), { minutes: n, cat: hist.CATEGORY }), state, onTrade: (tr) => archiveTrade(id, tr), onChange: () => botmod.saveState(bots[id].state, id), onEntry: (e) => { fanOut(id, e); } }));
 for (const id of ["custom", ...Object.keys(botmod.PRESETS)]) mkBot(id, botmod.loadState(id));
+for (const id of Object.keys(botmod.PRESETS)) { // one-time: save the trades the bot already holds into the never-trimmed archive
+  try { const have = new Set(); try { for (const l of fs.readFileSync(path.join(REPORT_DIR(), id + ".ndjson"), "utf8").split("\n")) if (l) have.add(tkey(JSON.parse(l))); } catch {} for (const x of [...bots[id].state.trades].reverse()) if (!have.has(tkey(x))) archiveTrade(id, x); } catch {}
+}
 const mkSaved = (m) => { const st = botmod.loadState(m.id); st.mode = "preset"; st.preset = null; st.cfg = botmod.cleanCfg(m.tester, {}); return mkBot(m.id, st); }; // a saved bot always runs exactly what was saved
 for (const m of saved) mkSaved(m);
 export const bot = bots.custom;
@@ -505,6 +519,29 @@ app.get("/api/backtest/export", (req, res) => res.json(hist.deepExportFor(coinOf
 app.post("/api/backtest/import", express.json({ limit: "25mb" }), (req, res) => { const c = coinOf(req); res.json({ imported: hist.deepImportFor(c, req.body), ...hist.deepInfoFor(c) }); });
 const botFor = (req) => { const id = String((req.query && req.query.b) || (req.body && req.body.b) || "custom"); return bots[id] ? { id, b: bots[id] } : null; };
 const botOut = (b, id) => { const a = assetFor(id), m = a === "BTC" ? currentBtcMarket() : currentCoinMarket(a), o = b.summary(Date.now(), m && m.ticker), s = saved.find((x) => x.id === id); if (s) o.meta = { saved: true, name: s.name, tester: s.tester, test: s.test, created: s.created }; return o; };
+// ---- Reports: totals and every trade for the preset bots over any date range ----
+app.get("/api/report", (req, res) => {
+  const from = Number(req.query.from) || 0, to = Number(req.query.to) || Date.now() + 86400000, tz = Number(req.query.tz) || 0; // tz = minutes behind UTC, like Date.getTimezoneOffset()
+  const day = (t) => new Date(t - tz * 60000).toISOString().slice(0, 10);
+  const out = { from, to, generated: Date.now(), bots: [], totals: null, daily: [], trades: [] }, dmap = {};
+  for (const id of Object.keys(botmod.PRESETS)) {
+    const label = botmod.PRESETS[id].label || id, coin = assetFor(id);
+    const t = readTrades(id).filter((x) => x.t >= from && x.t <= to);
+    const wins = t.filter((x) => x.pnl > 0), loss = t.filter((x) => x.pnl <= 0), pnl = t.reduce((a, x) => a + x.pnl, 0), cost = t.reduce((a, x) => a + x.cost, 0);
+    const sum = (a) => a.reduce((q, x) => q + x.pnl, 0);
+    out.bots.push({ id, label, coin, trades: t.length, wins: wins.length, losses: loss.length, winRate: t.length ? wins.length / t.length : null, pnl, wagered: cost, roi: cost ? pnl / cost : null, avgWin: wins.length ? sum(wins) / wins.length : null, avgLoss: loss.length ? sum(loss) / loss.length : null, best: t.length ? Math.max(...t.map((x) => x.pnl)) : null, worst: t.length ? Math.min(...t.map((x) => x.pnl)) : null, first: t.length ? t[0].t : null, last: t.length ? t[t.length - 1].t : null });
+    for (const x of t) {
+      const k = day(x.t) + "|" + id, d = dmap[k] || (dmap[k] = { date: day(x.t), id, label, coin, trades: 0, wins: 0, pnl: 0 });
+      d.trades++; if (x.pnl > 0) d.wins++; d.pnl += x.pnl;
+      out.trades.push({ ...x, id, label, coin });
+    }
+  }
+  out.daily = Object.values(dmap).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
+  out.trades.sort((a, b) => a.t - b.t);
+  const B = out.bots, n = B.reduce((a, b) => a + b.trades, 0), w = B.reduce((a, b) => a + b.wins, 0), c = B.reduce((a, b) => a + b.wagered, 0), p = B.reduce((a, b) => a + b.pnl, 0);
+  out.totals = { trades: n, wins: w, losses: n - w, winRate: n ? w / n : null, pnl: p, wagered: c, roi: c ? p / c : null };
+  res.json(out);
+});
 app.get("/api/bots", (_req, res) => res.json(Object.fromEntries(botIds().map((id) => [id, botOut(bots[id], id)]))));
 app.get("/api/bot", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); res.json(botOut(x.b, x.id)); });
 app.post("/api/bot/toggle", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); x.b.setEnabled(!!(req.body && req.body.enabled)); res.json(botOut(x.b, x.id)); });

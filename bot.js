@@ -40,7 +40,7 @@ export function newState(start = 100, key = "trend15") {
   return { v: 1, mode: "preset", preset: key, cfg: cleanCfg({}, PRESETS[key].cfg), enabled: false, runDays: null, run: null, startBalance: start, cash: start, realized: 0, lots: [], trades: [], plans: {}, log: [], dailyLossPct: 10, day: { key: "", startEquity: start, pnl: 0, halted: false }, seq: 0 };
 }
 
-export function createBot({ recFor, onChange = () => {}, onEntry = () => {}, state = newState() }) {
+export function createBot({ recFor, onChange = () => {}, onEntry = () => {}, onTrade = () => {}, state = newState() }) {
   const S = state;
   const note = (now, msg) => { S.log.unshift({ t: now, msg }); if (S.log.length > 40) S.log.length = 40; };
   const openCost = () => S.lots.reduce((a, l) => a + (l.contracts * l.entry) / 100 + l.fee, 0);
@@ -55,7 +55,8 @@ export function createBot({ recFor, onChange = () => {}, onEntry = () => {}, sta
     const cost = (lot.contracts * lot.entry) / 100 + lot.fee, total = lot.proceeds + payout, pnl = total - cost;
     S.cash += payout; S.realized += pnl; S.day.pnl += pnl;
     if (S.run) { S.run.n++; if (pnl > 0) S.run.wins++; }
-    S.trades.unshift({ t: now, ticker: lot.ticker, side: lot.side, minute: lot.minute, part: lot.part, contracts: lot.contracts, entry: lot.entry, cost, pnl, ret: cost ? pnl / cost : 0, reason, result, expected: lot.expected });
+    const tr = { t: now, ticker: lot.ticker, side: lot.side, minute: lot.minute, part: lot.part, contracts: lot.contracts, entry: lot.entry, cost, pnl, ret: cost ? pnl / cost : 0, reason, result, expected: lot.expected };
+    S.trades.unshift(tr); try { onTrade(tr); } catch {}
     if (S.trades.length > 500) S.trades.length = 500;
     S.lots = S.lots.filter((l) => l !== lot);
     const limit = (S.day.startEquity * S.dailyLossPct) / 100;

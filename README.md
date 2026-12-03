@@ -98,3 +98,6 @@ Arming the live bot needs an active subscription (the bot auto-disarms if it lap
 - Env: `STRIPE_SECRET_KEY` (sk_live_… or sk_test_…), `STRIPE_WEBHOOK_SECRET` (whsec_…), optional `PUBLIC_URL` (e.g. https://kalshcow-production.up.railway.app).
 - Stripe webhook: endpoint `https://<host>/api/stripe/webhook`, events `customer.subscription.created`, `.updated`, `.deleted`. The signature is verified on the raw body; the subscription carries the user id in its metadata.
 - Inside the iPhone app with StoreKit installed, the Apple purchase is used instead (Apple does not allow outside payment links for digital subscriptions in App Store apps).
+
+### Reports
+Bots menu → **Reports 📈**: pick dates (Today / 7 days / 30 days / All time or custom), see totals per preset bot, and download CSVs (totals by bot, day by day, every trade) or copy everything. Every closed preset trade is also appended to `DATA_DIR/reports/<bot>.ndjson`, which is never trimmed (a bot's own state keeps only the latest 500), so reports can go back to when this shipped. Needs the `/data` Volume to survive redeploys. API: `GET /api/report?from=<ms>&to=<ms>&tz=<minutes>`.
