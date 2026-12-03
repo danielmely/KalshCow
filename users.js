@@ -119,3 +119,6 @@ export function clearKalshiKey(uid) { const u = load().users[uid]; if (u && u.ka
 
 export const stripeCustomer = (uid) => { const u = load().users[uid]; return u && u.sub && u.sub.customerId || null; };
 export const emailOf = (uid) => { const u = load().users[uid]; return u ? u.email : null; };
+
+// The owner (a comped email) may follow their own Custom and saved bots on the LIVE page; everyone else follows the ready-made presets.
+export const isOwner = (uid) => { const u = load().users[uid]; return !!u && freeEmails().includes(u.email); };

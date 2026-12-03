@@ -447,10 +447,14 @@ function liveFor(uid) {
   return c;
 }
 for (const uid of users.allUserIds()) liveFor(uid); // bring back everyone's saved real-bot state after a restart
-const liveBots = () => Object.keys(botmod.PRESETS).map((id) => ({ id, label: botmod.PRESETS[id].label || id, coin: assetFor(id) }));
+const liveBots = (uid) => [
+  ...Object.keys(botmod.PRESETS).map((id) => ({ id, label: botmod.PRESETS[id].label || id, coin: assetFor(id) })),
+  ...(uid && users.isOwner(uid) ? [{ id: "custom", label: "My Custom bot", coin: assetFor("custom") }, ...saved.map((m) => ({ id: m.id, label: "Saved: " + m.name, coin: assetFor(m.id) }))] : []),
+];
+const followable = (uid, id) => !!botmod.PRESETS[id] || (users.isOwner(uid) && (id === "custom" || saved.some((m) => m.id === id)));
 const wrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(409).json({ error: String(e.message || e).slice(0, 200) }); } };
-app.get("/api/live", users.requireUser, wrap(async (req, res) => res.json({ ...(await liveFor(req.uid).view()), bots: liveBots(), keysEnabled: users.keysEnabled(), sub: { ...users.subInfo(req.uid), appToken: users.appToken(req.uid), price: "$4.99", period: "month", stripe: stripe.enabled() } })));
-app.post("/api/live/config", users.requireUser, wrap((req, res) => { const b = req.body || {}; if (b.botId && !botmod.PRESETS[b.botId]) throw new Error("Pick one of the preset bots."); liveFor(req.uid).config(b); res.json({ ok: true }); }));
+app.get("/api/live", users.requireUser, wrap(async (req, res) => res.json({ ...(await liveFor(req.uid).view()), bots: liveBots(req.uid), keysEnabled: users.keysEnabled(), sub: { ...users.subInfo(req.uid), appToken: users.appToken(req.uid), price: "$4.99", period: "month", stripe: stripe.enabled() } })));
+app.post("/api/live/config", users.requireUser, wrap((req, res) => { const b = req.body || {}; if (b.botId && !followable(req.uid, b.botId)) throw new Error("Pick one of the bots in the list."); liveFor(req.uid).config(b); res.json({ ok: true }); }));
 app.post("/api/live/arm", users.requireUser, wrap(async (req, res) => {
   const c = liveFor(req.uid);
   if (req.body && req.body.armed === false) { c.disarm("switched off by you"); return res.json({ ok: true }); }

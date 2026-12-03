@@ -109,3 +109,6 @@ Bots menu → **Reports 📈**: pick dates (Today / 7 days / 30 days / All time 
 
 ### Name
 The app is called **KashSniper**. A few internal identifiers still use the old name on purpose, because changing them would wipe saved data: the key-encryption salt in `users.js`, the browser storage keys `kalshcow` / `kalshcow_deep`, and the old Railway host name `kalshcow-production`, which no longer exists (the app now lives at kashsniper-beta.up.railway.app).
+
+### Following your own bots on LIVE
+Owner accounts (emails in `FREE_EMAILS`) also see **My Custom bot** and **Saved: …** bots in the LIVE "Bot to follow" list. Everyone else sees only the ready-made presets, because Custom and saved bots are shared server-wide and belong to the owner.
