@@ -118,3 +118,6 @@ The side menu now starts with your live Kalshi balance (refreshes every 20 secon
 
 ## Logo
 `public/logo.png` (transparent). Every page header shows "Kash", the logo, then "Sniper".
+
+## Notifications
+Settings has a Notifications card with three switches (Market entered, Trade won, Trade lost) and a choice between all running bots or only the bot you follow live. Alerts appear as banners inside the app. On iPhone, add `ios/KashSniperNotify.swift` (instructions at the top of the file) and they become real iOS notifications. They fire while the app is running; alerts while it is fully closed would need Apple push (APNs) and a server change. The page only watches changes after it opens, so it never replays old trades.
