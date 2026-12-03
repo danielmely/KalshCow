@@ -93,6 +93,26 @@ export function month(ym) { // "YYYY-MM" -> all events that month, sorted
   rows.sort((a, b) => a.d.localeCompare(b.d) || (a.t || "").localeCompare(b.t || "") || rank[a.impact] - rank[b.impact]);
   const all = [...Object.values(store.events), ...Object.values(store.official || {})], dsAll = all.map((e) => e.d).sort();
   const ds = Object.values(store.events).map((e) => e.d).sort();
-  return { events: rows, feedFrom: ds[0] || null, feedTo: ds[ds.length - 1] || null, officialTo: dsAll[dsAll.length - 1] || null, updated: store.updated };
+  return { events: rows, lastCheck: store.lastCheck || null, nextCheck: nextMidnightET(), feedFrom: ds[0] || null, feedTo: ds[ds.length - 1] || null, officialTo: dsAll[dsAll.length - 1] || null, updated: store.updated };
 }
-export function start() { load(); const go = () => refresh().catch(() => {}); go(); setInterval(go, 30 * 60 * 1000).unref?.(); }
+// Next 12:00 AM US Eastern (EST or EDT, whichever applies that night) after `now`, as a UTC millisecond time.
+export function nextMidnightET(now = Date.now()) {
+  const [y, m, d] = etParts(now).d.split("-").map(Number);
+  for (const utcHour of [5, 4]) { // 05:00 UTC = midnight EST, 04:00 UTC = midnight EDT
+    const ms = Date.UTC(y, m - 1, d + 1, utcHour, 0, 0);
+    if (etParts(ms).t === "00:00" && ms > now) return ms;
+  }
+  return now + 24 * 3600000; // unreachable in practice
+}
+// Check for new events at startup and then every new day at 12:00 AM Eastern. If a check gets nothing (site down), retry every hour until it works.
+export function start({ clock = () => Date.now(), refreshFn = refresh, setT = setTimeout } = {}) {
+  load();
+  const run = async (why) => {
+    let ok = false;
+    try { const r = await refreshFn(); ok = r.got > 0; } catch {}
+    store.lastCheck = clock(); store.lastCheckWhy = why;
+    if (!ok) { setT(() => run("retry"), 3600000).unref?.(); }
+  };
+  const arm = () => { const wait = Math.max(1000, nextMidnightET(clock()) - clock()); setT(() => { run("daily 12:00 AM ET"); arm(); }, wait).unref?.(); };
+  run("startup"); arm();
+}

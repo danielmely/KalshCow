@@ -1071,13 +1071,15 @@ function ntCheck(bots){
   if(x.length&&ntOn('nLoss'))notify('l','Trade lost · '+name,'−'+m(sum(x))+(x.length>1?' ('+x.length+' trades)':''))}}
 
 // ---- economic calendar ----
-const CAL={ym:null,sel:null,data:{}};
+const CAL={ym:null,sel:null,data:{},day:null};
 const calYM=(y,m)=>y+'-'+String(m+1).padStart(2,'0');
 const todayET=()=>new Date(Date.now()-5*3600000).toISOString().slice(0,10);
-function openCal(){const t=todayET();if(!CAL.ym){CAL.ym=t.slice(0,7);CAL.sel=t}$('casheet').classList.add('on');document.body.style.overflow='hidden';calLoad()}
+function openCal(){const t=todayET();CAL.day=t;if(!CAL.ym){CAL.ym=t.slice(0,7);CAL.sel=t}$('casheet').classList.add('on');document.body.style.overflow='hidden';calLoad()}
 function closeCal(){$('casheet').classList.remove('on');document.body.style.overflow=''}
 function calMove(d){let [y,m]=CAL.ym.split('-').map(Number);m+=d-1;y+=Math.floor(m/12);m=((m%12)+12)%12;CAL.ym=calYM(y,m);CAL.sel=CAL.ym===todayET().slice(0,7)?todayET():CAL.ym+'-01';calLoad()}
 async function calLoad(){const ym=CAL.ym;calDraw();try{const j=await (await fetch('/api/calendar?month='+ym)).json();CAL.data[ym]=j;if(ym===CAL.ym)calDraw()}catch(e){if(ym===CAL.ym)$('calNote').textContent='Could not load the calendar. Check your connection.'}}
+// a new day (US Eastern) starts: jump back to today and reload the schedule the server refreshed at 12:00 AM
+setInterval(()=>{const t=todayET();if(CAL.day&&t!==CAL.day){CAL.day=t;CAL.data={};CAL.ym=t.slice(0,7);CAL.sel=t;if($('casheet').classList.contains('on'))calLoad()}},30000);
 function calDraw(){const ym=CAL.ym,[y,m]=ym.split('-').map(Number),first=new Date(Date.UTC(y,m-1,1)),days=new Date(Date.UTC(y,m,0)).getUTCDate(),lead=first.getUTCDay(),D=CAL.data[ym],ev=D?D.events:[],by={};
  for(const e of ev)(by[e.d]=by[e.d]||[]).push(e);
  $('calTitle').textContent=first.toLocaleString('en-US',{month:'long',year:'numeric',timeZone:'UTC'});
@@ -1085,7 +1087,7 @@ function calDraw(){const ym=CAL.ym,[y,m]=ym.split('-').map(Number),first=new Dat
  for(let d=1;d<=days;d++){const k=ym+'-'+String(d).padStart(2,'0'),L=by[k]||[],hi=L.some(e=>e.impact==='High'),me=L.some(e=>e.impact==='Medium'),lo=L.some(e=>e.impact==='Low');
   h+=`<button type="button" class="cday ${hi?'hi':''} ${k===todayET()?'td':''} ${k===CAL.sel?'sel':''}" onclick="calPick('${k}')" aria-label="${k}${hi?', high impact news':L.length?', '+L.length+' events':''}"><span>${d}</span><span class="dots">${hi?'<i class="cd h" style="margin:0"></i>':''}${me?'<i class="cd m" style="margin:0"></i>':''}${lo?'<i class="cd l" style="margin:0"></i>':''}</span></button>`}
  $('calGrid').innerHTML=h;calDay(by);
- $('calNote').innerHTML=D?'Times are US Eastern. US releases (jobs, CPI, GDP, PCE and more) come from the BLS and BEA schedules and Fed meetings from federalreserve.gov, months ahead. World events with forecasts come from Forex Factory'+(D.feedFrom?' and only cover about '+D.feedFrom+' to '+D.feedTo:'')+'. High/Medium/Low for US releases is our own rating.':''}
+ $('calNote').innerHTML=D?'Times are US Eastern. US releases (jobs, CPI, GDP, PCE and more) come from the BLS and BEA schedules and Fed meetings from federalreserve.gov, months ahead. World events with forecasts come from Forex Factory'+(D.feedFrom?' and only cover about '+D.feedFrom+' to '+D.feedTo:'')+'. High/Medium/Low for US releases is our own rating. '+(D.lastCheck?'Checked for new events '+new Date(D.lastCheck).toLocaleString('en-US',{timeZone:'America/New_York',month:'short',day:'numeric',hour:'numeric',minute:'2-digit'})+' ET; rechecks every day at 12:00 AM ET.':'Rechecks every day at 12:00 AM ET.'):''}
 function calPick(k){CAL.sel=k;calDraw()}
 function calDay(by){const k=CAL.sel,L=(by||{})[k]||[],el=$('calDay');if(!k){el.innerHTML='';return}
  const dt=new Date(k+'T12:00:00Z').toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',timeZone:'UTC'});
