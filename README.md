@@ -101,3 +101,8 @@ Arming the live bot needs an active subscription (the bot auto-disarms if it lap
 
 ### Reports
 Bots menu → **Reports 📈**: pick dates (Today / 7 days / 30 days / All time or custom), see totals per preset bot, and download CSVs (totals by bot, day by day, every trade) or copy everything. Every closed preset trade is also appended to `DATA_DIR/reports/<bot>.ndjson`, which is never trimmed (a bot's own state keeps only the latest 500), so reports can go back to when this shipped. Needs the `/data` Volume to survive redeploys. API: `GET /api/report?from=<ms>&to=<ms>&tz=<minutes>`.
+
+### Terms, Privacy and the "I agree" screen
+- Every time the app opens, a full-screen **I agree** screen (educational use, simulated results, live trading at own risk, not affiliated with Kalshi, as-is) must be accepted before anything else. Menu → **Terms & Privacy** opens the full text any time.
+- The text lives in `legal/terms.html` and `legal/privacy.html`, served at `/terms` and `/privacy` (public URLs for Reddit and App Store Connect).
+- Railway variables to fill in: `COMPANY_NAME` (your LLC's exact name), `SUPPORT_EMAIL`, optional `LEGAL_DATE`. Have a Florida business attorney review the wording before relying on it.

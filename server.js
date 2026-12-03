@@ -10,6 +10,7 @@ import * as stripe from "./stripe.js";
 import * as apple from "./apple.js";
 import { createLive, loadLive } from "./live.js";
 import fs from "fs";
+import { fileURLToPath } from "url";
 import path from "path";
 
 const app = express();
@@ -655,6 +656,17 @@ export function overview(samples = hist.getSamples()) {
 app.get("/api/overview", (_req, res) => res.json({ total: hist.getSamples().length, minutes: overview() }));
 app.get("/api/account", (_req, res) => res.json({ ...account, keySet: !!(process.env.KALSHI_KEY_ID && process.env.KALSHI_PRIVATE_KEY) }));
 app.get("/api/status", (_req, res) => res.json({ ...progress() }));
+// ---- legal pages (Terms and Privacy): fill COMPANY_NAME, SUPPORT_EMAIL in the environment ----
+const legalPage = (name) => (req, res) => {
+  let body; try { body = fs.readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "legal", name + ".html"), "utf8"); } catch { return res.status(404).end(); }
+  const esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  body = body.replace(/\{\{COMPANY\}\}/g, esc(process.env.COMPANY_NAME || "[Company name]")).replace(/\{\{EMAIL\}\}/g, esc(process.env.SUPPORT_EMAIL || "[support email]")).replace(/\{\{DATE\}\}/g, esc(process.env.LEGAL_DATE || "December 3, 2026"));
+  res.set("Cache-Control", "no-cache");
+  if (req.query.bare) return res.type("html").send(body);
+  res.type("html").send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KalshCow</title><style>body{font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:720px;margin:0 auto;padding:20px;color:#111}h1{font-size:26px}h2{font-size:18px;margin-top:22px}.d{color:#666}@media(prefers-color-scheme:dark){body{background:#101114;color:#eee}.d{color:#999}}</style></head><body>${body}</body></html>`);
+};
+app.get("/terms", legalPage("terms"));
+app.get("/privacy", legalPage("privacy"));
 app.use(express.static("public", { maxAge: 0, setHeaders: (res) => res.set("Cache-Control", "no-cache, must-revalidate") })); // always fetch the newest page, never a cached copy
 
 // ---- Boot ----

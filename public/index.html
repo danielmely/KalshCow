@@ -114,7 +114,8 @@ html,body{height:100%;overflow:hidden}body{height:100dvh;box-sizing:border-box}m
 #drawer .drawer{display:flex;flex-direction:column;padding-bottom:max(14px,env(safe-area-inset-bottom))}#drawer .drawer .mi{flex:1 1 0;min-height:66px}#drawer .drawer .small{flex:none}
 .hstep{display:flex;gap:12px;align-items:flex-start;margin-bottom:10px}.hstep>div:last-child{min-width:0;flex:1}.hstep b{font-weight:700}.hstep p{margin:6px 0 0;font-size:15px;line-height:1.4;color:var(--tx)}.hstep .hnote{font-size:13px;color:var(--mut)}.hstep a{color:#5b8def;font-weight:650;text-decoration:underline;word-break:break-word}.hn{flex:none;width:30px;height:30px;border-radius:50%;background:var(--g);color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:15px;margin-top:1px}.hvar{margin:8px 0 0;padding:8px 10px;border-radius:10px;background:var(--soft);display:flex;flex-direction:column;gap:3px}.hvar code{font-weight:700;font-size:13.5px;word-break:break-all;color:var(--tx)}.hvar span{font-size:13px;color:var(--mut)}
 .fld{display:block;width:100%;box-sizing:border-box;min-height:46px;margin-top:10px;border:1px solid var(--bd);border-radius:12px;padding:0 14px;background:var(--card);color:var(--tx);font:inherit}.fld.ta{padding:10px 14px;min-height:120px;font:13px ui-monospace,Menlo,monospace;resize:vertical}.agree{display:flex;gap:10px;align-items:flex-start;margin-top:12px;font-size:13.5px;line-height:1.35}.agree input{flex:none;width:22px;height:22px;margin-top:1px}
-</style></head><body><main>
+.agr{position:fixed;inset:0;z-index:9999;background:var(--bg);display:flex;flex-direction:column;overflow-y:auto;-webkit-overflow-scrolling:touch;padding:max(20px,env(safe-area-inset-top)) 18px max(20px,env(safe-area-inset-bottom))}.agr .in{margin:auto 0;width:100%;max-width:480px;align-self:center}.agr h2{margin:10px 0 6px;font-size:26px;text-align:center}.agr ul{margin:12px 0;padding-left:20px;font-size:15px;line-height:1.5;color:var(--tx)}.agr li{margin:7px 0}.agr .sm{font-size:13px;color:var(--mut);text-align:center;margin:10px 0}.agr .big{width:100%;min-height:54px;border-radius:14px;border:0;background:var(--g);color:#04130a;font:700 18px inherit;font-family:inherit;margin-top:14px;cursor:pointer}.lgbody{font-size:15px;line-height:1.55}.lgbody h1{font-size:24px;margin:6px 0}.lgbody h2{font-size:17px;margin:18px 0 4px}.lgbody .d{color:var(--mut)}.lgbody ul{padding-left:20px}
+</style></head><body><div class="agr" id="agree" role="dialog" aria-modal="true" aria-label="Agreement"><div class="in"><h1 class="logo" style="text-align:center;margin:0 0 14px"><span class="lk">Kalsh</span><span class="lc">Cow</span></h1><h2>Before you continue</h2><ul><li><b>Educational and informational only.</b> Nothing here is financial, investment or trading advice.</li><li><b>Paper results are simulated</b> and do not predict real results.</li><li><b>Live trading is optional and at your own risk.</b> You can lose all the money you put in. Never trade money you cannot afford to lose.</li><li>We are <b>not affiliated with Kalshi</b>, and the app is provided "as is" with no guarantees. To the extent the law allows, we are not liable for any losses.</li><li>You are an adult allowed to use Kalshi where you live.</li></ul><div class="sm">By tapping I agree you accept the <a href="#" onclick="openLegal('terms');return false">Terms of Use</a> and <a href="#" onclick="openLegal('privacy');return false">Privacy Policy</a>.</div><button class="big" onclick="agreeGo()">I agree</button></div></div><main>
 <header class="top"><button class="menub" id="btnMenu" onclick="openMenu()" aria-label="Open menu" aria-haspopup="dialog"><i></i><i></i><i></i></button><h1 class="logo"><span class="lk">Kalsh</span><span class="lc">Cow</span></h1><button class="mktb" onclick="openMkts()" aria-label="Other 15-minute crypto markets" aria-haspopup="dialog">Coins</button></header>
 <section id="home" aria-label="Bots">
 <button class="bigc pre" onclick="openPresets()"><span class="bi" aria-hidden="true">💸</span><b class="bt">Presets</b><span class="bd">Ready-made bots tested on a year of real Kalshi history.</span><span class="bs" id="hubP">Ready-made and saved bots</span><span class="bgo" aria-hidden="true">Open ›</span></button>
@@ -140,6 +141,7 @@ html,body{height:100%;overflow:hidden}body{height:100dvh;box-sizing:border-box}m
 <button class="mi" onclick="closeMenu();openSettings('account')"><span class="mie">👤</span><span>Account</span></button>
 <button class="mi" onclick="closeMenu();openSettings('settings')"><span class="mie">⚙️</span><span>Settings</span></button>
 <button class="mi" onclick="closeMenu();openHelp()"><span class="mie">📖</span><span>How to set up</span></button>
+<button class="mi" onclick="closeMenu();openLegal('terms')"><span class="mie">⚖️</span><span>Terms &amp; Privacy</span></button>
 <div class="small" style="margin:14px 6px">Live 15-minute Bitcoin markets on Kalshi. Not financial advice.</div>
 </nav></div>
 <div class="sheet" id="hsheet"><div class="pane" role="dialog" aria-label="How to set up the live bot">
@@ -159,6 +161,11 @@ html,body{height:100%;overflow:hidden}body{height:100dvh;box-sizing:border-box}m
 <div class="hd"><button class="backb" onclick="closePresets()" aria-label="Back"><i>‹</i>Back</button><b>Preset Bots 💸</b></div>
 <div class="small">Ready-made strategies from a year of real Kalshi history. Each one runs as its own paper bot with its own pretend account, so you can compare them side by side. The ready-made presets are free while we test and will become a paid feature. Bots you save from Custom Bot appear below them.</div>
 <div id="presets"></div>
+</div></div>
+<div class="sheet" id="lgsheet" style="z-index:10000"><div class="pane" role="dialog" aria-label="Legal">
+<div class="hd"><button class="backb" onclick="closeLegal()" aria-label="Back"><i>‹</i>Back</button><b id="lgTitle">Terms</b></div>
+<div class="seg" style="grid-template-columns:1fr 1fr"><span class="chip on" id="lgT" onclick="openLegal('terms')">Terms of Use</span><span class="chip" id="lgP" onclick="openLegal('privacy')">Privacy Policy</span></div>
+<div class="lgbody" id="lgBody" style="margin-top:12px">Loading…</div>
 </div></div>
 <div class="sheet" id="rpsheet"><div class="pane" role="dialog" aria-label="Reports">
 <div class="hd"><button class="backb" onclick="closeReports()" aria-label="Back"><i>‹</i>Back</button><b>Reports 📈</b></div>
@@ -983,6 +990,12 @@ function rpDl(kind){if(!RP)return;const u=URL.createObjectURL(new Blob([rpText(k
 function rpCopy(btn){if(!RP)return;const t='KALSHCOW REPORT\n\nTOTALS BY BOT\n'+rpText('summary')+'\n\nDAY BY DAY\n'+rpText('daily')+'\n\nEVERY TRADE\n'+rpText('trades'),done=()=>{btn.textContent='Copied ✓';setTimeout(()=>{btn.textContent='Copy everything as text'},2000)};
  const fb=()=>{const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.appendChild(a);a.select();try{document.execCommand('copy')}catch(e){}a.remove();done()};
  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done,fb);else fb()}
+
+// ---- agreement shown every time the app opens, plus Terms / Privacy viewer ----
+function agreeGo(){const a=$('agree');if(a)a.remove()}
+async function openLegal(w){$('lgsheet').classList.add('on');document.body.style.overflow='hidden';$('lgT').classList.toggle('on',w==='terms');$('lgP').classList.toggle('on',w==='privacy');$('lgTitle').textContent=w==='terms'?'Terms of Use':'Privacy Policy';$('lgBody').textContent='Loading…';$('lgsheet').scrollTop=0;
+ try{$('lgBody').innerHTML=await (await fetch('/'+w+'?bare=1')).text()}catch(e){$('lgBody').textContent='Could not load. Check your connection.'}}
+function closeLegal(){$('lgsheet').classList.remove('on');if(!document.querySelector('.sheet.on'))document.body.style.overflow=''}
 function showBots(){document.querySelectorAll('.sheet.on').forEach(e=>e.classList.remove('on'));document.body.style.overflow='';window.scrollTo(0,0)}
 function openMenu(){$('drawer').classList.add('on');document.body.style.overflow='hidden'}
 function closeMenu(){$('drawer').classList.remove('on');document.body.style.overflow=''}
