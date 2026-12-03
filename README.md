@@ -95,7 +95,7 @@ Arming the live bot needs an active subscription (the bot auto-disarms if it lap
 
 ### Subscription via Stripe (testing with friends and family, before the App Store)
 `stripe.js` sells the same $4.99/month subscription on the web, with money paid out to the bank account on your Stripe account. Users tap **Subscribe** on LIVE, pay on Stripe's hosted checkout page, and come back unlocked. They cancel from Account → Manage or cancel subscription.
-- Env: `STRIPE_SECRET_KEY` (sk_live_… or sk_test_…), `STRIPE_WEBHOOK_SECRET` (whsec_…), optional `PUBLIC_URL` (e.g. https://kalshcow-production.up.railway.app).
+- Env: `STRIPE_SECRET_KEY` (sk_live_… or sk_test_…), `STRIPE_WEBHOOK_SECRET` (whsec_…), optional `PUBLIC_URL` (e.g. https://kashsniper-beta.up.railway.app).
 - Stripe webhook: endpoint `https://<host>/api/stripe/webhook`, events `customer.subscription.created`, `.updated`, `.deleted`. The signature is verified on the raw body; the subscription carries the user id in its metadata.
 - Inside the iPhone app with StoreKit installed, the Apple purchase is used instead (Apple does not allow outside payment links for digital subscriptions in App Store apps).
 
@@ -108,4 +108,4 @@ Bots menu → **Reports 📈**: pick dates (Today / 7 days / 30 days / All time 
 - Railway variables to fill in: `COMPANY_NAME` (your LLC's exact name), `SUPPORT_EMAIL`, optional `LEGAL_DATE`. Have a Florida business attorney review the wording before relying on it.
 
 ### Name
-The app is called **KashSniper**. A few internal identifiers still use the old name on purpose, because changing them would wipe saved data: the key-encryption salt in `users.js`, the browser storage keys `kalshcow` / `kalshcow_deep`, and the Railway host name `kalshcow-production`.
+The app is called **KashSniper**. A few internal identifiers still use the old name on purpose, because changing them would wipe saved data: the key-encryption salt in `users.js`, the browser storage keys `kalshcow` / `kalshcow_deep`, and the old Railway host name `kalshcow-production`, which no longer exists (the app now lives at kashsniper-beta.up.railway.app).
