@@ -106,8 +106,20 @@ export function createLive({ api, getKeySet, entitled = () => true, newsBlocked 
     disarm("kill switch");
     let cancelled = 0, err = null;
     try { const r = await api.get("/portfolio/orders?status=resting&limit=100"); for (const o of r.orders || []) { try { await api.del("/portfolio/events/orders/" + o.order_id); cancelled++; } catch (e) { err = String(e.message || e).slice(0, 100); } } } catch (e) { err = String(e.message || e).slice(0, 100); }
-    ev(`Kill switch: bot off, ${cancelled} resting order${cancelled === 1 ? "" : "s"} cancelled${err ? " (some could not be: " + err + ")" : ""}.`);
-    return { cancelled, err };
+    // Then exit every open position: sell YES = an "ask" at 1¢, sell NO = a "bid" at 99¢ (V2 quotes the YES leg), immediate-or-cancel so it takes whatever the book offers right now.
+    let closed = 0, failed = 0;
+    try {
+      const r = await api.get("/portfolio/positions?limit=200&count_filter=position");
+      for (const p of r.market_positions || []) {
+        const n = Number(p.position ?? p.position_fp) || 0; if (!n) continue;
+        try {
+          await api.post("/portfolio/events/orders", { ticker: p.ticker, client_order_id: `kc_exit_${p.ticker}_${now()}`.slice(0, 64), side: n > 0 ? "ask" : "bid", count: String(Math.abs(n)), price: n > 0 ? "0.01" : "0.99", time_in_force: "immediate_or_cancel", self_trade_prevention_type: "taker_at_cross" });
+          closed++;
+        } catch (e) { failed++; err = String(e.message || e).slice(0, 100); }
+      }
+    } catch (e) { err = String(e.message || e).slice(0, 100); }
+    ev(`Kill switch: bot off, ${cancelled} resting order${cancelled === 1 ? "" : "s"} cancelled, exit sent for ${closed} position${closed === 1 ? "" : "s"}${failed ? ", " + failed + " could not be closed" : ""}${err ? " (" + err + ")" : ""}.`);
+    return { cancelled, closed, failed, err };
   }
   async function view() {
     const o = { armed: S.armed, botId: S.botId, perBetCap: S.perBetCap, dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, hard: HARD, keySet: !!getKeySet(), orders: S.orders.slice(0, 20), events: S.events.slice(0, 60), balance: null, openCost: null, todayPnl: null };
