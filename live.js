@@ -7,16 +7,17 @@ export const HARD = { perBetCap: 25, dailyLossLimit: 100, maxOpen: 100 }; // cei
 const FILE = () => path.join(process.env.DATA_DIR || "./data", "live.json");
 const dayKey = (now) => new Date(now - 5 * 3600 * 1000).toISOString().slice(0, 10); // US Eastern (standard time) calendar day
 const fresh = () => ({ v: 1, armed: false, botId: null, perBetCap: 2, dailyLossLimit: 5, maxOpen: 10, day: null, orders: [], events: [] });
-// Profit/loss from Kalshi settlements: payout (cents) minus what the contracts cost minus fees. Periods run to now, in US Eastern (standard-time) days.
-export function sumPnl(rows, nowMs) {
+// Profit/loss: Kalshi's own locked-in result per market (it already accounts for contracts sold before settlement), minus fees, dated by the market's last update.
+// Periods run to now, in US Eastern (standard-time) days: Day = today, 7D/30D/Year = rolling windows.
+export function sumPnl(positions, nowMs) {
   const D = 86400000, start = Math.floor((nowMs - 5 * 3600000) / D) * D + 5 * 3600000; // today 00:00 Eastern
   const out = { day: 0, week: 0, month: 0, year: 0, all: 0, n: 0 };
   const num = (x) => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
-  for (const r of rows) {
-    const t = Date.parse(r.settled_time); if (!Number.isFinite(t)) continue;
-    const p = num(r.revenue) / 100 - num(r.yes_total_cost_dollars) - num(r.no_total_cost_dollars) - num(r.fee_cost);
+  for (const r of positions) {
+    const t = Date.parse(r.last_updated_ts || r.settled_time); if (!Number.isFinite(t)) continue;
+    const p = num(r.realized_pnl_dollars) - num(r.fees_paid_dollars);
     out.all += p; out.n++;
-    if (t >= start - 364 * D) out.year += p; // rolling windows
+    if (t >= start - 364 * D) out.year += p;
     if (t >= start - 29 * D) out.month += p;
     if (t >= start - 6 * D) out.week += p;
     if (t >= start) out.day += p;
@@ -116,10 +117,10 @@ export function createLive({ api, getKeySet, entitled = () => true, state = load
   async function pnl(maxAge = 60000) {
     if (pnlCache && now() - pnlCache.t < maxAge) return pnlCache.v;
     const rows = []; let cur = "";
-    for (let i = 0; i < 30; i++) { // up to 30 pages of 1000 settled markets
-      const r = await api.get("/portfolio/settlements?limit=1000" + (cur ? "&cursor=" + encodeURIComponent(cur) : ""));
-      for (const x of r.settlements || []) rows.push(x);
-      cur = r.cursor || ""; if (!cur || !(r.settlements || []).length) break;
+    for (let i = 0; i < 30; i++) { // up to 30 pages of 1000 markets
+      const r = await api.get("/portfolio/positions?settlement_status=all&count_filter=total_traded&limit=1000" + (cur ? "&cursor=" + encodeURIComponent(cur) : ""));
+      for (const x of r.market_positions || []) rows.push(x);
+      cur = r.cursor || ""; if (!cur || !(r.market_positions || []).length) break;
     }
     const v = sumPnl(rows, now()); pnlCache = { t: now(), v }; return v;
   }
