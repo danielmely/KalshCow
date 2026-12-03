@@ -394,7 +394,18 @@ async function kalshiSend(method, pathAndQuery, body, { id = process.env.KALSHI_
   if (!r.ok) throw new Error("Kalshi said HTTP " + r.status + " " + text.slice(0, 160));
   return text ? JSON.parse(text) : {};
 }
-liveCtl = createLive({ getKeySet: () => !!(process.env.KALSHI_KEY_ID && process.env.KALSHI_PRIVATE_KEY), api: { get: (p) => kalshiSend("GET", p), post: (p, b) => kalshiSend("POST", p, b), del: (p) => kalshiSend("DELETE", p) } });
+// Reads go to the same host the account loop already uses, fall back to the trading host, and wait out a 429 (rate limit) instead of failing.
+async function kalshiRead(p) {
+  let last;
+  for (let i = 0; i < 4; i++) {
+    for (const f of [() => kalshiGet(p), () => kalshiSend("GET", p)]) {
+      try { return await f(); } catch (e) { last = e; if (!/HTTP 429/.test(String(e.message))) { if (/HTTP (401|403)/.test(String(e.message))) throw e; } }
+    }
+    await new Promise((r) => setTimeout(r, 1200 * (i + 1)));
+  }
+  throw last;
+}
+liveCtl = createLive({ getKeySet: () => !!(process.env.KALSHI_KEY_ID && process.env.KALSHI_PRIVATE_KEY), api: { get: kalshiRead, post: (p, b) => kalshiSend("POST", p, b), del: (p) => kalshiSend("DELETE", p) } });
 const liveBots = () => botIds().filter((id) => id !== "custom").map((id) => ({ id, label: (botmod.PRESETS[id] && botmod.PRESETS[id].label) || ((saved.find((s) => s.id === id) || {}).name) || id, coin: assetFor(id) }));
 app.get("/api/live", admin.requireAdmin, async (_req, res) => res.json({ ...(await liveCtl.view()), bots: liveBots() }));
 app.post("/api/live/config", admin.requireAdmin, (req, res) => { try { const b = req.body || {}; if (b.botId && !botIds().includes(b.botId)) throw new Error("Unknown bot."); liveCtl.config(b); res.json({ ok: true }); } catch (e) { res.status(409).json({ error: String(e.message || e) }); } });
