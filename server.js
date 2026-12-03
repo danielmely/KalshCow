@@ -669,11 +669,29 @@ app.get("/terms", legalPage("terms"));
 app.get("/privacy", legalPage("privacy"));
 app.use(express.static("public", { maxAge: 0, setHeaders: (res) => res.set("Cache-Control", "no-cache, must-revalidate") })); // always fetch the newest page, never a cached copy
 
+// ---- health: which settings are in place (yes/no only, never the values) ----
+function storageCheck() {
+  const dir = process.env.DATA_DIR || "./data";
+  try { fs.mkdirSync(dir, { recursive: true }); const f = path.join(dir, ".write-test"); fs.writeFileSync(f, String(Date.now())); fs.unlinkSync(f); return { dir, writable: true }; } catch (e) { return { dir, writable: false, error: String(e.code || e.message).slice(0, 40) }; }
+}
+app.get("/api/health", (_req, res) => {
+  const st = storageCheck();
+  const problems = [];
+  if (!process.env.DATA_DIR) problems.push("DATA_DIR is not set: saved data is lost on every redeploy (set it to your Volume path, e.g. /data).");
+  if (!st.writable) problems.push("The data folder is not writable (" + st.error + "). If you use a Volume, add the variable RAILWAY_RUN_UID=0.");
+  if (!users.keysEnabled()) problems.push("KEY_ENC_SECRET is missing or shorter than 16 characters: Kalshi keys cannot be saved.");
+  if (!stripe.enabled()) problems.push("STRIPE_SECRET_KEY is not set: the Subscribe button will not work.");
+  if (!process.env.STRIPE_WEBHOOK_SECRET) problems.push("STRIPE_WEBHOOK_SECRET is not set: payments will not unlock accounts.");
+  if (!process.env.COMPANY_NAME || !process.env.SUPPORT_EMAIL) problems.push("COMPANY_NAME / SUPPORT_EMAIL are not set: Terms and Privacy show placeholders.");
+  if (!process.env.FREE_EMAILS) problems.push("FREE_EMAILS is not set: nobody is exempt from the subscription (including you).");
+  res.json({ ok: problems.length === 0, persistent: !!process.env.DATA_DIR && st.writable, storageWritable: st.writable, keysEnabled: users.keysEnabled(), stripeKey: stripe.enabled(), stripeWebhook: !!process.env.STRIPE_WEBHOOK_SECRET, legalInfo: !!(process.env.COMPANY_NAME && process.env.SUPPORT_EMAIL), freeEmails: !!process.env.FREE_EMAILS, subscriptionRequired: users.subRequired(), problems });
+});
 // ---- Boot ----
 export { app };
 if (process.argv[1]?.endsWith("server.js")) {
   const PORT = process.env.PORT || 3000;
   app.listen(PORT, () => console.log("KashSniper on " + PORT));
+  { const st = storageCheck(); console.log("data folder:", st.dir, st.writable ? "(writable)" : "NOT WRITABLE " + st.error, "| keys:", users.keysEnabled(), "| stripe:", stripe.enabled(), "| subscription required:", users.subRequired()); }
   const loaded = hist.load();
   console.log("history from disk:", loaded);
   // Download the crypto history once, right after the app starts, and keep it in memory until the app closes. If a download is cut short
