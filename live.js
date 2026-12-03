@@ -1,5 +1,5 @@
 // Real-money trading: mirrors ONE chosen preset/saved bot. Every time that bot buys, a real Kalshi order is placed for a small fixed stake.
-// Safety: off by default, admin-only, typed confirmation to arm, per-bet cap, open-exposure cap, daily loss limit (auto-disarms), kill switch,
+// One controller per signed-in user, using that user's own Kalshi key. Safety: off by default, signed-in users only, typed confirmation to arm, per-bet cap, open-exposure cap, daily loss limit (auto-disarms), kill switch,
 // buy-only (this module never sells), one order per market per tier (client_order_id), limit price never above ask + 1 cent.
 import fs from "fs";
 import path from "path";
@@ -7,7 +7,7 @@ export const HARD = { perBetCap: 25, dailyLossLimit: 100, maxOpen: 100 }; // cei
 const FILE = () => path.join(process.env.DATA_DIR || "./data", "live.json");
 const dayKey = (now) => new Date(now - 5 * 3600 * 1000).toISOString().slice(0, 10); // US Eastern (standard time) calendar day
 const fresh = () => ({ v: 1, armed: false, botId: null, perBetCap: 2, dailyLossLimit: 5, maxOpen: 10, day: null, orders: [], events: [] });
-export function loadLive() { try { return { ...fresh(), ...JSON.parse(fs.readFileSync(FILE(), "utf8")) }; } catch { return fresh(); } }
+export function loadLive(file = FILE()) { try { return { ...fresh(), ...JSON.parse(fs.readFileSync(file, "utf8")) }; } catch { return fresh(); } }
 const clamp = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 const cents = (x) => Math.round(Number(x) * 100);
 

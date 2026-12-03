@@ -1,0 +1,104 @@
+// User accounts for the real-money bot: email + password, session tokens, and each user's own Kalshi API key stored ENCRYPTED.
+// Passwords: scrypt with a per-user salt (never stored in plain text). Sessions: random tokens, only their SHA-256 is stored, 30-day life.
+// Kalshi keys: AES-256-GCM, key derived from the server secret KEY_ENC_SECRET (Railway variable). The private key is write-only: it is
+// never sent back to any browser, never logged, and is decrypted only in memory at the moment a signed request is made.
+import crypto from "crypto";
+import fs from "fs";
+import path from "path";
+
+const FILE = () => path.join(process.env.DATA_DIR || "./data", "users.json");
+const DAY = 86400000, SESSION_TTL = 30 * DAY;
+let DB = null;
+const load = () => { if (DB) return DB; try { DB = JSON.parse(fs.readFileSync(FILE(), "utf8")); } catch { DB = { users: {} }; } if (!DB.users) DB.users = {}; return DB; };
+const save = () => { try { fs.mkdirSync(path.dirname(FILE()), { recursive: true }); const t = FILE() + ".tmp"; fs.writeFileSync(t, JSON.stringify(DB), { mode: 0o600 }); fs.renameSync(t, FILE()); } catch (e) { console.error("users save failed:", e.message); } };
+export const _reset = () => { DB = null; }; // tests only
+
+const sha = (s) => crypto.createHash("sha256").update(String(s)).digest("hex");
+const same = (a, b) => { const x = Buffer.from(String(a)), y = Buffer.from(String(b)); return x.length === y.length && crypto.timingSafeEqual(x, y); };
+const hashPw = (pw, salt = crypto.randomBytes(16).toString("hex")) => ({ salt, hash: crypto.scryptSync(String(pw), salt, 64).toString("hex") });
+const emailOk = (e) => typeof e === "string" && e.length <= 120 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(e);
+const norm = (e) => String(e || "").trim().toLowerCase();
+
+// --- crude rate limiting (per IP and per email) ---
+const hits = new Map();
+function limited(key, max, windowMs, now) { const t = (hits.get(key) || []).filter((x) => now - x < windowMs); hits.set(key, t); return t.length >= max; }
+function hit(key, now) { const t = hits.get(key) || []; t.push(now); hits.set(key, t); }
+
+export function signup(email, password, ip = "", now = Date.now()) {
+  email = norm(email);
+  if (!emailOk(email)) return { ok: false, error: "Enter a valid email address." };
+  if (typeof password !== "string" || password.length < 8) return { ok: false, error: "Password must be at least 8 characters." };
+  if (password.length > 200) return { ok: false, error: "Password is too long." };
+  if (limited("su|" + ip, 10, 3600000, now)) return { ok: false, error: "Too many sign-ups from here. Try again later." };
+  hit("su|" + ip, now);
+  const db = load();
+  if (Object.values(db.users).some((u) => u.email === email)) return { ok: false, error: "That email already has an account. Sign in instead." };
+  const id = crypto.randomBytes(9).toString("hex");
+  db.users[id] = { id, email, pw: hashPw(password), created: now, sessions: [], kalshi: null };
+  save();
+  return { ok: true, ...startSession(id, now) };
+}
+
+export function login(email, password, ip = "", now = Date.now()) {
+  email = norm(email);
+  if (limited("li|" + ip, 20, 600000, now) || limited("le|" + email, 5, 600000, now)) return { ok: false, error: "Too many tries. Wait 10 minutes." };
+  const db = load(), u = Object.values(db.users).find((x) => x.email === email);
+  const calc = hashPw(password, u ? u.pw.salt : "0".repeat(32)).hash; // same work either way, so timing does not reveal which emails exist
+  if (!u || !same(calc, u.pw.hash)) { hit("li|" + ip, now); hit("le|" + email, now); return { ok: false, error: "Wrong email or password." }; }
+  hits.delete("le|" + email);
+  return { ok: true, ...startSession(u.id, now) };
+}
+
+function startSession(uid, now) {
+  const db = load(), u = db.users[uid], token = crypto.randomBytes(32).toString("base64url");
+  u.sessions = (u.sessions || []).filter((s) => s.exp > now).slice(-9);
+  u.sessions.push({ h: sha(token), exp: now + SESSION_TTL });
+  save();
+  return { token, email: u.email };
+}
+
+export function authFromToken(token, now = Date.now()) {
+  if (typeof token !== "string" || token.length < 20) return null;
+  const h = sha(token), db = load();
+  for (const u of Object.values(db.users)) if ((u.sessions || []).some((s) => s.exp > now && same(s.h, h))) return u.id;
+  return null;
+}
+export const tokenFromReq = (req) => { const a = req.get("authorization") || ""; return a.startsWith("Bearer ") ? a.slice(7).trim() : ""; };
+export const requireUser = (req, res, next) => { const uid = authFromToken(tokenFromReq(req)); if (!uid) return res.status(401).json({ error: "Sign in needed." }); req.uid = uid; next(); };
+
+export function logout(token) {
+  const h = sha(token), db = load();
+  for (const u of Object.values(db.users)) { const n = (u.sessions || []).length; u.sessions = (u.sessions || []).filter((s) => !same(s.h, h)); if (u.sessions.length !== n) save(); }
+}
+export function me(uid) { const u = load().users[uid]; return u ? { email: u.email, kalshiConnected: !!u.kalshi, kalshiKeyId: u.kalshi ? u.kalshi.id.slice(0, 8) + "…" : null, keysEnabled: keysEnabled() } : null; }
+export const allUserIds = () => Object.keys(load().users);
+
+export function checkPassword(uid, password) { const u = load().users[uid]; return !!u && same(hashPw(password, u.pw.salt).hash, u.pw.hash); }
+export function deleteUser(uid, password) {
+  const db = load(), u = db.users[uid];
+  if (!u) return { ok: false, error: "No such account." };
+  if (!same(hashPw(password, u.pw.salt).hash, u.pw.hash)) return { ok: false, error: "Wrong password." };
+  delete db.users[uid]; save();
+  return { ok: true };
+}
+
+// --- encrypted Kalshi key ---
+export const keysEnabled = () => typeof process.env.KEY_ENC_SECRET === "string" && process.env.KEY_ENC_SECRET.length >= 16;
+const encKey = () => crypto.scryptSync(process.env.KEY_ENC_SECRET, "kalshcow-kalshi-keys-v1", 32);
+export function setKalshiKey(uid, keyId, pem) {
+  if (!keysEnabled()) throw new Error("The server is missing its KEY_ENC_SECRET setting, so keys cannot be stored safely yet.");
+  const db = load(), u = db.users[uid]; if (!u) throw new Error("No such account.");
+  const iv = crypto.randomBytes(12), c = crypto.createCipheriv("aes-256-gcm", encKey(), iv);
+  const ct = Buffer.concat([c.update(String(pem), "utf8"), c.final()]);
+  u.kalshi = { id: String(keyId).trim(), iv: iv.toString("base64"), tag: c.getAuthTag().toString("base64"), ct: ct.toString("base64"), at: Date.now() };
+  save();
+}
+export function getKalshiKey(uid) { // -> {id, pem} or null. Only ever used server-side.
+  const u = load().users[uid]; if (!u || !u.kalshi || !keysEnabled()) return null;
+  try {
+    const d = crypto.createDecipheriv("aes-256-gcm", encKey(), Buffer.from(u.kalshi.iv, "base64")); d.setAuthTag(Buffer.from(u.kalshi.tag, "base64"));
+    return { id: u.kalshi.id, pem: Buffer.concat([d.update(Buffer.from(u.kalshi.ct, "base64")), d.final()]).toString("utf8") };
+  } catch { return null; }
+}
+export const hasKalshiKey = (uid) => { const u = load().users[uid]; return !!(u && u.kalshi); };
+export function clearKalshiKey(uid) { const u = load().users[uid]; if (u && u.kalshi) { u.kalshi = null; save(); } }

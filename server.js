@@ -5,13 +5,13 @@ import WS from "ws";
 import * as botmod from "./bot.js";
 import * as hist from "./history.js";
 import * as strat from "./strategy.js";
-import * as admin from "./admin.js";
-import { createLive } from "./live.js";
+import * as users from "./users.js";
+import { createLive, loadLive } from "./live.js";
 import fs from "fs";
 import path from "path";
 
 const app = express();
-const BASE = "https://external-api.kalshi.com/trade-api/v2";
+const BASE = process.env.KALSHI_BASE || "https://external-api.kalshi.com/trade-api/v2";
 const HEADERS = { "User-Agent": "KalshCow/1.0", Accept: "application/json" };
 const cents = (s) => { const v = Number(s); return Number.isFinite(v) ? Math.round(v * 100) : null; };
 
@@ -311,8 +311,9 @@ export let saved = (() => { try { const j = JSON.parse(fs.readFileSync(SAVED_FIL
 const saveSaved = () => { try { fs.mkdirSync(path.dirname(SAVED_FILE), { recursive: true }); fs.writeFileSync(SAVED_FILE, JSON.stringify(saved)); } catch {} };
 export const botIds = () => ["custom", ...Object.keys(botmod.PRESETS), ...saved.map((s) => s.id)];
 export const bots = {};
-let liveCtl = null; // real-money follower (live.js), created below
-const mkBot = (id, state) => (bots[id] = botmod.createBot({ recFor: (n) => strat.recommend(hist.getSamples(), { minutes: n, cat: hist.CATEGORY }), state, onChange: () => botmod.saveState(bots[id].state, id), onEntry: (e) => { if (liveCtl) liveCtl.onEntry(id, e); } }));
+const lives = new Map(); // userId -> that user's real-money controller (live.js)
+export function fanOut(botId, e) { for (const c of lives.values()) { if (c.state.armed && c.state.botId === botId) c.onEntry(botId, e).catch(() => {}); } }
+const mkBot = (id, state) => (bots[id] = botmod.createBot({ recFor: (n) => strat.recommend(hist.getSamples(), { minutes: n, cat: hist.CATEGORY }), state, onChange: () => botmod.saveState(bots[id].state, id), onEntry: (e) => { fanOut(id, e); } }));
 for (const id of ["custom", ...Object.keys(botmod.PRESETS)]) mkBot(id, botmod.loadState(id));
 const mkSaved = (m) => { const st = botmod.loadState(m.id); st.mode = "preset"; st.preset = null; st.cfg = botmod.cleanCfg(m.tester, {}); return mkBot(m.id, st); }; // a saved bot always runs exactly what was saved
 for (const m of saved) mkSaved(m);
@@ -385,7 +386,7 @@ app.get("/api/backtest", (req, res) => {
   res.json({ ...r, deep: d, kindInfo: KINDS });
 });
 // Signed request of any kind, used only by the real-money bot (live.js). Orders go to the trading host in KALSHI_TRADE_BASE.
-const TRADE_BASE = process.env.KALSHI_TRADE_BASE || "https://api.elections.kalshi.com/trade-api/v2";
+const TRADE_BASE = process.env.KALSHI_TRADE_BASE || process.env.KALSHI_BASE || "https://api.elections.kalshi.com/trade-api/v2";
 async function kalshiSend(method, pathAndQuery, body, { id = process.env.KALSHI_KEY_ID, pem = process.env.KALSHI_PRIVATE_KEY, fetchFn = fetch } = {}) {
   if (!id || !pem) throw new Error("no Kalshi key set");
   const url = new URL(TRADE_BASE + pathAndQuery), ts = String(Date.now());
@@ -405,14 +406,70 @@ async function kalshiRead(p) {
   }
   throw last;
 }
-liveCtl = createLive({ getKeySet: () => !!(process.env.KALSHI_KEY_ID && process.env.KALSHI_PRIVATE_KEY), api: { get: kalshiRead, post: (p, b) => kalshiSend("POST", p, b), del: (p) => kalshiSend("DELETE", p) } });
-const liveBots = () => botIds().filter((id) => id !== "custom").map((id) => ({ id, label: (botmod.PRESETS[id] && botmod.PRESETS[id].label) || ((saved.find((s) => s.id === id) || {}).name) || id, coin: assetFor(id) }));
-app.get("/api/live", admin.requireAdmin, async (_req, res) => res.json({ ...(await liveCtl.view()), bots: liveBots() }));
-app.post("/api/live/config", admin.requireAdmin, (req, res) => { try { const b = req.body || {}; if (b.botId && !botIds().includes(b.botId)) throw new Error("Unknown bot."); liveCtl.config(b); res.json({ ok: true }); } catch (e) { res.status(409).json({ error: String(e.message || e) }); } });
-app.post("/api/live/arm", admin.requireAdmin, async (req, res) => { try { if (req.body && req.body.armed === false) { liveCtl.disarm("switched off by you"); return res.json({ ok: true }); } await liveCtl.arm(req.body && req.body.confirm); res.json({ ok: true }); } catch (e) { res.status(409).json({ error: String(e.message || e) }); } });
-app.post("/api/live/kill", admin.requireAdmin, async (_req, res) => res.json({ ok: true, ...(await liveCtl.kill()) }));
-app.post("/api/admin/login", (req, res) => { const r = admin.login(req.body && req.body.password, req.ip); res.status(r.ok ? 200 : 401).json(r); });
-app.get("/api/admin/status", (req, res) => res.json({ configured: admin.adminConfigured(), unlocked: admin.tokenOk(req.get("x-admin")) }));
+// Read with the user's own key: tries the main host, then the trading host, and waits out a 429 (rate limit).
+async function kalshiReadWith(opts, p) {
+  let last;
+  for (let i = 0; i < 4; i++) {
+    for (const f of [() => kalshiGet(p, opts), () => kalshiSend("GET", p, undefined, opts)]) {
+      try { return await f(); } catch (e) { last = e; if (/HTTP (401|403)/.test(String(e.message))) throw e; }
+    }
+    await new Promise((r) => setTimeout(r, 1200 * (i + 1)));
+  }
+  throw last;
+}
+const LIVE_DIR = () => path.join(process.env.DATA_DIR || "./data", "live");
+function liveFor(uid) {
+  let c = lives.get(uid);
+  if (!c) {
+    const file = path.join(LIVE_DIR(), uid + ".json"), keyOf = () => { const k = users.getKalshiKey(uid); if (!k) throw new Error("No Kalshi key connected."); return { id: k.id, pem: k.pem }; };
+    c = createLive({ state: loadLive(file), persist: (st) => { try { fs.mkdirSync(LIVE_DIR(), { recursive: true }); fs.writeFileSync(file, JSON.stringify(st), { mode: 0o600 }); } catch {} }, getKeySet: () => users.hasKalshiKey(uid) && !!users.getKalshiKey(uid),
+      api: { get: (p) => kalshiReadWith(keyOf(), p), post: (p, b) => kalshiSend("POST", p, b, keyOf()), del: (p) => kalshiSend("DELETE", p, undefined, keyOf()) } });
+    lives.set(uid, c);
+  }
+  return c;
+}
+for (const uid of users.allUserIds()) liveFor(uid); // bring back everyone's saved real-bot state after a restart
+const liveBots = () => Object.keys(botmod.PRESETS).map((id) => ({ id, label: botmod.PRESETS[id].label || id, coin: assetFor(id) }));
+const wrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(409).json({ error: String(e.message || e).slice(0, 200) }); } };
+app.get("/api/live", users.requireUser, wrap(async (req, res) => res.json({ ...(await liveFor(req.uid).view()), bots: liveBots(), keysEnabled: users.keysEnabled() })));
+app.post("/api/live/config", users.requireUser, wrap((req, res) => { const b = req.body || {}; if (b.botId && !botmod.PRESETS[b.botId]) throw new Error("Pick one of the preset bots."); liveFor(req.uid).config(b); res.json({ ok: true }); }));
+app.post("/api/live/arm", users.requireUser, wrap(async (req, res) => {
+  const c = liveFor(req.uid);
+  if (req.body && req.body.armed === false) { c.disarm("switched off by you"); return res.json({ ok: true }); }
+  await c.arm(req.body && req.body.confirm);
+  const b = bots[c.state.botId]; if (b && !b.state.enabled) { b.setEnabled(true); botmod.saveState(b.state, c.state.botId); } // the preset must be running to signal buys
+  res.json({ ok: true });
+}));
+app.post("/api/live/kill", users.requireUser, wrap(async (req, res) => res.json({ ok: true, ...(await liveFor(req.uid).kill()) })));
+// ---- accounts ----
+app.post("/api/auth/signup", (req, res) => { const r = users.signup(req.body && req.body.email, req.body && req.body.password, req.ip); res.status(r.ok ? 200 : 400).json(r); });
+app.post("/api/auth/login", (req, res) => { const r = users.login(req.body && req.body.email, req.body && req.body.password, req.ip); res.status(r.ok ? 200 : 401).json(r); });
+app.post("/api/auth/logout", (req, res) => { users.logout(users.tokenFromReq(req)); res.json({ ok: true }); });
+app.get("/api/auth/me", users.requireUser, (req, res) => res.json(users.me(req.uid)));
+app.post("/api/auth/delete", users.requireUser, wrap(async (req, res) => {
+  const c = lives.get(req.uid);
+  if (!users.checkPassword(req.uid, req.body && req.body.password)) return res.status(401).json({ error: "Wrong password." });
+  if (c) { try { await c.kill(); } catch {} lives.delete(req.uid); }
+  const r = users.deleteUser(req.uid, req.body && req.body.password); if (!r.ok) return res.status(401).json(r);
+  try { fs.rmSync(path.join(LIVE_DIR(), req.uid + ".json"), { force: true }); } catch {}
+  res.json({ ok: true });
+}));
+// Connect / disconnect the user's own Kalshi API key. The key is tested against Kalshi first, stored encrypted, and never returned.
+app.post("/api/kalshi/connect", users.requireUser, wrap(async (req, res) => {
+  const b = req.body || {}, keyId = String(b.keyId || "").trim(), pem = String(b.privateKey || "").trim();
+  if (b.agree !== true) throw new Error("Tick the box to confirm you understand.");
+  if (!users.keysEnabled()) throw new Error("This server is not set up to store keys yet (the owner must set KEY_ENC_SECRET).");
+  if (!/^[A-Za-z0-9-]{8,64}$/.test(keyId)) throw new Error("That Key ID does not look right. It is a short code like 1a2b3c4d-....");
+  if (!/-----BEGIN [A-Z ]*PRIVATE KEY-----/.test(pem)) throw new Error("The private key must include the -----BEGIN ... PRIVATE KEY----- line.");
+  try { signKalshi(pem, "test"); } catch { throw new Error("That private key could not be read. Paste the whole thing, BEGIN and END lines included."); }
+  let bal; try { bal = await kalshiGet("/portfolio/balance", { id: keyId, pem }); } catch (e) { throw new Error("Kalshi did not accept that key: " + String(e.message || e).slice(0, 120)); }
+  users.setKalshiKey(req.uid, keyId, pem);
+  res.json({ ok: true });
+}));
+app.delete("/api/kalshi/connect", users.requireUser, wrap(async (req, res) => {
+  const c = liveFor(req.uid); try { await c.kill(); } catch {} // switch off and cancel resting orders while the key still works
+  users.clearKalshiKey(req.uid); res.json({ ok: true });
+}));
 const coinOf = (req) => { const c = String((req.query && req.query.coin) || (req.body && req.body.coin) || "BTC"); return hist.coinOk(c) ? c : "BTC"; };
 app.post("/api/backtest/history", (req, res) => { const c = coinOf(req); hist.deepRunFor(c, Number(req.body && req.body.days) || 30); res.json(hist.deepInfoFor(c)); });
 app.get("/api/backtest/history", (req, res) => res.json(hist.deepInfoFor(coinOf(req))));
