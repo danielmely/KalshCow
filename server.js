@@ -8,12 +8,14 @@ import * as strat from "./strategy.js";
 import * as users from "./users.js";
 import * as stripe from "./stripe.js";
 import * as apple from "./apple.js";
+import * as cal from "./calendar.js";
 import { createLive, loadLive } from "./live.js";
 import fs from "fs";
 import { fileURLToPath } from "url";
 import path from "path";
 
 const app = express();
+cal.load();
 const BASE = process.env.KALSHI_BASE || "https://external-api.kalshi.com/trade-api/v2";
 const HEADERS = { "User-Agent": "KashSniper/1.0", Accept: "application/json" };
 const cents = (s) => { const v = Number(s); return Number.isFinite(v) ? Math.round(v * 100) : null; };
@@ -695,6 +697,7 @@ async function kalshiKeyHealth() {
   if (v.keyParses) { try { await kalshiGet("/portfolio/balance"); v.accepted = true; } catch (e) { v.error = String(e.message).slice(0, 90); } }
   kHealth = { at: Date.now(), v }; return v;
 }
+app.get("/api/calendar", (req, res) => { const ym = /^\d{4}-\d{2}$/.test(String(req.query.month || "")) ? String(req.query.month) : new Date().toISOString().slice(0, 7); res.json({ month: ym, ...cal.month(ym) }); });
 app.get("/api/health", wrap(async (_req, res) => {
   const st = storageCheck();
   const problems = [];
@@ -717,6 +720,7 @@ if (process.argv[1]?.endsWith("server.js")) {
   const PORT = process.env.PORT || 3000;
   app.listen(PORT, () => console.log("KashSniper on " + PORT));
   { const st = storageCheck(); console.log("data folder:", st.dir, st.writable ? "(writable)" : "NOT WRITABLE " + st.error, "| keys:", users.keysEnabled(), "| stripe:", stripe.enabled(), "| subscription required:", users.subRequired()); }
+  cal.start();
   const loaded = hist.load();
   console.log("history from disk:", loaded);
   // Download the crypto history once, right after the app starts, and keep it in memory until the app closes. If a download is cut short

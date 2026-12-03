@@ -121,3 +121,6 @@ The side menu now starts with your live Kalshi balance (refreshes every 20 secon
 
 ## Notifications
 Settings has a Notifications card with three switches (Market entered, Trade won, Trade lost) and a choice between all running bots or only the bot you follow live. Alerts appear as banners inside the app. On iPhone, add `ios/KashSniperNotify.swift` (instructions at the top of the file) and they become real iOS notifications. They fire while the app is running; alerts while it is fully closed would need Apple push (APNs) and a server change. The page only watches changes after it opens, so it never replays old trades.
+
+## Economic calendar
+Menu > Calendar shows a month grid. Days with high-impact news are highlighted red; dots show High, Medium and Low events. Tap a day to see every event that day (time in US Eastern, forecast and previous). Events come from the free Forex Factory weekly feed (this week and next week, when published), saved in `DATA_DIR/calendar.json` so the calendar fills in as weeks pass, plus the Fed's FOMC meeting dates (built in, from federalreserve.gov; the Fed marks 2027 dates as tentative). Days beyond the feed show "No events published yet". Route: `GET /api/calendar?month=YYYY-MM`. The Forex Factory feed is unofficial and has no published license, so check its terms before charging for the app.
