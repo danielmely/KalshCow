@@ -106,10 +106,11 @@ h2{font-size:17px;margin:0 0 6px}
 .coinpick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}.cpk{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 6px;border-radius:14px;border:1.5px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;font-size:13px;font-weight:650;cursor:pointer;min-height:44px}.cpk.on{border-color:var(--b);box-shadow:0 0 0 1.5px var(--b)}.cpk .coin{margin:0}
 #home{margin-top:8px;display:flex;flex-direction:column;gap:14px;min-height:calc(100dvh - 134px);padding-bottom:max(14px,env(safe-area-inset-bottom))}.bigc{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;gap:8px;padding:22px 18px;border-radius:24px;border:1.5px solid var(--bd);color:var(--tx);font:inherit;cursor:pointer;min-height:170px}.bigc.pre{background:linear-gradient(160deg,var(--gbg),var(--card) 75%);border-color:color-mix(in srgb,var(--g) 35%,var(--bd))}.bigc.cus{background:linear-gradient(160deg,var(--lbg),var(--card) 75%);border-color:color-mix(in srgb,var(--b) 35%,var(--bd))}.bigc .bi{font-size:64px;line-height:1}.bigc .bt{font-size:30px;letter-spacing:-.6px;margin:0!important;display:block;width:100%;text-align:center}.bigc .bd{font-size:15px;line-height:1.4;color:var(--mut);max-width:30ch}.bigc .bs{max-width:100%;white-space:normal;text-align:center;font-size:13px;font-weight:700;border-radius:999px;padding:5px 12px;background:var(--card);border:1px solid var(--bd)}.bigc .bgo{font-size:15px;font-weight:700;margin-top:2px}.bigc.pre .bgo{color:var(--g)}.bigc.cus .bgo{color:var(--b)}.bigc:active{transform:scale(.99)}
 @font-face{font-family:'Press Start 2P';src:url(/fonts/press-start-2p.woff2) format('woff2');font-weight:400;font-display:swap}
-.top{padding:14px 0 12px!important;margin-bottom:6px}.top h1.logo{font-family:'Press Start 2P',ui-monospace,Menlo,monospace;font-weight:400;font-size:19px;letter-spacing:0;line-height:1.2;white-space:nowrap;color:var(--tx);filter:drop-shadow(0 2px 0 rgba(0,0,0,.18))}.logo .lk{background:linear-gradient(180deg,#6df0ae 0%,#19b86a 55%,#0f8f4f 100%);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;-webkit-text-stroke:1.2px #19b86a;letter-spacing:.8px}.logo .lc{-webkit-text-fill-color:#fff;color:#fff;-webkit-text-stroke:2px #1b1b18;paint-order:stroke fill}:root[data-theme=dark] .logo .lc{-webkit-text-stroke:0}
+.top{padding:14px 0 12px!important;margin-bottom:6px}.top h1.logo,.dh h1.logo{font-family:'Press Start 2P',ui-monospace,Menlo,monospace;font-weight:400;font-size:19px;letter-spacing:0;line-height:1.2;white-space:nowrap;color:var(--tx);filter:drop-shadow(0 2px 0 rgba(0,0,0,.18))}.logo .lk{background:linear-gradient(180deg,#6df0ae 0%,#19b86a 55%,#0f8f4f 100%);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;-webkit-text-stroke:1.2px #19b86a;letter-spacing:.8px}.logo .lc{-webkit-text-fill-color:#fff;color:#fff;-webkit-text-stroke:2px #1b1b18;paint-order:stroke fill}:root[data-theme=dark] .logo .lc{-webkit-text-stroke:0}
 #presets .coin{background:transparent!important;overflow:visible;border-width:2px;text-shadow:none;box-shadow:0 0 7px color-mix(in srgb,currentColor 55%,transparent),inset 0 0 5px color-mix(in srgb,currentColor 35%,transparent),inset 0 1px 0 rgba(255,255,255,.55)}#presets .coin::after{display:none}
 #presets .coin.BTC{color:#9a6b00;border-color:#e0a91a}#presets .coin.ETH{color:#2a5fd6;border-color:#4a82ee}#presets .coin.SOL{color:#7a3fd6;border-color:#9a5cf0}
 :root[data-theme=dark] #presets .coin.BTC{color:#ffd75e;border-color:#f5c542}:root[data-theme=dark] #presets .coin.ETH{color:#9cc2ff;border-color:#5b92ff}:root[data-theme=dark] #presets .coin.SOL{color:#d0acff;border-color:#a56cf5}
+#sheet[data-mode=account] [data-g=s],#sheet[data-mode=settings] [data-g=a]{display:none!important}.drawer .mi{border:0!important;border-bottom:1px solid var(--bd)!important;border-radius:0!important;background:transparent!important;min-height:66px;padding:0 6px;margin:0;font-size:21px;gap:16px}.drawer .mi .mie{font-size:30px;width:38px}.drawer .mi.balrow b{font-size:22px}.drawer .dh{margin-bottom:14px}
 </style></head><body><main>
 <header class="top"><button class="menub" id="btnMenu" onclick="openMenu()" aria-label="Open menu" aria-haspopup="dialog"><i></i><i></i><i></i></button><h1 class="logo"><span class="lk">Kalsh</span><span class="lc">Cow</span></h1><button class="mktb" onclick="openMkts()" aria-label="Other 15-minute crypto markets" aria-haspopup="dialog">Coins</button></header>
 <section id="home" aria-label="Bots">
@@ -128,12 +129,12 @@ h2{font-size:17px;margin:0 0 6px}
 <div id="mlist"><div class="small">Loading…</div></div>
 </nav></div>
 <div class="drawerbg" id="drawer" onclick="if(event.target===this)closeMenu()"><nav class="drawer" role="dialog" aria-label="Menu">
-<div class="dh"><span class="dl">🐮 <b>KalshCow</b></span><button class="ib" onclick="closeMenu()" aria-label="Close menu">✕</button></div>
+<div class="dh"><h1 class="logo" style="margin:0"><span class="lk">Kalsh</span><span class="lc">Cow</span></h1><button class="ib" onclick="closeMenu()" aria-label="Close menu">✕</button></div>
 <button class="mi balrow" id="balBtn" onclick="closeMenu();openBal()" aria-label="Account balance. Tap to change"><span class="mie">💰</span><span>Balance</span><b id="balTxt">$5</b></button>
 <button class="mi" onclick="closeMenu();showBots()"><span class="mie">🤖</span><span>Bots</span></button>
 <button class="mi" onclick="closeMenu();openReal()"><span class="mie">🔴</span><span>LIVE</span></button>
-<button class="mi" onclick="closeMenu();openSettings()"><span class="mie">👤</span><span>Account &amp; settings</span></button>
-<button class="mi" onclick="toggleTheme()"><span class="mie" id="btnTheme">🌙</span><span id="themeLbl">Night mode</span></button>
+<button class="mi" onclick="closeMenu();openSettings('account')"><span class="mie">👤</span><span>Account</span></button>
+<button class="mi" onclick="closeMenu();openSettings('settings')"><span class="mie">⚙️</span><span>Settings</span></button>
 <div class="small" style="margin:14px 6px">Live 15-minute Bitcoin markets on Kalshi. Not financial advice.</div>
 </nav></div>
 <div class="sheet" id="presheet"><div class="pane" role="dialog" aria-label="Preset Bots">
@@ -182,17 +183,17 @@ h2{font-size:17px;margin:0 0 6px}
 <div id="real"><div class="small">Loading…</div></div>
 </div></div>
 <div class="sheet" id="sheet"><div class="pane" role="dialog" aria-label="Account and settings">
-<div class="hd"><button class="backb" onclick="closeSettings()" aria-label="Back"><i>‹</i>Back</button><b>Account &amp; settings</b></div>
-<div class="card"><div class="q label" style="font-weight:650">Appearance</div><div class="seg" id="segTheme"></div></div>
-<div class="card"><div class="q label" style="font-weight:650">Price chart</div><div class="seg" id="segChart" style="grid-template-columns:repeat(2,1fr)"></div><div class="hint">TradingView loads its own live chart from tradingview.com (Coinbase BTC/USD, 1-minute). It does not draw the target line, so the target and distance stay in the numbers above it.</div></div>
-<div class="card"><div class="q label" style="font-weight:650">Defaults</div><div class="hint">Used when the app opens.</div>
+<div class="hd"><button class="backb" onclick="closeSettings()" aria-label="Back"><i>‹</i>Back</button><b id="setTitle">Settings</b></div>
+<div class="card" data-g="s"><div class="q label" style="font-weight:650">Appearance</div><div class="seg" id="segTheme"></div></div>
+<div class="card" data-g="s"><div class="q label" style="font-weight:650">Price chart</div><div class="seg" id="segChart" style="grid-template-columns:repeat(2,1fr)"></div><div class="hint">TradingView loads its own live chart from tradingview.com (Coinbase BTC/USD, 1-minute). It does not draw the target line, so the target and distance stay in the numbers above it.</div></div>
+<div class="card" data-g="s"><div class="q label" style="font-weight:650">Defaults</div><div class="hint">Used when the app opens.</div>
 <div class="lab" style="margin-top:10px"><span class="small">Account Balance</span></div><div class="money"><span>$</span><input id="defMoney" type="number" inputmode="decimal" min="1" aria-label="Default amount"></div>
 <div class="lab" style="margin-top:10px"><span class="small">Quick amounts (the four buttons)</span></div><div class="grid4" id="defChips"></div>
 <div class="lab" style="margin-top:10px"><span class="small">Time left</span></div><div class="grid4" id="defTime"></div></div>
-<div class="card"><div class="q label" style="font-weight:650">Account</div><div class="small" style="margin-top:4px">There is no sign-in. Nothing is stored about you on a server. Your settings stay on this phone.</div></div>
-<div class="card"><div class="q label" style="font-weight:650">Admin lock</div><div class="hint">Protects the Real bot page, which places real-money orders. Set the password as ADMIN_PASSWORD on Railway.</div><div id="adm" style="margin-top:8px"></div></div>
-<div class="card"><div class="q label" style="font-weight:650;margin-bottom:4px">Data &amp; connection</div><div id="feeds" class="small">Loading…</div></div>
-<div class="card small">This is not financial advice. Past results do not guarantee future ones, and you can lose everything you put in.<button class="btn2" onclick="resetSettings()">Reset settings</button></div>
+<div class="card" data-g="a"><div class="q label" style="font-weight:650">Account</div><div class="small" style="margin-top:4px">There is no sign-in. Nothing is stored about you on a server. Your settings stay on this phone.</div></div>
+<div class="card" data-g="a"><div class="q label" style="font-weight:650">Admin lock</div><div class="hint">Protects the Real bot page, which places real-money orders. Set the password as ADMIN_PASSWORD on Railway.</div><div id="adm" style="margin-top:8px"></div></div>
+<div class="card" data-g="a"><div class="q label" style="font-weight:650;margin-bottom:4px">Data &amp; connection</div><div id="feeds" class="small">Loading…</div></div>
+<div class="card small" data-g="s">This is not financial advice. Past results do not guarantee future ones, and you can lose everything you put in.<button class="btn2" onclick="resetSettings()">Reset settings</button></div>
 </div></div>
 <script>
 const $=id=>document.getElementById(id);
@@ -800,7 +801,7 @@ function acctSync(){const a=S.acct;if(CFG.balSync&&a&&a.on&&a.balance>=1&&Math.a
 async function acctPoll(){try{S.acct=await (await fetch('/api/account')).json();acctSync();acctDraw(S.acct)}catch(e){}setTimeout(acctPoll,15000)}
 function toggleBot(){CFG.botOpen=!CFG.botOpen;saveCfg();drawBot()}
 
-function applyTheme(){const d=isDark();if(CFG.chart==='tv'&&S.built){S.built=null;setTimeout(()=>drawLive(),0)}document.documentElement.dataset.theme=d?'dark':'light';colors();$('btnTheme').textContent=d?'☀️':'🌙';$('themeLbl').textContent=d?'Day mode':'Night mode';document.querySelector('meta[name=theme-color]').setAttribute('content',d?'#0f1113':'#fafaf7');drawLive();if(S.lastOut)draw(S.lastOut)}
+function applyTheme(){const d=isDark();if(CFG.chart==='tv'&&S.built){S.built=null;setTimeout(()=>drawLive(),0)}document.documentElement.dataset.theme=d?'dark':'light';colors();document.querySelector('meta[name=theme-color]').setAttribute('content',d?'#0f1113':'#fafaf7');drawLive();if(S.lastOut)draw(S.lastOut)}
 function setChart(k){CFG.chart=k;saveCfg();segs();S.built=null;if(typeof drawLive==='function')drawLive()}
 function tvHtml(){return '<div class="tvbox" id="tvbox"><div class="tradingview-widget-container" style="height:100%;width:100%"><div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div></div></div>'}
 function tvMount(){const b=$('tvbox');if(!b)return;const c=b.firstChild,s=document.createElement('script');s.src='https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';s.async=true;s.text=JSON.stringify({autosize:true,symbol:'COINBASE:BTCUSD',interval:'1',timezone:'America/New_York',theme:isDark()?'dark':'light',style:'3',locale:'en',backgroundColor:isDark()?'#0b0d10':'#ffffff',hide_top_toolbar:true,hide_side_toolbar:true,hide_legend:true,allow_symbol_change:false,save_image:false,calendar:false,support_host:'https://www.tradingview.com'});c.appendChild(s);const f=document.createElement('div');f.className='small tvfail';f.textContent='Waiting for TradingView… if nothing appears, your network or an ad blocker may be blocking tradingview.com. Switch back in Settings.';b.appendChild(f)}
@@ -847,7 +848,8 @@ async function realArm(v){if(v){if(!(await realSave()))return;const r=await real
 async function realKill(){await realApi('/kill',{});drawReal()}
 function openReal(){$('rsheet').classList.add('on');document.body.style.overflow='hidden';drawReal();clearInterval(realTimer);realTimer=setInterval(()=>drawReal(),15000)}
 function closeReal(){$('rsheet').classList.remove('on');document.body.style.overflow='';clearInterval(realTimer)}
-async function openSettings(){
+async function openSettings(mode){
+ mode=mode==='account'?'account':'settings';$('sheet').dataset.mode=mode;$('setTitle').textContent=mode==='account'?'Account':'Settings';$('sheet').scrollTop=0;const pn=$('sheet').querySelector('.pane');if(pn)pn.scrollTop=0;
  $('defMoney').value=CFG.money;segs();chipInputs();$('sheet').classList.add('on');document.body.style.overflow='hidden';admDraw();
  try{const j=await (await fetch('/api/status')).json(),b=j.brti||{};
   const row=(k,v)=>`<div class="kv"><span>${k}</span><span>${v}</span></div>`;
