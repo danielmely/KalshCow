@@ -454,6 +454,12 @@ const liveBots = (uid) => [
 const followable = (uid, id) => !!botmod.PRESETS[id] || (users.isOwner(uid) && (id === "custom" || saved.some((m) => m.id === id)));
 const wrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(409).json({ error: String(e.message || e).slice(0, 200) }); } };
 app.get("/api/live", users.requireUser, wrap(async (req, res) => res.json({ ...(await liveFor(req.uid).view()), bots: liveBots(req.uid), keysEnabled: users.keysEnabled(), sub: { ...users.subInfo(req.uid), appToken: users.appToken(req.uid), price: "$4.99", period: "month", stripe: stripe.enabled() } })));
+app.get("/api/me/balance", users.requireUser, wrap(async (req, res) => { // live balance + settled P&L for the menu; $0 until a Kalshi key is connected
+  if (!users.hasKalshiKey(req.uid)) return res.json({ connected: false, balance: 0 });
+  const c = liveFor(req.uid), v = await c.view();
+  let p = null; try { p = await c.pnl(); } catch (e) { p = null; }
+  res.json({ connected: true, balance: v.balance, stale: !!v.stale, error: v.error || null, pnl: p });
+}));
 app.post("/api/live/config", users.requireUser, wrap((req, res) => { const b = req.body || {}; if (b.botId && !followable(req.uid, b.botId)) throw new Error("Pick one of the bots in the list."); liveFor(req.uid).config(b); res.json({ ok: true }); }));
 app.post("/api/live/arm", users.requireUser, wrap(async (req, res) => {
   const c = liveFor(req.uid);

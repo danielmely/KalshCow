@@ -7,6 +7,23 @@ export const HARD = { perBetCap: 25, dailyLossLimit: 100, maxOpen: 100 }; // cei
 const FILE = () => path.join(process.env.DATA_DIR || "./data", "live.json");
 const dayKey = (now) => new Date(now - 5 * 3600 * 1000).toISOString().slice(0, 10); // US Eastern (standard time) calendar day
 const fresh = () => ({ v: 1, armed: false, botId: null, perBetCap: 2, dailyLossLimit: 5, maxOpen: 10, day: null, orders: [], events: [] });
+// Profit/loss from Kalshi settlements: payout (cents) minus what the contracts cost minus fees. Periods run to now, in US Eastern (standard-time) days.
+export function sumPnl(rows, nowMs) {
+  const D = 86400000, start = Math.floor((nowMs - 5 * 3600000) / D) * D + 5 * 3600000; // today 00:00 Eastern
+  const out = { day: 0, week: 0, month: 0, year: 0, all: 0, n: 0 };
+  const num = (x) => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
+  for (const r of rows) {
+    const t = Date.parse(r.settled_time); if (!Number.isFinite(t)) continue;
+    const p = num(r.revenue) / 100 - num(r.yes_total_cost_dollars) - num(r.no_total_cost_dollars) - num(r.fee_cost);
+    out.all += p; out.n++;
+    if (t >= start - 364 * D) out.year += p; // rolling windows
+    if (t >= start - 29 * D) out.month += p;
+    if (t >= start - 6 * D) out.week += p;
+    if (t >= start) out.day += p;
+  }
+  for (const k of ["day", "week", "month", "year", "all"]) out[k] = Math.round(out[k] * 100) / 100;
+  return out;
+}
 export function loadLive(file = FILE()) { try { return { ...fresh(), ...JSON.parse(fs.readFileSync(file, "utf8")) }; } catch { return fresh(); } }
 const clamp = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 const cents = (x) => Math.round(Number(x) * 100);
@@ -95,5 +112,16 @@ export function createLive({ api, getKeySet, entitled = () => true, state = load
     if (o.keySet) try { const { snap, stale } = await cachedSnapshot(); if (stale) o.stale = true; o.balance = snap.balance / 100; o.openCost = snap.open / 100; if (S.day && S.day.key === dayKey(now())) o.todayPnl = (snap.equity - S.day.equity0) / 100; } catch (e) { o.error = String(e.message || e).slice(0, 140); }
     return o;
   }
-  return { onEntry, config, arm, kill, view, disarm, state: S };
+  let pnlCache = null; // {t, v}: settled-market results for the whole account, cached so the menu can poll without hammering Kalshi
+  async function pnl(maxAge = 60000) {
+    if (pnlCache && now() - pnlCache.t < maxAge) return pnlCache.v;
+    const rows = []; let cur = "";
+    for (let i = 0; i < 30; i++) { // up to 30 pages of 1000 settled markets
+      const r = await api.get("/portfolio/settlements?limit=1000" + (cur ? "&cursor=" + encodeURIComponent(cur) : ""));
+      for (const x of r.settlements || []) rows.push(x);
+      cur = r.cursor || ""; if (!cur || !(r.settlements || []).length) break;
+    }
+    const v = sumPnl(rows, now()); pnlCache = { t: now(), v }; return v;
+  }
+  return { onEntry, config, arm, kill, view, disarm, pnl, state: S };
 }
