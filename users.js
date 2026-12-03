@@ -84,6 +84,8 @@ export function appToken(uid) { const u = load().users[uid]; if (!u) return null
 export const userByAppToken = (tok) => { const t = String(tok || "").toLowerCase(); return t ? (Object.values(load().users).find((u) => u.appToken && u.appToken.toLowerCase() === t) || {}).id || null : null; };
 export function setSub(uid, s) { const u = load().users[uid]; if (!u) return false; u.sub = { source: s.source || "apple", customerId: s.customerId, productId: s.productId, originalTransactionId: s.originalTransactionId, expires: s.expires, revoked: !!s.revoked, environment: s.environment, at: Date.now() }; save(); return true; }
 export function me(uid) { const u = load().users[uid]; return u ? { email: u.email, kalshiConnected: !!u.kalshi, kalshiKeyId: u.kalshi ? u.kalshi.id.slice(0, 8) + "…" : null, keysEnabled: keysEnabled(), sub: subInfo(uid) } : null; }
+export const getNewsBlock = (uid) => { const u = load().users[uid]; return { on: !!(u && u.newsBlock && u.newsBlock.on), scope: u && u.newsBlock && u.newsBlock.scope === "all" ? "all" : "us" }; };
+export function setNewsBlock(uid, v) { const u = load().users[uid]; if (!u) return false; u.newsBlock = { on: !!v.on, scope: v.scope === "all" ? "all" : "us" }; save(); return true; }
 export const allUserIds = () => Object.keys(load().users);
 
 export function checkPassword(uid, password) { const u = load().users[uid]; return !!u && same(hashPw(password, u.pw.salt).hash, u.pw.hash); }

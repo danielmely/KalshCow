@@ -330,7 +330,9 @@ function readTrades(id) {
   for (const x of (bots[id] && bots[id].state.trades) || []) add(x); // trades from before the archive existed
   return out.sort((a, b) => a.t - b.t);
 }
-const mkBot = (id, state) => (bots[id] = botmod.createBot({ recFor: (n) => strat.recommend(hist.getSamples(), { minutes: n, cat: hist.CATEGORY }), state, onTrade: (tr) => archiveTrade(id, tr), onChange: () => botmod.saveState(bots[id].state, id), onEntry: (e) => { fanOut(id, e); } }));
+const NEWS_FILE = () => path.join(process.env.DATA_DIR || "./data", "newsblock.json");
+let newsGlobal = (() => { try { const j = JSON.parse(fs.readFileSync(NEWS_FILE(), "utf8")); return { on: !!j.on, scope: j.scope === "all" ? "all" : "us" }; } catch { return { on: false, scope: "us" }; } })();
+const mkBot = (id, state) => (bots[id] = botmod.createBot({ canTrade: () => (botmod.PRESETS[id] ? null : cal.newsReason(newsGlobal)), recFor: (n) => strat.recommend(hist.getSamples(), { minutes: n, cat: hist.CATEGORY }), state, onTrade: (tr) => archiveTrade(id, tr), onChange: () => botmod.saveState(bots[id].state, id), onEntry: (e) => { fanOut(id, e); } }));
 for (const id of ["custom", ...Object.keys(botmod.PRESETS)]) mkBot(id, botmod.loadState(id));
 for (const id of Object.keys(botmod.PRESETS)) { // one-time: save the trades the bot already holds into the never-trimmed archive
   try { const have = new Set(); try { for (const l of fs.readFileSync(path.join(REPORT_DIR(), id + ".ndjson"), "utf8").split("\n")) if (l) have.add(tkey(JSON.parse(l))); } catch {} for (const x of [...bots[id].state.trades].reverse()) if (!have.has(tkey(x))) archiveTrade(id, x); } catch {}
@@ -442,7 +444,7 @@ function liveFor(uid) {
   let c = lives.get(uid);
   if (!c) {
     const file = path.join(LIVE_DIR(), uid + ".json"), keyOf = () => { const k = users.getKalshiKey(uid); if (!k) throw new Error("No Kalshi key connected."); return { id: k.id, pem: k.pem }; };
-    c = createLive({ entitled: () => users.isSubscribed(uid), state: loadLive(file), persist: (st) => { try { fs.mkdirSync(LIVE_DIR(), { recursive: true }); fs.writeFileSync(file, JSON.stringify(st), { mode: 0o600 }); } catch {} }, getKeySet: () => users.hasKalshiKey(uid) && !!users.getKalshiKey(uid),
+    c = createLive({ newsBlocked: () => cal.newsReason(users.getNewsBlock(uid)), entitled: () => users.isSubscribed(uid), state: loadLive(file), persist: (st) => { try { fs.mkdirSync(LIVE_DIR(), { recursive: true }); fs.writeFileSync(file, JSON.stringify(st), { mode: 0o600 }); } catch {} }, getKeySet: () => users.hasKalshiKey(uid) && !!users.getKalshiKey(uid),
       api: { get: (p) => kalshiReadWith(keyOf(), p), post: (p, b) => kalshiSend("POST", p, b, keyOf()), del: (p) => kalshiSend("DELETE", p, undefined, keyOf()) } });
     lives.set(uid, c);
   }
@@ -456,6 +458,14 @@ const liveBots = (uid) => [
 const followable = (uid, id) => !!botmod.PRESETS[id] || (users.isOwner(uid) && (id === "custom" || saved.some((m) => m.id === id)));
 const wrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(409).json({ error: String(e.message || e).slice(0, 200) }); } };
 app.get("/api/live", users.requireUser, wrap(async (req, res) => res.json({ ...(await liveFor(req.uid).view()), bots: liveBots(req.uid), keysEnabled: users.keysEnabled(), sub: { ...users.subInfo(req.uid), appToken: users.appToken(req.uid), price: "$4.99", period: "month", stripe: stripe.enabled() } })));
+const newsView = (uid) => { const c = users.getNewsBlock(uid); return { ...c, owner: users.isOwner(uid), today: cal.todayET(), reason: cal.newsReason({ on: true, scope: c.scope }), blockedNow: !!(c.on && cal.newsReason(c)) }; };
+app.get("/api/me/newsblock", users.requireUser, (req, res) => res.json(newsView(req.uid)));
+app.post("/api/me/newsblock", users.requireUser, (req, res) => {
+  const b = req.body || {}, v = { on: !!b.on, scope: b.scope === "all" ? "all" : "us" };
+  users.setNewsBlock(req.uid, v);
+  if (users.isOwner(req.uid)) { newsGlobal = v; try { fs.mkdirSync(path.dirname(NEWS_FILE()), { recursive: true }); fs.writeFileSync(NEWS_FILE(), JSON.stringify(v)); } catch {} } // the owner's choice also covers the owner-only Custom and saved bots
+  res.json(newsView(req.uid));
+});
 app.get("/api/me/balance", users.requireUser, wrap(async (req, res) => { // live balance + settled P&L for the menu; $0 until a Kalshi key is connected
   if (!users.hasKalshiKey(req.uid)) return res.json({ connected: false, botId: null, balance: 0 });
   const c = liveFor(req.uid), v = await c.view();

@@ -105,6 +105,18 @@ export function nextMidnightET(now = Date.now()) {
   return now + 24 * 3600000; // unreachable in practice
 }
 // Check for new events at startup and then every new day at 12:00 AM Eastern. If a check gets nothing (site down), retry every hour until it works.
+// High-impact news on one Eastern calendar day. scope "us" = US (USD) events only (jobs, CPI, GDP, PCE, FOMC...); "all" = any country.
+export function highEvents(d, scope = "us") {
+  const all = [...Object.values(store.events), ...Object.values(store.official || {}), ...fomcEvents()];
+  return all.filter((e) => e.d === d && e.impact === "High" && (scope === "all" || e.country === "USD")).sort((a, b) => (a.t || "").localeCompare(b.t || "")).map((e) => ({ t: e.t, title: e.title, country: e.country }));
+}
+export const todayET = (now = Date.now()) => etParts(now).d;
+// Why trading is paused today under a news setting {on, scope}, or null.
+export function newsReason(cfg, now = Date.now()) {
+  if (!cfg || !cfg.on) return null;
+  const ev = highEvents(todayET(now), cfg.scope === "all" ? "all" : "us");
+  return ev.length ? "high-impact news today: " + ev.slice(0, 3).map((e) => (e.t ? e.t + " " : "") + e.country + " " + e.title).join("; ") : null;
+}
 export function start({ clock = () => Date.now(), refreshFn = refresh, setT = setTimeout } = {}) {
   load();
   const run = async (why) => {

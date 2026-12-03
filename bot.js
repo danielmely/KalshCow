@@ -40,7 +40,7 @@ export function newState(start = 100, key = "trend15") {
   return { v: 1, mode: "preset", preset: key, cfg: cleanCfg({}, PRESETS[key].cfg), enabled: false, runDays: null, run: null, startBalance: start, cash: start, realized: 0, lots: [], trades: [], plans: {}, log: [], dailyLossPct: 10, day: { key: "", startEquity: start, pnl: 0, halted: false }, seq: 0 };
 }
 
-export function createBot({ recFor, onChange = () => {}, onEntry = () => {}, onTrade = () => {}, state = newState() }) {
+export function createBot({ recFor, onChange = () => {}, onEntry = () => {}, onTrade = () => {}, canTrade = () => null, state = newState() }) {
   const S = state;
   const note = (now, msg) => { S.log.unshift({ t: now, msg }); if (S.log.length > 40) S.log.length = 40; };
   const openCost = () => S.lots.reduce((a, l) => a + (l.contracts * l.entry) / 100 + l.fee, 0);
@@ -133,6 +133,8 @@ export function createBot({ recFor, onChange = () => {}, onEntry = () => {}, onT
     }
     // 3. entries
     if (!S.enabled) return;
+    const paused = canTrade(now); // a reason string when new entries are paused (for example a high-impact news day); open bets still settle
+    if (paused) { if (S.day.pausedNote !== paused) { S.day.pausedNote = paused; note(now, "No new entries: " + paused + "."); } return; }
     if (S.mode === "preset") return presetEntries(now, mkt, left);
     let plan = S.plans[mkt.ticker];
     if (!plan) {

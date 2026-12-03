@@ -29,7 +29,7 @@ export function loadLive(file = FILE()) { try { return { ...fresh(), ...JSON.par
 const clamp = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 const cents = (x) => Math.round(Number(x) * 100);
 
-export function createLive({ api, getKeySet, entitled = () => true, state = loadLive(), persist = (s) => { try { fs.mkdirSync(path.dirname(FILE()), { recursive: true }); fs.writeFileSync(FILE(), JSON.stringify(s)); } catch {} }, now = () => Date.now() }) {
+export function createLive({ api, getKeySet, entitled = () => true, newsBlocked = () => null, state = loadLive(), persist = (s) => { try { fs.mkdirSync(path.dirname(FILE()), { recursive: true }); fs.writeFileSync(FILE(), JSON.stringify(s)); } catch {} }, now = () => Date.now() }) {
   const S = state;
   const save = () => persist(S);
   const ev = (msg) => { S.events.unshift({ t: now(), msg }); S.events.length = Math.min(S.events.length, 60); save(); };
@@ -53,6 +53,7 @@ export function createLive({ api, getKeySet, entitled = () => true, state = load
   function disarm(why) { if (S.armed) { S.armed = false; ev("Real bot switched OFF: " + why); } else save(); }
   async function onEntry(botId, e) { // e: {ticker, side, ask, tier, close}
     if (!S.armed || S.botId !== botId) return { skipped: "not armed for this bot" };
+    const nb = newsBlocked(); if (nb) { if (S.newsNote !== nb) { S.newsNote = nb; ev("Skipped: " + nb + "."); } return { skipped: "news day" }; }
     if (!entitled()) return disarm("your subscription is not active"), { skipped: "no subscription" };
     try {
       if (!getKeySet()) return disarm("no Kalshi key"), { skipped: "no key" };
