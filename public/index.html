@@ -587,7 +587,7 @@ function drawPresets(){const box=$('presets');if(!box||!S.bots)return;
  if(box.contains(document.activeElement)&&(document.activeElement.tagName==='INPUT'||document.activeElement.tagName==='SELECT'))return;
  const all=Object.keys(S.bots).filter(k=>k!=='custom'),ids=all.filter(k=>!(S.bots[k].meta&&S.bots[k].meta.saved)),sv=all.filter(k=>S.bots[k].meta&&S.bots[k].meta.saved);
  const sw=(b,id,label)=>`<button class="sw ${b.enabled?'on':''}" role="switch" aria-checked="${b.enabled}" aria-label="Turn ${esc(label)} on or off" onclick="botPost('/toggle',{enabled:${!b.enabled}},'${id}')"></button>`;
- const line=b=>`<div class="pl"><b>${bal(b.equity)}</b> paper balance · ${b.stats.n} trade${b.stats.n===1?'':'s'}</div>`;
+ const line=b=>`<div class="pl"><b style="color:var(--tx)">${bal(b.equity)}</b> <b class="${b.pnl>=0?'up':'dn'}" style="margin-left:6px">${sgn(b.pnl)}</b> · ${b.stats.n} trade${b.stats.n===1?'':'s'}</div>`;
  const det=(b,id,info,extra)=>`<details class="bact" data-pk="${id}" ${pOpen(id)?'open':''}><summary>Bot Activity &amp; Settings</summary>${info||''}${durRow(b,id)}${botBody(b,id)}${extra||''}</details>`;
  const coin=a=>`<span class="coin ${a}" aria-label="${a}">${a}</span>`;
  let x=ids.map(id=>{const b=S.bots[id],pr=(b.presets||{})[id]||{},t=pr.test;
