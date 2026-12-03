@@ -6,7 +6,7 @@
 import fs from "fs";
 import path from "path";
 const BASE = "https://external-api.kalshi.com/trade-api/v2";
-const HEADERS = { "User-Agent": "KalshCow/1.0", Accept: "application/json" };
+const HEADERS = { "User-Agent": "KashSniper/1.0", Accept: "application/json" };
 export const MAX_H = 15, MISSING = 255, MAX_AGE_H = 3; // MAX_H = minutes of path kept, MAX_AGE_H = minutes a price may be carried forward
 export const CATEGORY = "Crypto", FREQS = new Set(["fifteen_min"]);
 // The asset the app learns from and trades. Only this one series is ever downloaded; other tokens get added here later and are switched to explicitly.

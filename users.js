@@ -97,6 +97,7 @@ export function deleteUser(uid, password) {
 
 // --- encrypted Kalshi key ---
 export const keysEnabled = () => typeof process.env.KEY_ENC_SECRET === "string" && process.env.KEY_ENC_SECRET.length >= 16;
+// NOTE: the salt string below keeps the app's ORIGINAL name on purpose. Changing it would make every stored Kalshi key unreadable.
 const encKey = () => crypto.scryptSync(process.env.KEY_ENC_SECRET, "kalshcow-kalshi-keys-v1", 32);
 export function setKalshiKey(uid, keyId, pem) {
   if (!keysEnabled()) throw new Error("The server is missing its KEY_ENC_SECRET setting, so keys cannot be stored safely yet.");

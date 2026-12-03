@@ -13,7 +13,7 @@ async function call(path, body) {
 export async function checkoutUrl({ uid, email, origin }) {
   const j = await call("/checkout/sessions", {
     mode: "subscription", client_reference_id: uid, customer_email: email,
-    line_items: [{ quantity: 1, price_data: { currency: "usd", unit_amount: 499, recurring: { interval: "month" }, product_data: { name: "KalshCow Live (monthly)" } } }],
+    line_items: [{ quantity: 1, price_data: { currency: "usd", unit_amount: 499, recurring: { interval: "month" }, product_data: { name: "KashSniper Live (monthly)" } } }],
     subscription_data: { metadata: { uid } },
     success_url: origin + "/?paid=1", cancel_url: origin + "/",
   });

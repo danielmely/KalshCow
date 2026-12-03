@@ -2,14 +2,14 @@ import Foundation
 import StoreKit
 import WebKit
 
-// KalshCow Live subscription ($4.99 / month) using StoreKit 2.
+// KashSniper Live subscription ($4.99 / month) using StoreKit 2.
 // The web app (inside WKWebView) asks for a purchase through the "kcStore" message handler. This class buys it, then sends Apple's
 // SIGNED transaction to our server (POST /api/sub/apple). The server verifies Apple's signature itself, so nothing here is trusted.
 //
 // Setup in Xcode:
 //  1. Target > Signing & Capabilities > + Capability > In-App Purchase.
 //  2. Where you build the WKWebView, BEFORE loading the page:
-//         let store = KalshCowStore(server: URL(string: "https://YOUR-APP.up.railway.app")!)
+//         let store = KashSniperStore(server: URL(string: "https://YOUR-APP.up.railway.app")!)
 //         store.install(in: webView.configuration)   // registers the "kcStore" handler
 //         store.attach(webView)
 //     Keep `store` alive (a property on your view model / app delegate).
@@ -18,13 +18,13 @@ import WebKit
 //     Set App Store Server Notifications V2 URL (production AND sandbox) to https://YOUR-APP.up.railway.app/api/apple/notify
 
 @MainActor
-final class KalshCowStore: NSObject, WKScriptMessageHandler {
+final class KashSniperStore: NSObject, WKScriptMessageHandler {
     /// Must match the product ID in App Store Connect and the APPLE_PRODUCT_ID variable on Railway.
-    static let productID = "kalshcow.live.monthly"
+    static let productID = "kashsniper.live.monthly"
 
     private let server: URL
     private weak var webView: WKWebView?
-    private var session = ""            // the user's KalshCow session token, handed over by the web page
+    private var session = ""            // the user's KashSniper session token, handed over by the web page
     private var updatesTask: Task<Void, Never>?
 
     init(server: URL) {
@@ -69,7 +69,7 @@ final class KalshCowStore: NSObject, WKScriptMessageHandler {
         guard let uuid = UUID(uuidString: appToken) else { return done(false, "Could not start the purchase. Reopen the LIVE page and try again.") }
         do {
             guard let product = try await Product.products(for: [Self.productID]).first else { return done(false, "The subscription is not available yet.") }
-            // appAccountToken ties this purchase to the signed-in KalshCow account, so a receipt cannot be reused on another account.
+            // appAccountToken ties this purchase to the signed-in KashSniper account, so a receipt cannot be reused on another account.
             switch try await product.purchase(options: [.appAccountToken(uuid)]) {
             case .success(let verification):
                 guard case .verified(let t) = verification else { return done(false, "Apple could not verify the purchase.") }

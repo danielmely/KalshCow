@@ -1,6 +1,6 @@
-# KalshCow
+# KashSniper
 
-Enter your money and the time left on a bet. KalshCow gives ONE strategy: which side to buy, at what price range, how much of your money to put in, and when to cash out.
+Enter your money and the time left on a bet. KashSniper gives ONE strategy: which side to buy, at what price range, how much of your money to put in, and when to cash out.
 
 - `history.js` reads Kalshi's public settled-market history (hourly prices for the last 72h of each market).
 - `strategy.js` tries every side / price band / cash-out rule, charges Kalshi's fee and 1c slippage, picks on the older 70% of markets, confirms on the newest 30%, and sizes at a quarter of Kelly (cap 10%).
@@ -42,7 +42,7 @@ condition before each purchase.
   it has them and bias-corrected Coinbase otherwise, so it gradually becomes tested on the real settlement index. (That index file only survives restarts if `DATA_DIR` is on a volume.)
 
 ## Bot tester (side menu)
-Menu (cow logo) → Bot tester. Replays real settled Bitcoin 15-minute markets with fixed rules (Favorite, Long shot, Trend, Value gap, Quick flip), so a person can pick a starting amount, a look-back of 7 to 365 days, the kinds of bets, the minutes before close and the bet size. `backtest.js` does the replay (Kalshi fee + 1¢ slippage, $250 cap per bet, no tuning on the data). `GET /api/backtest?days&amount&kinds&minutes&pct`. History beyond what the app loaded at start is downloaded on demand (`POST /api/backtest/history {days}`, about 12 markets per day, in memory until restart). The live paper bot sits at the bottom of the same sheet.
+Menu (logo) → Bot tester. Replays real settled Bitcoin 15-minute markets with fixed rules (Favorite, Long shot, Trend, Value gap, Quick flip), so a person can pick a starting amount, a look-back of 7 to 365 days, the kinds of bets, the minutes before close and the bet size. `backtest.js` does the replay (Kalshi fee + 1¢ slippage, $250 cap per bet, no tuning on the data). `GET /api/backtest?days&amount&kinds&minutes&pct`. History beyond what the app loaded at start is downloaded on demand (`POST /api/backtest/history {days}`, about 12 markets per day, in memory until restart). The live paper bot sits at the bottom of the same sheet.
 Tester history is saved: `data/deep.json` on the server (survives restarts; survives redeploys only with a Railway volume + `DATA_DIR`), plus a backup in the phone's browser storage that is restored to the server automatically if the server comes up empty. Bot tester → Price history → pick days → Refresh replaces it with a different span.
 Fine-tune the strategy (Bot tester): side (either/YES/NO), sell-early and stop-loss in cents, % or fixed-dollar bet size, biggest single bet, slippage, daily loss stop, several entry minutes at once, and a price range per kind (plus distance for Trend and gap for Value gap). The live card keeps showing the just-closed market ("Settling…") for up to 150 s while the next one opens, instead of closing and reopening.
 
@@ -88,7 +88,7 @@ The **LIVE** page (the start page) is the real-money bot, and it is per user:
 
 ### Subscription ($4.99 / month, Apple In-App Purchase)
 Arming the live bot needs an active subscription (the bot auto-disarms if it lapses or is refunded).
-- Purchase happens in the iPhone app (`ios/KalshCowStore.swift`, StoreKit 2). The app POSTs Apple's **signed transaction** to `/api/sub/apple`; `apple.js` verifies the signature and certificate chain itself (pinned Apple Root CA G3). Each account has an `appToken` used as the purchase's `appAccountToken`, so a receipt can't be shared between accounts.
+- Purchase happens in the iPhone app (`ios/KashSniperStore.swift`, StoreKit 2). The app POSTs Apple's **signed transaction** to `/api/sub/apple`; `apple.js` verifies the signature and certificate chain itself (pinned Apple Root CA G3). Each account has an `appToken` used as the purchase's `appAccountToken`, so a receipt can't be shared between accounts.
 - Renewals, cancellations and refunds arrive at `/api/apple/notify` (App Store Server Notifications V2). Set that URL in App Store Connect for production and sandbox.
 - Env: `APPLE_BUNDLE_ID` (your app's bundle id), `APPLE_PRODUCT_ID` (must match the Swift `productID` and App Store Connect), `FREE_EMAILS` (comma-separated emails that never need a subscription, e.g. the owner), `SUBSCRIPTION_REQUIRED=off` (disables the gate; for testing only).
 - Web (non-iOS) users have no payment path; they see a note to subscribe in the iPhone app.
@@ -106,3 +106,6 @@ Bots menu → **Reports 📈**: pick dates (Today / 7 days / 30 days / All time 
 - Every time the app opens, a full-screen **I agree** screen (educational use, simulated results, live trading at own risk, not affiliated with Kalshi, as-is) must be accepted before anything else. Menu → **Terms & Privacy** opens the full text any time.
 - The text lives in `legal/terms.html` and `legal/privacy.html`, served at `/terms` and `/privacy` (public URLs for Reddit and App Store Connect).
 - Railway variables to fill in: `COMPANY_NAME` (your LLC's exact name), `SUPPORT_EMAIL`, optional `LEGAL_DATE`. Have a Florida business attorney review the wording before relying on it.
+
+### Name
+The app is called **KashSniper**. A few internal identifiers still use the old name on purpose, because changing them would wipe saved data: the key-encryption salt in `users.js`, the browser storage keys `kalshcow` / `kalshcow_deep`, and the Railway host name `kalshcow-production`.

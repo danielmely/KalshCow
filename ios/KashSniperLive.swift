@@ -1,6 +1,6 @@
 import Foundation
 
-// Live Kalshi odds for KalshCow. Public endpoints, no API key.
+// Live Kalshi odds for KashSniper. Public endpoints, no API key.
 // Prices come back as dollar strings (e.g. "0.9000"), not integer cents.
 
 struct KalshiMarket: Decodable, Identifiable {
