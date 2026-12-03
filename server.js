@@ -225,6 +225,7 @@ export function signKalshi(pem, text) {
 }
 // ---- Kalshi account (READ ONLY): balance and open positions, signed with the same key as the price feed. No order code exists in this app. ----
 export async function kalshiGet(pathAndQuery, { id = process.env.KALSHI_KEY_ID, pem = process.env.KALSHI_PRIVATE_KEY, fetchFn = fetch, base = BASE } = {}) {
+  id = String(id || "").trim().replace(/^["']|["']$/g, "").trim(); // Railway pastes often add quotes or a trailing line break
   if (!id || !pem) throw new Error("no Kalshi key set");
   const url = new URL(base + pathAndQuery), ts = String(Date.now());
   const r = await fetchFn(url.toString(), { headers: { ...HEADERS, "KALSHI-ACCESS-KEY": id, "KALSHI-ACCESS-SIGNATURE": signKalshi(pem, ts + "GET" + url.pathname), "KALSHI-ACCESS-TIMESTAMP": ts }, signal: AbortSignal.timeout(10000) });
@@ -674,9 +675,23 @@ function storageCheck() {
   const dir = process.env.DATA_DIR || "./data";
   try { fs.mkdirSync(dir, { recursive: true }); const f = path.join(dir, ".write-test"); fs.writeFileSync(f, String(Date.now())); fs.unlinkSync(f); return { dir, writable: true }; } catch (e) { return { dir, writable: false, error: String(e.code || e.message).slice(0, 40) }; }
 }
-app.get("/api/health", (_req, res) => {
+let kHealth = { at: 0, v: null };
+async function kalshiKeyHealth() {
+  const id = String(process.env.KALSHI_KEY_ID || "").trim().replace(/^["']|["']$/g, "").trim(), raw = process.env.KALSHI_PRIVATE_KEY;
+  if (!id || !raw) return { set: false };
+  if (Date.now() - kHealth.at < 60000 && kHealth.v) return kHealth.v;
+  const v = { set: true, idLooksRight: /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id), keyParses: false, accepted: false };
+  try { loadKey(raw); v.keyParses = true; } catch (e) { v.error = "the private key text is not readable"; }
+  if (v.keyParses) { try { await kalshiGet("/portfolio/balance"); v.accepted = true; } catch (e) { v.error = String(e.message).slice(0, 90); } }
+  kHealth = { at: Date.now(), v }; return v;
+}
+app.get("/api/health", wrap(async (_req, res) => {
   const st = storageCheck();
   const problems = [];
+  const kk = await kalshiKeyHealth();
+  if (!kk.set) problems.push("KALSHI_KEY_ID / KALSHI_PRIVATE_KEY are not set: the Balance page and live price feed are off.");
+  else if (!kk.keyParses) problems.push("KALSHI_PRIVATE_KEY is not a readable private key (re-paste the whole key, including the BEGIN and END lines).");
+  else if (!kk.accepted) problems.push("Kalshi rejects the server's own key (" + (kk.error || "unknown") + "): check that KALSHI_KEY_ID is the Key ID that goes with KALSHI_PRIVATE_KEY, and that the key still exists on Kalshi" + (kk.idLooksRight ? "." : " (the Key ID does not look like the usual xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx format)."));
   if (!process.env.DATA_DIR) problems.push("DATA_DIR is not set: saved data is lost on every redeploy (set it to your Volume path, e.g. /data).");
   if (!st.writable) problems.push("The data folder is not writable (" + st.error + "). If you use a Volume, add the variable RAILWAY_RUN_UID=0.");
   if (!users.keysEnabled()) problems.push("KEY_ENC_SECRET is missing or shorter than 16 characters: Kalshi keys cannot be saved.");
@@ -684,8 +699,8 @@ app.get("/api/health", (_req, res) => {
   if (!process.env.STRIPE_WEBHOOK_SECRET) problems.push("STRIPE_WEBHOOK_SECRET is not set: payments will not unlock accounts.");
   if (!process.env.COMPANY_NAME || !process.env.SUPPORT_EMAIL) problems.push("COMPANY_NAME / SUPPORT_EMAIL are not set: Terms and Privacy show placeholders.");
   if (!process.env.FREE_EMAILS) problems.push("FREE_EMAILS is not set: nobody is exempt from the subscription (including you).");
-  res.json({ ok: problems.length === 0, persistent: !!process.env.DATA_DIR && st.writable, storageWritable: st.writable, keysEnabled: users.keysEnabled(), stripeKey: stripe.enabled(), stripeWebhook: !!process.env.STRIPE_WEBHOOK_SECRET, legalInfo: !!(process.env.COMPANY_NAME && process.env.SUPPORT_EMAIL), freeEmails: !!process.env.FREE_EMAILS, subscriptionRequired: users.subRequired(), problems });
-});
+  res.json({ ok: problems.length === 0, kalshiKey: { set: kk.set, parses: !!kk.keyParses, accepted: !!kk.accepted }, persistent: !!process.env.DATA_DIR && st.writable, storageWritable: st.writable, keysEnabled: users.keysEnabled(), stripeKey: stripe.enabled(), stripeWebhook: !!process.env.STRIPE_WEBHOOK_SECRET, legalInfo: !!(process.env.COMPANY_NAME && process.env.SUPPORT_EMAIL), freeEmails: !!process.env.FREE_EMAILS, subscriptionRequired: users.subRequired(), problems });
+}));
 // ---- Boot ----
 export { app };
 if (process.argv[1]?.endsWith("server.js")) {
