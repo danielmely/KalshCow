@@ -20,7 +20,7 @@ export const PRESETS = {
 PRESETS.trend18 = { label: "Trend 1.8×", paid: true, test: { win: 97.2, roi: 3.3, bets: 354, drop: 12 },
   desc: "The same idea but pickier: it waits for Bitcoin to be 1.8 typical moves clear. About half as many bets, a slightly higher win rate.",
   cfg: { ...PRESETS.trend15.cfg, kp: { trend: { z: 1.8, lo: 5, hi: 95 } } } };
-PRESETS.trend2 = { label: "Trend 1.5× + 1.8× (double bet)", paid: true, test: { win: 96.8, roi: 3.4, bets: 1136, drop: 19.6 },
+PRESETS.trend2 = { label: "Trend 1.5× + 1.8× (Stacked)", paid: true, test: { win: 96.8, roi: 3.4, bets: 1136, drop: 19.6 },
   desc: "Two Trend bets per market: one at 1.5 typical moves and a second at 1.8, each 5% of the balance. It grew faster than 1.5× alone in the test but had a deeper worst drop. Both bets lose together.",
   cfg: { ...PRESETS.trend15.cfg, stack: { on: true, z: 1.8, pct: 5 } } };
 PRESETS.eth15 = { label: "ETH Trend 1.5×", asset: "ETH", paid: true, test: { win: 97.1, roi: 4.6, bets: 689, drop: 9 },
