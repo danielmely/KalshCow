@@ -79,10 +79,10 @@ export function isSubscribed(uid, now = Date.now()) {
   if (freeEmails().includes(u.email)) return true; // comped accounts (you)
   return !!(u.sub && !u.sub.revoked && u.sub.expires > now);
 }
-export function subInfo(uid) { const u = load().users[uid]; return { required: subRequired(), subscribed: isSubscribed(uid), comped: !!u && freeEmails().includes(u.email), expires: u && u.sub ? u.sub.expires : null, revoked: !!(u && u.sub && u.sub.revoked) }; }
+export function subInfo(uid) { const u = load().users[uid]; return { required: subRequired(), subscribed: isSubscribed(uid), comped: !!u && freeEmails().includes(u.email), expires: u && u.sub ? u.sub.expires : null, revoked: !!(u && u.sub && u.sub.revoked), source: u && u.sub ? u.sub.source || "apple" : null }; }
 export function appToken(uid) { const u = load().users[uid]; if (!u) return null; if (!u.appToken) { u.appToken = crypto.randomUUID(); save(); } return u.appToken; }
 export const userByAppToken = (tok) => { const t = String(tok || "").toLowerCase(); return t ? (Object.values(load().users).find((u) => u.appToken && u.appToken.toLowerCase() === t) || {}).id || null : null; };
-export function setSub(uid, s) { const u = load().users[uid]; if (!u) return false; u.sub = { productId: s.productId, originalTransactionId: s.originalTransactionId, expires: s.expires, revoked: !!s.revoked, environment: s.environment, at: Date.now() }; save(); return true; }
+export function setSub(uid, s) { const u = load().users[uid]; if (!u) return false; u.sub = { source: s.source || "apple", customerId: s.customerId, productId: s.productId, originalTransactionId: s.originalTransactionId, expires: s.expires, revoked: !!s.revoked, environment: s.environment, at: Date.now() }; save(); return true; }
 export function me(uid) { const u = load().users[uid]; return u ? { email: u.email, kalshiConnected: !!u.kalshi, kalshiKeyId: u.kalshi ? u.kalshi.id.slice(0, 8) + "…" : null, keysEnabled: keysEnabled(), sub: subInfo(uid) } : null; }
 export const allUserIds = () => Object.keys(load().users);
 
@@ -115,3 +115,6 @@ export function getKalshiKey(uid) { // -> {id, pem} or null. Only ever used serv
 }
 export const hasKalshiKey = (uid) => { const u = load().users[uid]; return !!(u && u.kalshi); };
 export function clearKalshiKey(uid) { const u = load().users[uid]; if (u && u.kalshi) { u.kalshi = null; save(); } }
+
+export const stripeCustomer = (uid) => { const u = load().users[uid]; return u && u.sub && u.sub.customerId || null; };
+export const emailOf = (uid) => { const u = load().users[uid]; return u ? u.email : null; };

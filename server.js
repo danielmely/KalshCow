@@ -6,6 +6,7 @@ import * as botmod from "./bot.js";
 import * as hist from "./history.js";
 import * as strat from "./strategy.js";
 import * as users from "./users.js";
+import * as stripe from "./stripe.js";
 import * as apple from "./apple.js";
 import { createLive, loadLive } from "./live.js";
 import fs from "fs";
@@ -376,7 +377,7 @@ async function botLoop() {
     await new Promise((r) => setTimeout(r, 1000));
   }
 }
-app.use((req, res, next) => (req.path === "/api/backtest/import" ? next() : express.json()(req, res, next)));
+app.use((req, res, next) => (req.path === "/api/backtest/import" || req.path === "/api/stripe/webhook" ? next() : express.json()(req, res, next)));
 import { backtest, KINDS } from "./backtest.js";
 const btCache = new Map(); // identical settings on identical history give the identical answer (for the same minute)
 app.get("/api/backtest", (req, res) => {
@@ -432,7 +433,7 @@ function liveFor(uid) {
 for (const uid of users.allUserIds()) liveFor(uid); // bring back everyone's saved real-bot state after a restart
 const liveBots = () => Object.keys(botmod.PRESETS).map((id) => ({ id, label: botmod.PRESETS[id].label || id, coin: assetFor(id) }));
 const wrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(409).json({ error: String(e.message || e).slice(0, 200) }); } };
-app.get("/api/live", users.requireUser, wrap(async (req, res) => res.json({ ...(await liveFor(req.uid).view()), bots: liveBots(), keysEnabled: users.keysEnabled(), sub: { ...users.subInfo(req.uid), appToken: users.appToken(req.uid), price: "$4.99", period: "month" } })));
+app.get("/api/live", users.requireUser, wrap(async (req, res) => res.json({ ...(await liveFor(req.uid).view()), bots: liveBots(), keysEnabled: users.keysEnabled(), sub: { ...users.subInfo(req.uid), appToken: users.appToken(req.uid), price: "$4.99", period: "month", stripe: stripe.enabled() } })));
 app.post("/api/live/config", users.requireUser, wrap((req, res) => { const b = req.body || {}; if (b.botId && !botmod.PRESETS[b.botId]) throw new Error("Pick one of the preset bots."); liveFor(req.uid).config(b); res.json({ ok: true }); }));
 app.post("/api/live/arm", users.requireUser, wrap(async (req, res) => {
   const c = liveFor(req.uid);
@@ -449,6 +450,18 @@ app.post("/api/sub/apple", users.requireUser, wrap((req, res) => {
   users.setSub(req.uid, sub);
   res.json({ ok: true, ...users.subInfo(req.uid) });
 }));
+// ---- subscription via Stripe (for testing before the App Store): pays out to the bank account on your Stripe account ----
+const originOf = (req) => process.env.PUBLIC_URL || `${req.get("x-forwarded-proto") || req.protocol}://${req.get("host")}`;
+app.post("/api/sub/checkout", users.requireUser, wrap(async (req, res) => { if (!stripe.enabled()) throw new Error("Payments are not set up yet."); res.json({ url: await stripe.checkoutUrl({ uid: req.uid, email: users.emailOf(req.uid), origin: originOf(req) }) }); }));
+app.post("/api/sub/portal", users.requireUser, wrap(async (req, res) => { const c = users.stripeCustomer(req.uid); if (!stripe.enabled() || !c) throw new Error("No Stripe subscription found."); res.json({ url: await stripe.portalUrl({ customerId: c, origin: originOf(req) }) }); }));
+app.post("/api/stripe/webhook", express.raw({ type: "*/*", limit: "1mb" }), (req, res) => {
+  let ev; try { ev = stripe.verifyWebhook(req.body.toString("utf8"), req.get("stripe-signature")); } catch (e) { return res.status(400).json({ error: "invalid" }); }
+  if (/^customer\.subscription\.(created|updated|deleted)$/.test(ev.type)) {
+    const r = stripe.subFromStripe(ev.data.object);
+    if (r) { if (ev.type.endsWith("deleted")) r.sub.revoked = true; users.setSub(r.uid, r.sub); const c = lives.get(r.uid); if (c && !users.isSubscribed(r.uid)) c.disarm("your subscription is not active"); }
+  }
+  res.json({ received: true });
+});
 app.post("/api/apple/notify", (req, res) => { // App Store Server Notifications V2 (set this URL in App Store Connect)
   try {
     const n = apple.subscriptionFromNotification(req.body && req.body.signedPayload), uid = n.sub && users.userByAppToken(n.sub.appToken);
