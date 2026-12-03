@@ -114,7 +114,7 @@ The app is called **KashSniper**. A few internal identifiers still use the old n
 Owner accounts (emails in `FREE_EMAILS`) also see **My Custom bot** and **Saved: …** bots in the LIVE "Bot to follow" list. Everyone else sees only the ready-made presets, because Custom and saved bots are shared server-wide and belong to the owner.
 
 ## Menu balance and profit/loss
-The side menu now starts with your live Kalshi balance (refreshes every 20 seconds while the app is open). It shows $0 until you connect your Kalshi key under LIVE. Below it are +/- results for Day, Week, Month, Year and All, in green or red. They come from your settled markets on Kalshi (payout minus cost minus fees), counted in US Eastern days; Week/Month/Year are rolling 7/30/365 days. The old Balance page is gone; the bet-size default still lives in Settings. Server route: `GET /api/me/balance`.
+The side menu now starts with your live Kalshi balance (refreshes every 20 seconds while the app is open). It shows $0 until you connect your Kalshi key under LIVE. Below it is one +/- result in green or red; tap Day, 7D, 30D, Year or All to switch period (your choice is remembered). They come from your settled markets on Kalshi (payout minus cost minus fees), counted in US Eastern days; Week/Month/Year are rolling 7/30/365 days. The old Balance page is gone; the bet-size default still lives in Settings. Server route: `GET /api/me/balance`.
 
 ## Logo
 `public/logo.png` (transparent). Every page header shows "Kash", the logo, then "Sniper".
