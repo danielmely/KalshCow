@@ -44,18 +44,22 @@ export function createLive({ api, getKeySet, state = loadLive(), persist = (s) =
       const room = Math.min(S.perBetCap * 100, snap.balance, S.maxOpen * 100 - snap.open);
       const count = Math.floor(room / limit);
       if (count < 1) { ev(`Skipped ${e.ticker}: not enough room (balance $${(snap.balance / 100).toFixed(2)}, open $${(snap.open / 100).toFixed(2)}).`); return { skipped: "no room" }; }
-      const body = { ticker: e.ticker, client_order_id: `kc_${e.ticker}_${e.tier}`.slice(0, 64), side: e.side, action: "buy", type: "limit", count, time_in_force: "immediate_or_cancel", [e.side === "yes" ? "yes_price" : "no_price"]: limit };
+      // Kalshi retired POST /portfolio/orders (HTTP 410). V2 quotes everything on the YES leg: buying YES = a "bid" at the YES price; buying NO at n cents = an "ask" (sell YES) at 100-n cents.
+      const yesPrice = e.side === "yes" ? limit : 100 - limit;
+      const body = { ticker: e.ticker, client_order_id: `kc_${e.ticker}_${e.tier}`.slice(0, 64), side: e.side === "yes" ? "bid" : "ask", count: String(count), price: (yesPrice / 100).toFixed(2), time_in_force: "immediate_or_cancel", self_trade_prevention_type: "taker_at_cross" };
       const rec = { t: now(), ticker: e.ticker, side: e.side, tier: e.tier, wanted: count, limit };
       S.orders.unshift(rec); S.orders.length = Math.min(S.orders.length, 100);
       try {
-        const r = await api.post("/portfolio/orders", body), o = (r && r.order) || {};
-        Object.assign(rec, { id: o.order_id, status: o.status || "sent", filled: Number(o.fill_count) || 0, cost: Number(o.taker_fill_cost) || 0 });
+        const o = (await api.post("/portfolio/events/orders", body)) || {};
+        const filled = Number(o.fill_count) || 0, left = Number(o.remaining_count) || 0, avg = Number(o.average_fill_price);
+        Object.assign(rec, { id: o.order_id, status: filled > 0 ? (left > 0 ? "partial" : "filled") : "no fill", filled, cost: filled > 0 && Number.isFinite(avg) ? Math.round(filled * (e.side === "yes" ? avg : 1 - avg) * 100) : 0 });
+        S.fails = 0;
         ev(`Real order: ${count} ${e.side.toUpperCase()} on ${e.ticker} at up to ${limit}¢ → ${rec.status}, filled ${rec.filled}.`);
       } catch (err) {
         const m = String(err.message || err); rec.status = "error"; rec.error = m.slice(0, 160);
         if (/HTTP 409/.test(m)) { rec.status = "duplicate"; ev(`Order for ${e.ticker} ${e.tier} already placed (kept one).`); }
         else if (/HTTP 40[13]/.test(m)) disarm("Kalshi refused the order. The API key may not have trading permission: " + m.slice(0, 100));
-        else ev("Order failed: " + m.slice(0, 140));
+        else { ev("Order failed: " + m.slice(0, 140)); S.fails = (S.fails || 0) + 1; if (S.fails >= 3) { S.fails = 0; disarm("3 orders in a row failed, so it stopped itself: " + m.slice(0, 100)); } }
       }
       save(); return rec;
     } catch (err) { ev("Real bot check failed, no order placed: " + String(err.message || err).slice(0, 120)); return { skipped: "error" }; }
@@ -80,7 +84,7 @@ export function createLive({ api, getKeySet, state = loadLive(), persist = (s) =
   async function kill() {
     disarm("kill switch");
     let cancelled = 0, err = null;
-    try { const r = await api.get("/portfolio/orders?status=resting&limit=100"); for (const o of r.orders || []) { try { await api.del("/portfolio/orders/" + o.order_id); cancelled++; } catch (e) { err = String(e.message || e).slice(0, 100); } } } catch (e) { err = String(e.message || e).slice(0, 100); }
+    try { const r = await api.get("/portfolio/orders?status=resting&limit=100"); for (const o of r.orders || []) { try { await api.del("/portfolio/events/orders/" + o.order_id); cancelled++; } catch (e) { err = String(e.message || e).slice(0, 100); } } } catch (e) { err = String(e.message || e).slice(0, 100); }
     ev(`Kill switch: bot off, ${cancelled} resting order${cancelled === 1 ? "" : "s"} cancelled${err ? " (some could not be: " + err + ")" : ""}.`);
     return { cancelled, err };
   }
