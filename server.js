@@ -5,6 +5,7 @@ import WS from "ws";
 import * as botmod from "./bot.js";
 import * as hist from "./history.js";
 import * as strat from "./strategy.js";
+import * as admin from "./admin.js";
 import fs from "fs";
 import path from "path";
 
@@ -381,6 +382,8 @@ app.get("/api/backtest", (req, res) => {
   if (!r) { r = backtest(samples, o); btCache.set(key, r); if (btCache.size > 60) btCache.delete(btCache.keys().next().value); }
   res.json({ ...r, deep: d, kindInfo: KINDS });
 });
+app.post("/api/admin/login", (req, res) => { const r = admin.login(req.body && req.body.password, req.ip); res.status(r.ok ? 200 : 401).json(r); });
+app.get("/api/admin/status", (req, res) => res.json({ configured: admin.adminConfigured(), unlocked: admin.tokenOk(req.get("x-admin")) }));
 const coinOf = (req) => { const c = String((req.query && req.query.coin) || (req.body && req.body.coin) || "BTC"); return hist.coinOk(c) ? c : "BTC"; };
 app.post("/api/backtest/history", (req, res) => { const c = coinOf(req); hist.deepRunFor(c, Number(req.body && req.body.days) || 30); res.json(hist.deepInfoFor(c)); });
 app.get("/api/backtest/history", (req, res) => res.json(hist.deepInfoFor(coinOf(req))));

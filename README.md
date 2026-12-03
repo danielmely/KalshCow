@@ -76,3 +76,6 @@ The title is centered, the menu opens from a three-line button on the left, and 
 
 ## Coin picker in the Bot tester
 The first choice in the tester is the coin: Bitcoin, Ethereum or Solana. Each coin has its own year of price history (`deep.json` for BTC, `deep-ETH.json`, `deep-SOL.json`), downloaded on first use and kept in `DATA_DIR`. All `/api/backtest*` routes take `coin` (`?coin=ETH`, or `coin` inside the backtest settings). A bot saved from the tester remembers its coin and runs as its own paper bot on that coin's live market (`coinLoop` feeds ETH and SOL prices and markets). The Custom Bot page's own paper bot stays Bitcoin-only.
+
+## Admin lock (groundwork for a real-money bot)
+`admin.js` gates future real-money controls behind a password. Set `ADMIN_PASSWORD` (8+ characters) as a Railway variable; with none set, everything stays locked. Unlock it from Account & settings → Admin lock. The server issues a signed 12-hour token (sent as the `x-admin` header), limits wrong guesses to five a minute per address, and exposes `requireAdmin` middleware for routes that will place orders. No order-placing code exists yet.
