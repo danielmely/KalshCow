@@ -155,7 +155,6 @@ html,body{min-height:100%;background:var(--bg)}
 <div class="bal" id="balBox" aria-live="polite"><button class="ib dx" onclick="closeMenu()" aria-label="Close menu">✕</button><div class="bl">Kalshi balance</div><div class="brow"><div class="bv" id="balTxt">$0</div><select id="balSel" aria-label="Profit and loss period" onchange="balPer(this.value)"></select></div><div class="pg" id="balPg"></div></div>
 <button class="mi" onclick="closeMenu();openReal()"><span class="mie">🔴</span><span>LIVE</span></button>
 <button class="mi" onclick="closeMenu();showBots()"><span class="mie">🤖</span><span>Bots</span></button>
-<button class="mi" id="adMi" hidden onclick="closeMenu();openAdmin()"><span class="mie"></span><span>Users</span></button>
 <button class="mi" onclick="closeMenu();openCal()"><span class="mie">📅</span><span>Calendar</span></button>
 <button class="mi" onclick="closeMenu();openSettings('account')"><span class="mie">👤</span><span>Account</span></button>
 <button class="mi" onclick="closeMenu();openSettings('settings')"><span class="mie">⚙️</span><span>Settings</span></button>
@@ -893,7 +892,7 @@ function authSwap(){authMode=authMode==='signup'?'signin':'signup';redrawAuth()}
 function redrawAuth(msg){drawReal(msg||null,true);usrDraw(msg)}
 async function authGo(w){const email=$('auEmail_'+w).value,password=$('auPw_'+w).value;let j={};try{const r=await fetch('/api/auth/'+(authMode==='signup'?'signup':'login'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});j=await r.json()}catch(e){j={error:'Could not reach the server.'}}
  if(j.ok){try{localStorage.setItem('kc_session',j.token)}catch(e){}redrawAuth()}else redrawAuth(j.error||'Could not sign in.')}
-async function authOut(){try{await fetch('/api/auth/logout',{method:'POST',headers:authHdr()})}catch(e){}try{localStorage.removeItem('kc_session')}catch(e){}redrawAuth()}
+async function authOut(){try{await fetch('/api/auth/logout',{method:'POST',headers:authHdr()})}catch(e){}try{localStorage.removeItem('kc_session');localStorage.removeItem('kc_owner')}catch(e){}adMenu(false);redrawAuth()}
 function connectHtml(j,msg){if(j&&j.keysEnabled===false)return '<div class="card"><div class="q label" style="font-weight:650">Connect your Kalshi account</div><div class="small" style="margin-top:6px">Real-money trading is not switched on for this server yet.</div></div>';
  return `<div class="card"><div class="q label" style="font-weight:650">Connect your Kalshi account</div><div class="hint">About 2 minutes. This lets KashSniper place orders for you, only within the limits you set. You can disconnect any time.</div>
 <div class="hstep" style="margin:10px 0 0;padding:0;border:0;background:none"><div class="hn">1</div><div><p style="margin-top:3px">Open <a href="https://kalshi.com/account/profile" target="_blank" rel="noopener">kalshi.com/account/profile</a>, scroll to <b>API Keys</b> and tap <b>Create New API Key</b>. Name it <b>KashSniper</b>.</p></div></div>
@@ -1043,6 +1042,7 @@ async function openLegal(w){$('lgsheet').classList.add('on');document.body.style
 function closeLegal(){$('lgsheet').classList.remove('on');if(!document.querySelector('.sheet.on'))document.body.style.overflow=''}
 function showBots(){document.querySelectorAll('.sheet.on').forEach(e=>e.classList.remove('on'));document.body.style.overflow='';window.scrollTo(0,0)}
 
+function adMenu(on){const ex=$('adMi');if(!on){if(ex)ex.remove();return}if(ex)return;const b=document.createElement('button');b.className='mi';b.id='adMi';b.onclick=()=>{closeMenu();openAdmin()};b.innerHTML='<span class="mie"></span><span>Users</span>';const c=[...document.querySelectorAll('#drawer .mi')].find(x=>/Calendar/.test(x.textContent));if(c)c.before(b)}
 const AD={users:[],t:null,edit:null};
 const adM=n=>(n<0?'-':'')+'$'+Math.abs(n).toFixed(2);
 function openAdmin(){$('adsheet').classList.add('on');document.body.style.overflow='hidden';adLoad();clearInterval(AD.t);AD.t=setInterval(()=>{if($('adsheet').classList.contains('on')&&!AD.edit)adLoad();else clearInterval(AD.t)},15000)}
@@ -1070,7 +1070,7 @@ function brand(root){/* the logo now shows only on the home screen */}
 const bsg=v=>(v>=0?'+':'−')+'$'+Math.abs(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 let balJ=null;const BP=[['day','Day'],['week','7D'],['month','30D'],['year','Year'],['all','All']];
 function balPer(k){CFG.balPer=k;saveCfg();balDraw(balJ)}
-function balDraw(j){balJ=j;S.liveBot=j&&j.botId||null;S.liveBots=(j&&j.botIds)||[];{const am=$('adMi');if(am)am.hidden=!(j&&j.owner)}const t=$('balTxt'),g=$('balPg');if(!t||!g)return;const c=j&&j.connected,k=BP.some(x=>x[0]===CFG.balPer)?CFG.balPer:'day';
+function balDraw(j){balJ=j;S.liveBot=j&&j.botId||null;S.liveBots=(j&&j.botIds)||[];{adMenu(!!(j&&j.owner))}const t=$('balTxt'),g=$('balPg');if(!t||!g)return;const c=j&&j.connected,k=BP.some(x=>x[0]===CFG.balPer)?CFG.balPer:'day';
  t.textContent='$'+((c&&j.balance>=0)?(+j.balance).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):'0');
  const v=c&&j.pnl?j.pnl[k]:null,txt=!c?'$0':v==null?'–':v===0?'$0':bsg(v),cl=!c||v==null||v===0?'z':v>0?'up':'dn';
  g.innerHTML=`<div class="pv ${cl}" style="margin:0">${txt}</div>`;const sl=$('balSel');if(sl){if(!sl.options.length)sl.innerHTML=BP.map(([q,l])=>`<option value="${q}">${l}</option>`).join('');if(sl.value!==k)sl.value=k}}
