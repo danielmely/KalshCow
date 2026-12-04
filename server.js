@@ -541,7 +541,9 @@ app.post("/api/backtest/history", (req, res) => { const c = coinOf(req); hist.de
 app.get("/api/backtest/history", (req, res) => res.json(hist.deepInfoFor(coinOf(req))));
 app.get("/api/backtest/export", (req, res) => res.json(hist.deepExportFor(coinOf(req))));
 app.post("/api/backtest/import", express.json({ limit: "25mb" }), (req, res) => { const c = coinOf(req); res.json({ imported: hist.deepImportFor(c, req.body), ...hist.deepInfoFor(c) }); });
-const botFor = (req) => { const id = String((req.query && req.query.b) || (req.body && req.body.b) || "custom"); return bots[id] ? { id, b: bots[id] } : null; };
+// Custom and saved bots hold one person's strategies, and every bot's controls act on shared state, so only the owner may see Custom/saved bots or change any bot.
+const isPrivateBot = (id) => id === "custom" || saved.some((m) => m.id === id);
+const botFor = (req, write = false) => { const id = String((req.query && req.query.b) || (req.body && req.body.b) || "custom"); if (!bots[id]) return null; const own = users.reqIsOwner(req); if ((write || isPrivateBot(id)) && !own) return null; return { id, b: bots[id] }; };
 const botOut = (b, id) => { const a = assetFor(id), m = a === "BTC" ? currentBtcMarket() : currentCoinMarket(a), o = b.summary(Date.now(), m && m.ticker), s = saved.find((x) => x.id === id); if (s) o.meta = { saved: true, name: s.name, tester: s.tester, test: s.test, created: s.created }; return o; };
 // ---- Reports: totals and every trade for the preset bots over any date range ----
 app.get("/api/report", (req, res) => {
@@ -566,18 +568,19 @@ app.get("/api/report", (req, res) => {
   out.totals = { trades: n, wins: w, losses: n - w, winRate: n ? w / n : null, pnl: p, wagered: c, roi: c ? p / c : null };
   res.json(out);
 });
-app.get("/api/bots", (_req, res) => res.json(Object.fromEntries(botIds().map((id) => [id, botOut(bots[id], id)]))));
+app.get("/api/bots", (req, res) => { const own = users.reqIsOwner(req); res.json(Object.fromEntries(botIds().filter((id) => own || !isPrivateBot(id)).map((id) => [id, botOut(bots[id], id)]))); });
 app.get("/api/bot", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); res.json(botOut(x.b, x.id)); });
-app.post("/api/bot/toggle", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); x.b.setEnabled(!!(req.body && req.body.enabled)); res.json(botOut(x.b, x.id)); });
-app.post("/api/bot/settings", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); const b = req.body || {}; x.b.setSettings({ startBalance: Number(b.startBalance), dailyLossPct: Number(b.dailyLossPct) }); res.json(botOut(x.b, x.id)); });
-app.post("/api/bot/strategy", (req, res) => { const x = botFor(req); if (!x || x.id !== "custom") return res.status(x ? 403 : 404).json({}); const b = req.body || {}; x.b.setStrategy({ mode: b.mode, preset: b.preset, cfg: b.cfg }); res.json(botOut(x.b, x.id)); }); // preset bots are fixed
-app.post("/api/bot/duration", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); x.b.setDuration(req.body && req.body.days); res.json(botOut(x.b, x.id)); });
-app.post("/api/bot/reset", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); x.b.reset(Number(req.body && req.body.startBalance)); res.json(botOut(x.b, x.id)); });
+app.post("/api/bot/toggle", (req, res) => { const x = botFor(req, true); if (!x) return res.status(404).json({}); x.b.setEnabled(!!(req.body && req.body.enabled)); res.json(botOut(x.b, x.id)); });
+app.post("/api/bot/settings", (req, res) => { const x = botFor(req, true); if (!x) return res.status(404).json({}); const b = req.body || {}; x.b.setSettings({ startBalance: Number(b.startBalance), dailyLossPct: Number(b.dailyLossPct) }); res.json(botOut(x.b, x.id)); });
+app.post("/api/bot/strategy", (req, res) => { const x = botFor(req, true); if (!x || x.id !== "custom") return res.status(x ? 403 : 404).json({}); const b = req.body || {}; x.b.setStrategy({ mode: b.mode, preset: b.preset, cfg: b.cfg }); res.json(botOut(x.b, x.id)); }); // preset bots are fixed
+app.post("/api/bot/duration", (req, res) => { const x = botFor(req, true); if (!x) return res.status(404).json({}); x.b.setDuration(req.body && req.body.days); res.json(botOut(x.b, x.id)); });
+app.post("/api/bot/reset", (req, res) => { const x = botFor(req, true); if (!x) return res.status(404).json({}); x.b.reset(Number(req.body && req.body.startBalance)); res.json(botOut(x.b, x.id)); });
 
 // ---- saved bots: whatever was set in the Custom Bot tester, kept under a name and run as its own paper bot ----
 const cleanName = (n) => String(n ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 40);
 const testSummary = (t) => { try { const r = backtest(hist.samplesFor(hist.coinOk(t.coin) ? t.coin : "BTC"), t); return r.trades ? { days: r.days, span: Math.round(r.coverage.spanDays), trades: r.trades, win: Math.round(r.winRate * 1000) / 10, ret: Math.round(r.ret * 1000) / 10, drop: Math.round(r.maxDrawdown * 1000) / 10 } : null; } catch { return null; } };
-app.post("/api/saved", (req, res) => {
+const ownerOnly = (req, res, next) => users.reqIsOwner(req) ? next() : res.status(403).json({ error: "Not available." });
+app.post("/api/saved", ownerOnly, (req, res) => {
   if (saved.length >= 20) return res.status(400).json({ error: "You can keep up to 20 saved bots. Delete one first." });
   const t = (req.body && req.body.tester) || {}, cfg = botmod.cleanCfg(t, {});
   if (!cfg.kinds.length) return res.status(400).json({ error: "Pick at least one kind of bet first." });
@@ -586,8 +589,8 @@ app.post("/api/saved", (req, res) => {
   saved.push(m); saveSaved(); mkSaved(m);
   res.json({ id: m.id, name: m.name });
 });
-app.post("/api/saved/rename", (req, res) => { const m = saved.find((x) => x.id === (req.body && req.body.id)), n = cleanName(req.body && req.body.name); if (!m || !n) return res.status(400).json({}); m.name = n; saveSaved(); res.json({ id: m.id, name: m.name }); });
-app.post("/api/saved/delete", (req, res) => { const i = saved.findIndex((x) => x.id === (req.body && req.body.id)); if (i < 0) return res.status(404).json({}); const [m] = saved.splice(i, 1); delete bots[m.id]; botmod.forgetState(m.id); saveSaved(); res.json({ ok: true }); });
+app.post("/api/saved/rename", ownerOnly, (req, res) => { const m = saved.find((x) => x.id === (req.body && req.body.id)), n = cleanName(req.body && req.body.name); if (!m || !n) return res.status(400).json({}); m.name = n; saveSaved(); res.json({ id: m.id, name: m.name }); });
+app.post("/api/saved/delete", ownerOnly, (req, res) => { const i = saved.findIndex((x) => x.id === (req.body && req.body.id)); if (i < 0) return res.status(404).json({}); const [m] = saved.splice(i, 1); delete bots[m.id]; botmod.forgetState(m.id); saveSaved(); res.json({ ok: true }); });
 
 // ---- API ----
 const asNum = (v) => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
