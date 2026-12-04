@@ -96,7 +96,7 @@ export function createLive({ api, getKeySet, ledger = () => {}, guard = { check:
       const body = { ticker: e.ticker, client_order_id: `kc_${e.ticker}_${e.tier}`.slice(0, 64), side: e.side === "yes" ? "bid" : "ask", count: String(count), price: (yesPrice / 100).toFixed(2), time_in_force: "immediate_or_cancel", self_trade_prevention_type: "taker_at_cross" };
       const opp = S.orders.find((o) => o.ticker === e.ticker && o.bot && o.bot !== botId && o.side !== e.side && o.filled > 0);
       if (opp) { ev(`Skipped ${e.ticker}: ${opp.bot} already bought ${opp.side.toUpperCase()} here, so ${botId} will not buy the other side.`); return { skipped: "other side held" }; }
-      const rec = { t: now(), bot: botId, ticker: e.ticker, side: e.side, tier: e.tier, wanted: count, limit };
+      const rec = { t: now(), bot: botId, ticker: e.ticker, side: e.side, tier: e.tier, wanted: count, limit, close: Number(e.close) || null };
       S.orders.unshift(rec); S.orders.length = Math.min(S.orders.length, 100);
       try {
         const o = (await api.post("/portfolio/events/orders", body)) || {};
@@ -168,7 +168,7 @@ export function createLive({ api, getKeySet, ledger = () => {}, guard = { check:
     if (snap.open <= 0) disarm("session ended after the open trade finished");
   }
   async function view() {
-    const o = { armed: S.armed, botId: S.botId, botIds: S.botIds, endAfter: !!S.endAfter, stopNote: S.stopNote || null, perBetCap: S.perBetCap, dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, hard: HARD, keySet: !!getKeySet(), orders: S.orders.slice(0, 20), events: S.events.slice(0, 60), balance: null, openCost: null, todayPnl: null };
+    const o = { armed: S.armed, botId: S.botId, botIds: S.botIds, endAfter: !!S.endAfter, stopNote: S.stopNote || null, perBetCap: S.perBetCap, dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, hard: HARD, keySet: !!getKeySet(), orders: S.orders.slice(0, 20), openTrades: S.orders.filter((x) => x.filled > 0 && x.close && x.close > now() - 20000).slice(0, 6).map((x) => ({ ticker: x.ticker, side: x.side, bot: x.bot, filled: x.filled, cost: x.cost, close: x.close })), events: S.events.slice(0, 60), balance: null, openCost: null, todayPnl: null };
     if (o.keySet) try { const { snap, stale } = await cachedSnapshot(); if (stale) o.stale = true; o.balance = snap.balance / 100; o.openCost = snap.open / 100; if (S.day && S.day.key === dayKey(now())) o.todayPnl = (snap.equity - S.day.equity0) / 100; } catch (e) { o.error = String(e.message || e).slice(0, 140); }
     if (o.keySet && !o.error) { try { const p = await pnl(); if (p && Number.isFinite(p.day)) o.todayPnl = p.day; } catch {} } // Today = what settled today, the same number the menu shows
     return o;
