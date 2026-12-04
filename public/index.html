@@ -1197,9 +1197,11 @@ addEventListener('resize',fitBrand);try{document.fonts.ready.then(fitBrand)}catc
 function brand(root){/* the logo now shows only on the home screen */}
 const bsg=v=>(v>=0?'+':'−')+'$'+Math.abs(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 function plTiles(){const p=balJ&&balJ.connected&&balJ.pnl;if(!p)return'';const t=(l,v)=>{const c=v>0?'up':v<0?'dn':'z';return`<div style="flex:1;min-width:0;text-align:center"><div class="small">${l}</div><div class="pv ${c}" style="margin:2px 0 0;font-size:20px">${v===0?'$0':bsg(v)}</div></div>`};return`<div class="card" id="plTiles" style="margin-top:12px;display:flex;gap:8px">${t('Today',p.day)}${t('Last 7 days',p.week)}${t('30 days',p.month)}</div>`}
+function obRefGo(){try{navigator.clipboard&&navigator.clipboard.writeText('gp0qnskj')}catch(e){}CFG.obRef=1;saveCfg();cmToast('Copied gp0qnskj');obDraw()}
 function obDraw(){const el=$('obBox');if(!el)return;if(CFG.obOff||(CFG.showOb===false&&balJ&&balJ.owner)){el.innerHTML='';return}const si=!!kcTok(),j=balJ||{},bots=S.bots||{},st=[
  ['Create your account',si,"openSettings('account')"],
  ['Connect your Kalshi account',!!(si&&j.connected),"openReal()"],
+ ['Enter the $25 code <b style="letter-spacing:.5px">gp0qnskj</b> when you sign up on Kalshi (tap to copy)',!!CFG.obRef,"obRefGo()"],
  ['Try a paper bot (free, no real money)',Object.keys(bots).some(k=>bots[k]&&bots[k].enabled),"openPresets()"],
  ['Go live with real money',!!(j.live||j.inTrade||j.armed),"openReal()"]];const n=st.filter(x=>x[1]).length;
  if(n===st.length&&si){el.innerHTML='';return}
