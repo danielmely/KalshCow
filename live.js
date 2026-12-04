@@ -52,9 +52,10 @@ export function createLive({ api, getKeySet, guard = { check: () => null }, enti
     if (!S.day || S.day.key !== k) { S.day = { key: k, equity0: snap.equity }; save(); }
     return Math.max(0, S.day.equity0 - snap.equity);
   }
-  function disarm(why) { if (S.armed) { S.armed = false; ev("Real bot switched OFF: " + why); } else save(); }
+  function disarm(why) { S.endAfter = false; if (S.armed) { S.armed = false; ev("Real bot switched OFF: " + why); } else save(); }
   async function onEntry(botId, e) { // e: {ticker, side, ask, tier, close}
     if (!S.armed || !S.botIds.includes(botId)) return { skipped: "not armed for this bot" };
+    if (S.endAfter) return { skipped: "ending session" }; // finishing the trades already open, no new ones
     const nb = newsBlocked(); if (nb) { if (S.newsNote !== nb) { S.newsNote = nb; ev("Skipped: " + nb + "."); } return { skipped: "news day" }; }
     if (!entitled()) return disarm("your subscription is not active"), { skipped: "no subscription" };
     try {
@@ -129,9 +130,23 @@ export function createLive({ api, getKeySet, guard = { check: () => null }, enti
     ev(`Kill switch: bot off, ${cancelled} resting order${cancelled === 1 ? "" : "s"} cancelled, exit sent for ${closed} position${closed === 1 ? "" : "s"}${failed ? ", " + failed + " could not be closed" : ""}${err ? " (" + err + ")" : ""}.`);
     return { cancelled, closed, failed, err };
   }
+  // "End session": stop for good once the trades that are open now have finished. No open trade = stops right away.
+  async function endAfter(on) {
+    if (!S.armed) { S.endAfter = false; save(); return { endAfter: false, stopped: false }; }
+    if (!on) { S.endAfter = false; ev("Ending the session was cancelled; the bot keeps trading."); return { endAfter: false, stopped: false }; }
+    const snap = await snapshot(); snapCache = { t: now(), snap };
+    if (snap.open <= 0) { disarm("session ended (no trade was open)"); return { endAfter: false, stopped: true }; }
+    S.endAfter = true; ev("Ending the session: no new trades; the bot stops when the open trade finishes."); return { endAfter: true, stopped: false };
+  }
+  async function tick() { // called every few seconds by the server
+    if (!S.armed || !S.endAfter) return;
+    const snap = await snapshot(); snapCache = { t: now(), snap };
+    if (snap.open <= 0) disarm("session ended after the open trade finished");
+  }
   async function view() {
-    const o = { armed: S.armed, botId: S.botId, botIds: S.botIds, perBetCap: S.perBetCap, dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, hard: HARD, keySet: !!getKeySet(), orders: S.orders.slice(0, 20), events: S.events.slice(0, 60), balance: null, openCost: null, todayPnl: null };
+    const o = { armed: S.armed, botId: S.botId, botIds: S.botIds, endAfter: !!S.endAfter, perBetCap: S.perBetCap, dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, hard: HARD, keySet: !!getKeySet(), orders: S.orders.slice(0, 20), events: S.events.slice(0, 60), balance: null, openCost: null, todayPnl: null };
     if (o.keySet) try { const { snap, stale } = await cachedSnapshot(); if (stale) o.stale = true; o.balance = snap.balance / 100; o.openCost = snap.open / 100; if (S.day && S.day.key === dayKey(now())) o.todayPnl = (snap.equity - S.day.equity0) / 100; } catch (e) { o.error = String(e.message || e).slice(0, 140); }
+    if (o.keySet && !o.error) { try { const p = await pnl(); if (p && Number.isFinite(p.day)) o.todayPnl = p.day; } catch {} } // Today = what settled today, the same number the menu shows
     return o;
   }
   let pnlCache = null; // {t, v}: settled-market results for the whole account, cached so the menu can poll without hammering Kalshi
@@ -145,5 +160,5 @@ export function createLive({ api, getKeySet, guard = { check: () => null }, enti
     }
     const v = sumPnl(rows, now()); pnlCache = { t: now(), v }; return v;
   }
-  return { onEntry, config, arm, kill, view, disarm, pnl, openCents: () => (snapCache ? snapCache.snap.open : 0), state: S };
+  return { onEntry, config, arm, kill, view, disarm, pnl, endAfter, tick, openCents: () => (snapCache ? snapCache.snap.open : 0), state: S };
 }

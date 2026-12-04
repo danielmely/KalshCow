@@ -537,6 +537,7 @@ app.post("/api/live/arm", users.requireUser, wrap(async (req, res) => {
   for (const id of c.state.botIds) { const b = bots[id]; if (b && !b.state.enabled) { b.setEnabled(true); botmod.saveState(b.state, id); } } // each followed preset must be running to signal buys
   res.json({ ok: true });
 }));
+app.post("/api/live/endafter", users.requireUser, wrap(async (req, res) => res.json({ ok: true, ...(await liveFor(req.uid).endAfter(!!(req.body && req.body.on))) })));
 app.post("/api/live/kill", users.requireUser, wrap(async (req, res) => res.json({ ok: true, ...(await liveFor(req.uid).kill()) })));
 // ---- subscription: Apple In-App Purchase, $4.99/month. The app sends the signed transaction; Apple also notifies us of renewals/refunds. ----
 app.post("/api/sub/apple", users.requireUser, wrap((req, res) => {
@@ -817,6 +818,7 @@ if (process.argv[1]?.endsWith("server.js")) {
   // Ethereum and Solana get the same history as Bitcoin (60 days of every market + a year sampled), downloaded once and saved in DATA_DIR. After Bitcoin has loaded, one coin at a time
   // (to stay inside Kalshi's rate limit); then every hour the new markets are added, and once a day the new days of the year.
   const keeper = async () => { for (const c of ["BTC", "ETH", "SOL"]) { try { await (c === "BTC" ? hist.keepBtc() : hist.keepCoin(c)); } catch (e) { console.error("keeper", c, e.message || e); } } };
+  setInterval(() => { for (const c of lives.values()) c.tick().catch(() => {}); }, 15000); // finish "end session" requests once the open trade has settled
   const startKeeper = () => { if (!hist.state.finished && hist.state.status !== "done") return setTimeout(startKeeper, 30000); keeper(); setInterval(keeper, 3600000); };
   setTimeout(startKeeper, 20000);
 }
