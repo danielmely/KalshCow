@@ -140,3 +140,9 @@ After Bitcoin's history has loaded, a background keeper gives ETH and SOL the sa
 ## Following several bots live
 
 The LIVE bot can follow up to 3 bots at once (`botIds` in `/api/live/config`; the old single `botId` still works and saved state migrates). All followed bots share one set of limits: per-bet cap, daily loss limit and max open. If two followed bots would take opposite sides of the same market, the second is skipped so the account is never hedged into a sure loss. Each order records which bot it came from.
+
+## Admin Users page, themes and wide screens
+- The owner (OWNER_EMAIL / first FREE_EMAILS entry) gets a **Users** item in the side menu: every other account with online status (heartbeat every 60 s, online = seen in the last 3 min), Kalshi balance, wins/losses, trade count, total P&L, sortable (email A–Z by default) and nicknames. Endpoints `/api/admin/users` and `/api/admin/nick` return 403 for everyone else.
+- Custom bots can be followed live by any user (their own only); the news-day pause is for subscribers; Account shows Admin / Lifetime Free / Subscribed.
+- Dark mode is the default; Light mode is a switch in Settings. The owner skips the warning screen.
+- Wide screens (iPad, desktop browser) use the same design in a wider centered column.

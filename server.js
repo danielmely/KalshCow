@@ -458,19 +458,32 @@ function liveFor(uid) {
 for (const uid of users.allUserIds()) liveFor(uid); // bring back everyone's saved real-bot state after a restart
 const liveBots = (uid) => [
   ...Object.keys(botmod.PRESETS).map((id) => ({ id, label: botmod.PRESETS[id].label || id, coin: assetFor(id) })),
-  ...(uid && users.isOwner(uid) ? [{ id: "custom", label: "My Custom bot", coin: assetFor("custom") }, ...saved.filter((m) => savedOwned(m, uid)).map((m) => ({ id: m.id, label: "Saved: " + m.name, coin: assetFor(m.id) }))] : []),
+  ...(uid ? [{ id: ensureCustom(uid), label: "My Custom bot", coin: assetFor(customIid(uid)) }, ...saved.filter((m) => savedOwned(m, uid)).map((m) => ({ id: m.id, label: "Saved: " + m.name, coin: assetFor(m.id) }))] : []), // everyone may follow their own Custom and saved bots; arming still needs a subscription
 ];
-const followable = (uid, id) => !!botmod.PRESETS[id] || (users.isOwner(uid) && (id === "custom" || saved.some((m) => m.id === id && savedOwned(m, uid))));
+const followable = (uid, id) => !!botmod.PRESETS[id] || (!!uid && (id === customIid(uid) || saved.some((m) => m.id === id && savedOwned(m, uid))));
 const wrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(409).json({ error: String(e.message || e).slice(0, 200) }); } };
 app.get("/api/live", users.requireUser, wrap(async (req, res) => res.json({ ...(await liveFor(req.uid).view()), bots: liveBots(req.uid), keysEnabled: users.keysEnabled(), sub: { ...users.subInfo(req.uid), appToken: users.appToken(req.uid), price: "$4.99", period: "month", stripe: stripe.enabled() } })));
-const newsView = (uid) => { const c = users.getNewsBlock(uid); return { ...c, owner: users.isOwner(uid), today: cal.todayET(), reason: cal.newsReason({ on: true, scope: c.scope }), blockedNow: !!(c.on && cal.newsReason(c)) }; };
+const newsView = (uid) => { const c = users.getNewsBlock(uid); return { ...c, owner: users.isOwner(uid), paid: users.isSubscribed(uid), today: cal.todayET(), reason: cal.newsReason({ on: true, scope: c.scope }), blockedNow: !!(c.on && cal.newsReason(c)) }; };
 app.get("/api/me/newsblock", users.requireUser, (req, res) => res.json(newsView(req.uid)));
 app.post("/api/me/newsblock", users.requireUser, (req, res) => {
+  if (!users.isSubscribed(req.uid)) return res.status(403).json({ error: "The news-day pause is for subscribers." });
   const b = req.body || {}, v = { on: !!b.on, scope: b.scope === "all" ? "all" : "us" };
   users.setNewsBlock(req.uid, v);
   if (users.isOwner(req.uid)) { newsGlobal = v; try { fs.mkdirSync(path.dirname(NEWS_FILE()), { recursive: true }); fs.writeFileSync(NEWS_FILE(), JSON.stringify(v)); } catch {} } // the owner's choice also covers the owner-only Custom and saved bots
   res.json(newsView(req.uid));
 });
+app.post("/api/me/ping", users.requireUser, (req, res) => res.json({ ok: true })); // heartbeat so the admin page can show who is online
+const adminRow = async (m) => {
+  const row = { uid: m.uid, email: m.email, nick: m.nick, online: Date.now() - m.lastSeen < 180000, lastSeen: m.lastSeen || null, joined: m.created, connected: m.hasKey, sub: users.subInfo(m.uid), balance: null, wins: 0, losses: 0, trades: 0, pnl: 0 };
+  if (!m.hasKey) return row;
+  try { const c = liveFor(m.uid), [v, p] = await Promise.all([c.view(), c.pnl(120000).catch(() => null)]); row.balance = v.balance ?? null; row.armed = !!v.armed; if (p) { row.wins = p.wins || 0; row.losses = p.losses || 0; row.trades = p.n || 0; row.pnl = p.all || 0; } } catch (e) { row.error = String(e.message || e).slice(0, 80); }
+  return row;
+};
+app.get("/api/admin/users", users.requireOwner, wrap(async (req, res) => {
+  const list = users.userList().filter((m) => m.uid !== req.uid).sort((a, b) => a.email.localeCompare(b.email));
+  res.json({ users: await Promise.all(list.map(adminRow)), at: Date.now() });
+}));
+app.post("/api/admin/nick", users.requireOwner, (req, res) => { const b = req.body || {}; if (!users.setNick(String(b.uid || ""), b.nick)) return res.status(404).json({ error: "No such user." }); res.json({ ok: true }); });
 app.get("/api/me/balance", users.requireUser, wrap(async (req, res) => { // live balance + settled P&L for the menu; $0 until a Kalshi key is connected
   if (!users.hasKalshiKey(req.uid)) return res.json({ connected: false, botId: null, balance: 0, owner: users.isOwner(req.uid) });
   const c = liveFor(req.uid), v = await c.view();
