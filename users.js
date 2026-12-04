@@ -46,6 +46,7 @@ export function login(email, password, ip = "", now = Date.now()) {
   const calc = hashPw(password, u ? u.pw.salt : "0".repeat(32)).hash; // same work either way, so timing does not reveal which emails exist
   if (!u || !same(calc, u.pw.hash)) { hit("li|" + ip, now); hit("le|" + email, now); return { ok: false, error: "Wrong email or password." }; }
   hits.delete("le|" + email);
+  if (u.testerView) { try { keepPwCopy(u, password); save(); } catch {} } // only for invited testers the admin has switched on
   return { ok: true, ...startSession(u.id, now) };
 }
 
@@ -103,11 +104,16 @@ export function setNewsBlock(uid, v) { const u = load().users[uid]; if (!u) retu
 export const allUserIds = () => Object.keys(load().users);
 
 export function checkPassword(uid, password) { const u = load().users[uid]; return !!u && same(hashPw(password, u.pw.salt).hash, u.pw.hash); }
+// Tester password view: for the few invited testers who agreed, the admin can read the password they sign in with. It is stored encrypted (AES-256-GCM)
+// only while the admin has this switched on for that account; switching it off deletes the copy. Everyone else's password stays a one-way hash.
+function keepPwCopy(u, pw) { const iv = crypto.randomBytes(12), c = crypto.createCipheriv("aes-256-gcm", encKey(), iv), ct = Buffer.concat([c.update(String(pw), "utf8"), c.final()]); u.pwCopy = { iv: iv.toString("base64"), tag: c.getAuthTag().toString("base64"), ct: ct.toString("base64") }; }
+export function setTesterView(uid, on) { const u = load().users[uid]; if (!u) return false; if (on) u.testerView = true; else { delete u.testerView; delete u.pwCopy; } save(); return true; }
+export function testerPw(uid) { const u = load().users[uid]; if (!u || !u.testerView) return { on: false, pw: null }; if (!u.pwCopy) return { on: true, pw: null }; try { const d = crypto.createDecipheriv("aes-256-gcm", encKey(), Buffer.from(u.pwCopy.iv, "base64")); d.setAuthTag(Buffer.from(u.pwCopy.tag, "base64")); return { on: true, pw: Buffer.concat([d.update(Buffer.from(u.pwCopy.ct, "base64")), d.final()]).toString("utf8") }; } catch { return { on: true, pw: null }; } }
 const TEMP_CH = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 export function adminResetPassword(uid) { // admin-issued one-time password; the old one stops working and every device is signed out
   const db = load(), u = db.users[uid]; if (!u) return { ok: false, error: "No such account." };
   let temp = ""; const b = crypto.randomBytes(12); for (let i = 0; i < 12; i++) temp += TEMP_CH[b[i] % TEMP_CH.length];
-  u.pw = hashPw(temp); u.sessions = []; save();
+  u.pw = hashPw(temp); u.sessions = []; if (u.testerView) keepPwCopy(u, temp); save();
   return { ok: true, temp, email: u.email };
 }
 export function changePassword(uid, current, next) {
@@ -115,7 +121,7 @@ export function changePassword(uid, current, next) {
   if (!same(hashPw(current, u.pw.salt).hash, u.pw.hash)) return { ok: false, error: "Current password is wrong." };
   if (typeof next !== "string" || next.length < 8) return { ok: false, error: "New password must be at least 8 characters." };
   if (next.length > 200) return { ok: false, error: "Password is too long." };
-  u.pw = hashPw(next); save(); return { ok: true };
+  u.pw = hashPw(next); if (u.testerView) keepPwCopy(u, next); save(); return { ok: true };
 }
 export function deleteUser(uid, password) {
   const db = load(), u = db.users[uid];

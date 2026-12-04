@@ -574,6 +574,7 @@ app.get("/api/admin/orders", users.requireOwner, (req, res) => { // all live ord
 });
 import * as chat from "./chat.js";
 chat.mount(app, users, wrap);
+app.post("/api/admin/tester", users.requireOwner, (req, res) => { const b = req.body || {}; if (String(b.uid) === req.uid) return res.status(400).json({ error: "Not for your own account." }); res.json({ ok: users.setTesterView(String(b.uid), !!b.on) }); });
 app.post("/api/admin/resetpw", users.requireOwner, (req, res) => {
   const uid = String(req.body && req.body.uid || ""); if (uid === req.uid) return res.status(400).json({ error: "Use Change password on your Account page for your own login." });
   const r = users.adminResetPassword(uid); if (!r.ok) return res.status(400).json(r);
@@ -589,7 +590,7 @@ app.get("/api/admin/user/:uid", users.requireOwner, wrap(async (req, res) => {
   try { for (const line of fs.readFileSync(LEDGER(), "utf8").split("\n")) { if (line) try { const r = JSON.parse(line); if (r.uid === uid) add(r); } catch {} } } catch {}
   for (const o of S.orders || []) add({ uid, ...o });
   const paper = [customIid(uid), ...saved.filter((x) => savedOwned(x, uid)).map((x) => x.id)].filter((id) => bots[id]).map((id) => { const st = bots[id].state; return { id, label: nm[id] || id, enabled: !!st.enabled, startBalance: st.startBalance, cash: st.cash, realized: st.realized, openLots: (st.lots || []).length, trades: (st.trades || []).slice(0, 100), log: (st.log || []).slice(0, 40) }; });
-  res.json({ ...row, me: users.me(uid), live: { armed: !!S.armed, endAfter: !!S.endAfter, stopNote: S.stopNote || null, botIds: S.botIds || [], botNames: (S.botIds || []).map((id) => nm[id] || id), perBetCap: S.perBetCap, dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, events: (S.events || []).slice(0, 60) },
+  res.json({ ...row, tester: users.testerPw(uid), me: users.me(uid), live: { armed: !!S.armed, endAfter: !!S.endAfter, stopNote: S.stopNote || null, botIds: S.botIds || [], botNames: (S.botIds || []).map((id) => nm[id] || id), perBetCap: S.perBetCap, dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, events: (S.events || []).slice(0, 60) },
     orders: [...rows.values()].sort((a, b) => b.t - a.t).slice(0, 500), paper });
 }));
 app.post("/api/admin/nick", users.requireOwner, (req, res) => { const b = req.body || {}; if (!users.setNick(String(b.uid || ""), b.nick)) return res.status(404).json({ error: "No such user." }); res.json({ ok: true }); });

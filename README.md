@@ -163,3 +163,5 @@ Settings → Language: English (default), Español, Français. `public/i18n.js` 
 ## Passwords
 
 Passwords are stored only as scrypt hashes, so nobody (including the admin) can read them. To help a user back in: Users → tap the user → **Reset password**. That signs them out everywhere and shows a one-time temporary password to send them; they change it under Account → **Change password**.
+
+**Tester password view.** For the few invited testers who agreed, the admin can switch on "Tester: let me see their password" on that user's page. From their next sign-in (or a reset/change) an encrypted copy (AES-256-GCM, `KEY_ENC_SECRET`) is kept and shown to the admin only. Switching it off deletes the copy. Before the App Store release, turn it off for everyone, or remove `keepPwCopy`/`testerPw` in `users.js` and the admin toggle, and drop the matching privacy paragraph.
