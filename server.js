@@ -539,10 +539,25 @@ const runningBots = (uid) => { // names of the bots this user has running: follo
   for (const id of [customIid(uid), ...saved.filter((m) => savedOwned(m, uid)).map((m) => m.id)]) if (bots[id] && bots[id].state && bots[id].state.enabled) out.paper.push(nm[id] || id);
   return out;
 };
+// Admin P&L counts only what the bot did: markets the real bot actually bought into (filled orders in its log) after the account was created.
+let ledgerCache = { t: 0, by: new Map() };
+function botOrdersByUser() {
+  if (Date.now() - ledgerCache.t < 20000) return ledgerCache.by;
+  const by = new Map(), seen = new Set(), add = (r) => { if (!r || !r.uid || !(r.filled > 0) || !r.ticker || !r.t) return; const k = [r.uid, r.t, r.ticker, r.tier].join("|"); if (seen.has(k)) return; seen.add(k); if (!by.has(r.uid)) by.set(r.uid, []); by.get(r.uid).push({ t: r.t, ticker: r.ticker }); };
+  try { for (const line of fs.readFileSync(LEDGER(), "utf8").split("\n")) { if (line) try { add(JSON.parse(line)); } catch {} } } catch {}
+  for (const [uid, c] of lives) for (const o of c.state.orders || []) add({ uid, ...o });
+  ledgerCache = { t: Date.now(), by }; return by;
+}
+function botOnlyPnl(uid, created, rows) {
+  const tk = new Set((botOrdersByUser().get(uid) || []).filter((o) => !created || o.t >= created).map((o) => o.ticker)), out = { pnl: 0, wins: 0, losses: 0, n: 0 };
+  const num = (x) => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
+  for (const r of rows) { if (!tk.has(r.ticker)) continue; const p = num(r.realized_pnl_dollars) - num(r.fees_paid_dollars); out.pnl += p; out.n++; if (p > 0.005) out.wins++; else if (p < -0.005) out.losses++; }
+  out.pnl = Math.round(out.pnl * 100) / 100; return out;
+}
 const adminRow = async (m) => {
   const row = { tester: !!m.tester, bots: runningBots(m.uid), uid: m.uid, email: m.email, nick: m.nick, status: adminStatus(m.uid, m.lastSeen).key, liveOn: adminStatus(m.uid, m.lastSeen).liveOn, paperOn: adminStatus(m.uid, m.lastSeen).paperOn, lastSeen: m.lastSeen || null, joined: m.created, connected: m.hasKey, sub: users.subInfo(m.uid), subKey: (() => { const i = users.subInfo(m.uid) || {}; return i.comped ? "free" : i.subscribed ? "sub" : "none"; })(), balance: null, wins: 0, losses: 0, trades: 0, pnl: 0 };
   if (!m.hasKey) return row;
-  try { const c = liveFor(m.uid), [v, p] = await Promise.all([c.view(), c.pnl(120000).catch(() => null)]); row.balance = v.balance ?? null; row.armed = !!v.armed; if (p) { row.wins = p.wins || 0; row.losses = p.losses || 0; row.trades = p.n || 0; row.pnl = p.all || 0; } } catch (e) { row.error = String(e.message || e).slice(0, 80); }
+  try { const c = liveFor(m.uid), [v, p] = await Promise.all([c.view(), c.pnl(120000).catch(() => null)]); row.balance = v.balance ?? null; row.armed = !!v.armed; if (p) { const b = botOnlyPnl(m.uid, m.created, await c.settled().catch(() => [])); row.wins = b.wins; row.losses = b.losses; row.trades = b.n; row.pnl = b.pnl; } } catch (e) { row.error = String(e.message || e).slice(0, 80); }
   return row;
 };
 app.get("/api/admin/users", users.requireOwner, wrap(async (req, res) => {
