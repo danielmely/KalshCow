@@ -135,6 +135,7 @@ html,body{min-height:100%;background:var(--bg);touch-action:pan-x pan-y}
 @media (min-width:700px){main,.sheet .pane{max-width:860px}.sheet .pane{padding-left:24px;padding-right:24px}.pane .hd{margin-left:-24px;margin-right:-24px;padding-left:24px;padding-right:24px}#drawer .drawer{max-width:420px}}
 @media (min-width:1100px){main,.sheet .pane{max-width:1040px}}
 </style><script src="/i18n.js"></script><style id="fontOverride">
+.te{font-weight:400}
 .sw.rev::after{left:23px}.sw.rev.on::after{left:3px}
 .top h1.logo,.dh h1.logo,.hbrand,.pane .hd .hbrand{font-family:'Nunito',system-ui,sans-serif!important;font-weight:900!important;letter-spacing:0!important}
 .top h1.logo{font-size:clamp(26px,8.4vw,36px)!important}.dh h1.logo{font-size:clamp(20px,6vw,25px)!important}.hbrand,.pane .hd .hbrand{font-size:clamp(22px,6.4vw,28px)!important}
@@ -200,7 +201,7 @@ button,input,select,textarea{font-family:inherit}
 <div class="lgbody" id="lgBody" style="margin-top:12px">Loading…</div>
 </div></div>
 <div class="sheet" id="adsheet"><div class="pane" role="dialog" aria-label="Users">
-<div class="hd"><button class="backb" onclick="closeAdmin()" aria-label="Back"><i>‹</i>Back</button><b>Users</b></div>
+<div class="hd"><button class="backb" onclick="closeAdmin()" aria-label="Back"><i>‹</i>Back</button><b>Users <span class="te">🪖</span></b></div>
 <div class="row" style="display:flex;gap:8px;align-items:center;margin:0 0 10px"><select id="adSort" onchange="adDraw()" aria-label="Sort users" style="flex:1"><option value="email">Email A–Z</option><option value="nick">Nickname A–Z</option><option value="pnl">Profit/loss (high first)</option><option value="bal">Balance (high first)</option><option value="online">Status</option><option value="sub">Subscription type</option></select><button class="ib" onclick="adLoad()" aria-label="Refresh">⟳</button></div>
 <div class="card" style="margin:0 0 10px"><div class="nrow"><span id="adTstL">Tester password view</span><button type="button" class="sw rev" id="adTst" role="switch" aria-checked="false" aria-label="Tester password view for everyone" onclick="adTesterAll(this)"></button></div><div class="small" id="adTstN">Slide left to read testers' passwords (stored encrypted). Only for invited testers who agreed. New sign-ups are never included automatically.</div></div>
 <div id="adKey" style="display:flex;justify-content:space-between;gap:4px;white-space:nowrap;font-size:clamp(9px,2.8vw,12px);margin:0 0 10px"><span style="color:var(--g)">● Online</span><span style="color:#ff9500">● Live</span><span style="color:#d4a800">● Paper</span><span style="color:var(--b)">● Paper away</span><span style="color:var(--mut)">● Idle</span><span style="color:var(--r)">● Offline</span></div><div id="adTot" class="card" style="margin:0 0 10px"></div><div id="adList"></div></div></div>
@@ -263,7 +264,7 @@ button,input,select,textarea{font-family:inherit}
 <div id="pstrat"></div>
 </div></div>
 <div class="sheet" id="bsheet"><div class="pane" role="dialog" aria-label="Account balance">
-<div class="hd"><button class="backb" onclick="closeBal()" aria-label="Back"><i>‹</i>Back</button><b>Your portfolio balance</b></div>
+<div class="hd"><button class="backb" onclick="closeBal()" aria-label="Back"><i>‹</i>Back</button><b>Your portfolio balance <span class="te">💰</span></b></div>
 <div class="small">The bet size is a share of this. Enter what you have on Kalshi.</div>
 <div class="money" style="margin-top:12px"><span>$</span><input id="money" type="number" inputmode="decimal" min="1" value="5" aria-label="Portfolio balance in dollars"></div>
 <div class="grid4" id="mchips"></div>
@@ -547,7 +548,7 @@ async function openResults(){let r;try{r=await (await fetch('/api/compare/result
  let sh=$('rsheet');if(!sh){sh=document.createElement('div');sh.className='sheet';sh.id='rsheet';sh.onclick=e=>{if(e.target===sh)closeResults()};document.body.appendChild(sh)}
  const d=v=>v==null?'–':'$'+v.toFixed(2),ms=v=>v==null?'–':Math.round(v)+' ms',sc=(n,t,s)=>`<div class="scr"><div class="n ${s>=80?'up':s>=50?'':'dn'}">${s}</div><div class="t">${t}</div><div class="s">${n}</div></div>`,P=r.pair;
  const row=(l,a,b)=>`<tr><td>${l}</td><td>${a}</td><td>${b}</td></tr>`;
- sh.innerHTML=`<div class="pane" role="dialog" aria-label="Feed test results"><div class="hd"><b>Feed test results</b><button class="ib" onclick="closeResults()" aria-label="Close">✕</button></div>
+ sh.innerHTML=`<div class="pane" role="dialog" aria-label="Feed test results"><div class="hd"><b>Feed test results <span class="te">🧪</span></b><button class="ib" onclick="closeResults()" aria-label="Close">✕</button></div>
  <div class="small">Last ${r.secs} seconds, measured on the server.</div>
  <div class="scores">${sc('speed, smoothness, no stalls','Coinbase',r.cb.score)}${sc('speed, smoothness, no stalls','Kalshi index',r.br.score)}${P?sc('how closely Coinbase matches Kalshi','Match',P.track):''}</div>
  <div class="card" style="margin-top:10px">${esc(r.verdict)}</div>
@@ -1019,7 +1020,7 @@ function closeHelp(){$('hsheet').classList.remove('on');document.body.style.over
 function openReal(){$('rsheet').classList.add('on');document.body.style.overflow='hidden';drawReal();clearInterval(realTimer);realTimer=setInterval(()=>{if($('rsheet').classList.contains('on')&&!ksDrag)drawReal()},15000)}
 function closeReal(){$('rsheet').classList.remove('on');document.body.style.overflow='';clearInterval(realTimer)}
 async function openSettings(mode){nbLoad();
- mode=mode==='account'?'account':'settings';$('sheet').dataset.mode=mode;$('setTitle').textContent=mode==='account'?'Account':'Settings';$('sheet').scrollTop=0;const pn=$('sheet').querySelector('.pane');if(pn)pn.scrollTop=0;
+ mode=mode==='account'?'account':'settings';$('sheet').dataset.mode=mode;$('setTitle').innerHTML=mode==='account'?'Account '+'<span class="te">👤</span>':'Settings '+'<span class="te">⚙️</span>';$('sheet').scrollTop=0;const pn=$('sheet').querySelector('.pane');if(pn)pn.scrollTop=0;
  $('defMoney').value=CFG.money;segs();chipInputs();$('sheet').classList.add('on');document.body.style.overflow='hidden';usrDraw();
  try{const j=await (await fetch('/api/status')).json(),b=j.brti||{};
   const row=(k,v)=>`<div class="kv"><span>${k}</span><span>${v}</span></div>`;
@@ -1090,7 +1091,7 @@ function agreeGo(){const b=$('agreeBtn');if(b&&b.disabled)return;const a=$('agre
 (function(){const skip=()=>{const a=$('agree');if(a)a.remove()};let own=false,ss=true;try{own=localStorage.getItem('kc_owner')==='1';ss=(JSON.parse(localStorage.getItem('kalshcow')||'{}').skipStart!==false)}catch(e){}if(own&&ss)skip();
  if(kcTok())fetch('/api/auth/me',{headers:authHdr()}).then(r=>r.ok?r.json():null).then(m=>{try{if(m&&m.owner){localStorage.setItem('kc_owner','1');if(ss)skip()}else localStorage.removeItem('kc_owner')}catch(e){}}).catch(()=>{});
  let n=3;const b=$('agreeBtn');if(!b)return;const t=setInterval(()=>{n--;if(n>0){b.textContent='I agree ('+n+')';return}clearInterval(t);b.disabled=false;b.textContent='I agree'},1000)})();
-async function openLegal(w){$('lgsheet').classList.add('on');document.body.style.overflow='hidden';$('lgT').classList.toggle('on',w==='terms');$('lgP').classList.toggle('on',w==='privacy');$('lgTitle').textContent=w==='terms'?'Terms of Use':'Privacy Policy';$('lgBody').textContent='Loading…';$('lgsheet').scrollTop=0;
+async function openLegal(w){$('lgsheet').classList.add('on');document.body.style.overflow='hidden';$('lgT').classList.toggle('on',w==='terms');$('lgP').classList.toggle('on',w==='privacy');$('lgTitle').innerHTML=w==='terms'?'Terms of Use <span class="te">⚖️</span>':'Privacy Policy <span class="te">🔒</span>';$('lgBody').textContent='Loading…';$('lgsheet').scrollTop=0;
  try{$('lgBody').innerHTML=await (await fetch('/'+w+'?bare=1')).text()}catch(e){$('lgBody').textContent='Could not load. Check your connection.'}}
 function closeLegal(){$('lgsheet').classList.remove('on');if(!document.querySelector('.sheet.on'))document.body.style.overflow=''}
 function showBots(){document.querySelectorAll('.sheet.on').forEach(e=>e.classList.remove('on'));document.body.style.overflow='';window.scrollTo(0,0)}
@@ -1342,7 +1343,7 @@ async function auLoad(){const u=AU.uid;if(!u)return;try{const r=await fetch('/ap
 function auKeep(){const o={};document.querySelectorAll('#auBody details').forEach(d=>{o[d.dataset.k]=d.open});return o}
 async function auCsv(b){const t=b.textContent;b.textContent='Preparing…';try{const r=await fetch('/api/admin/orders?uid='+AU.uid,{headers:authHdr()});if(!r.ok)throw 0;const u=URL.createObjectURL(await r.blob()),a=document.createElement('a');a.href=u;a.download='live-orders-'+(AU.d.email||'user')+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);b.textContent='Downloaded ✓'}catch(e){b.textContent='Could not download'}setTimeout(()=>{b.textContent=t},2500)}
 function auDraw(){const d=AU.d;if(!d)return;const op=auKeep(),st=AD_ST[d.status]||AD_ST.offline,sb=AD_SUB[d.subKey]||AD_SUB.none,kv=(a,b)=>'<div class="kv"><span>'+a+'</span><span style="text-align:right;word-break:break-word">'+b+'</span></div>',det=(k,title,tv,body)=>'<details class="card tcol" data-k="'+k+'" '+(op[k]?'open':'')+'><summary><span>'+title+'</span><span class="tval">'+tv+'</span></summary>'+body+'</details>';
- $('auTitle').textContent=d.nick||d.email;
+ $('auTitle').innerHTML=esc(d.nick||d.email)+' <span class="te">👤</span>';
  const L=d.live||{},acct='<div class="card"><div class="q label" style="font-weight:650">Account</div>'+kv('Email','<b>'+esc(d.email)+'</b>')+kv('Nickname',esc(d.nick||'–'))+kv('Password',d.tester&&d.tester.on?(d.tester.pw?'<b style="font-family:ui-monospace,Menlo,monospace;user-select:all">'+esc(d.tester.pw)+'</b>':'<span style="color:var(--mut)">Shows after their next sign-in</span>'):'<span style="color:var(--mut)">Hidden (one-way hash)</span>')+'<div class="nrow" style="min-height:44px"><span style="font-weight:600;font-size:14px">Tester: let me see their password</span><button type="button" class="sw '+(d.tester&&d.tester.on?'on':'')+'" role="switch" aria-checked="'+!!(d.tester&&d.tester.on)+'" onclick="auTester('+!(d.tester&&d.tester.on)+')"></button></div>'+'<button class="btn2" style="width:100%;min-height:42px;margin-top:8px" onclick="auReset(this)">Reset password</button>'+(AU.temp&&AU.temp.uid===d.uid?'<div class="card" style="margin:10px 0 0;border-color:var(--g)"><div class="small">Temporary password. Shown once. Send it to the user and tell them to change it under Account → Change password.</div><div style="font:700 20px ui-monospace,Menlo,monospace;margin:8px 0;word-break:break-all;user-select:all">'+esc(AU.temp.pw)+'</div><button class="chip" onclick="auCopyTemp(this)">Copy</button></div>':'')+kv('Joined',d.joined?auT(d.joined):'–')+kv('Last seen',d.lastSeen?auT(d.lastSeen):'never')+kv('Status','<b style="color:'+st[1]+'">● '+st[0]+'</b>')+kv('Subscription','<b style="color:'+sb[1]+'">'+sb[0]+'</b>'+(d.sub&&d.sub.expires?' · until '+new Date(d.sub.expires).toLocaleDateString():''))+kv('Kalshi key',d.connected?'connected ('+esc((d.me&&d.me.kalshiKeyId)||'')+')':'none')+'</div>';
  const money='<div class="card"><div class="q label" style="font-weight:650">Money</div>'+kv('Kalshi balance',d.balance==null?'–':adM(d.balance))+kv('Total P&amp;L','<b style="color:var(--'+(d.pnl<0?'r':'g')+')">'+(d.connected?adM(d.pnl):'–')+'</b>')+kv('Wins / losses',d.wins+' / '+d.losses)+kv('Trades',d.trades)+(d.error?'<div class="small" style="color:var(--r)">'+esc(d.error)+'</div>':'')+'</div>';
  const live='<div class="card"><div class="q label" style="font-weight:650">Live bot</div>'+kv('Bots in use',(L.botNames||[]).length?L.botNames.map(esc).join(', '):'<b style="color:var(--r)">Error</b>')+kv('State',L.armed?(L.endAfter?'<b style="color:#fff">Shutting down after the open trade</b>':'<b style="color:#ff9500">Armed</b>'):(L.stopNote==='kill'?'<b style="color:var(--r)">Deactivated (kill switch)</b>':'Off'))+kv('Limits','$'+L.perBetCap+' per bet · $'+L.dailyLossLimit+' daily loss · $'+L.maxOpen+' open')+'</div>';
