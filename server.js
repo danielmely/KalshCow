@@ -17,7 +17,7 @@ import path from "path";
 const app = express();
 cal.load();
 const BASE = process.env.KALSHI_BASE || "https://external-api.kalshi.com/trade-api/v2";
-const HEADERS = { "User-Agent": "KashRocket/1.0", Accept: "application/json" };
+const HEADERS = { "User-Agent": "KashCow/1.0", Accept: "application/json" };
 const cents = (s) => { const v = Number(s); return Number.isFinite(v) ? Math.round(v * 100) : null; };
 
 // ---- Live Kalshi markets (public, no key): used only to show bets that fit the strategy right now ----
@@ -837,7 +837,7 @@ const legalPage = (name) => (req, res) => {
   body = body.replace(/\{\{COMPANY\}\}/g, esc(process.env.COMPANY_NAME || "[Company name]")).replace(/\{\{EMAIL\}\}/g, esc(process.env.SUPPORT_EMAIL || "[support email]")).replace(/\{\{DATE\}\}/g, esc(process.env.LEGAL_DATE || "December 3, 2026"));
   res.set("Cache-Control", "no-cache");
   if (req.query.bare) return res.type("html").send(body);
-  res.type("html").send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KashRocket</title><style>body{font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:720px;margin:0 auto;padding:20px;color:#111}h1{font-size:26px}h2{font-size:18px;margin-top:22px}.d{color:#666}@media(prefers-color-scheme:dark){body{background:#101114;color:#eee}.d{color:#999}}</style></head><body>${body}</body></html>`);
+  res.type("html").send(`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>KashCow</title><style>body{font:16px/1.5 -apple-system,system-ui,sans-serif;max-width:720px;margin:0 auto;padding:20px;color:#111}h1{font-size:26px}h2{font-size:18px;margin-top:22px}.d{color:#666}@media(prefers-color-scheme:dark){body{background:#101114;color:#eee}.d{color:#999}}</style></head><body>${body}</body></html>`);
 };
 app.get("/terms", legalPage("terms"));
 app.get("/privacy", legalPage("privacy"));
@@ -879,7 +879,7 @@ app.get("/api/health", wrap(async (_req, res) => {
 export { app };
 if (process.argv[1]?.endsWith("server.js")) {
   const PORT = process.env.PORT || 3000;
-  app.listen(PORT, () => console.log("KashRocket on " + PORT));
+  app.listen(PORT, () => console.log("KashCow on " + PORT));
   { const st = storageCheck(); console.log("data folder:", st.dir, st.writable ? "(writable)" : "NOT WRITABLE " + st.error, "| keys:", users.keysEnabled(), "| stripe:", stripe.enabled(), "| subscription required:", users.subRequired()); }
   cal.start();
   const loaded = hist.load();
