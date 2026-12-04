@@ -157,7 +157,7 @@ async function btcMarketLoop() {
       const cur = live.markets.filter((m) => /^KXBTC15M/.test(m.ticker) && Date.parse(m.close) > Date.now()).sort((a, b) => Date.parse(a.close) - Date.parse(b.close))[0];
       if (btc.spot) pushTrace(Date.now(), btc.spot, cur ? cur.yes : null);
     } catch (e) { live.err = String(e.message || e); }
-    await new Promise((r) => setTimeout(r, 3000));
+    await new Promise((r) => setTimeout(r, 1000));
   }
 }
 
@@ -311,10 +311,10 @@ export function _startFeed() { return startFeed(); }
 function startFeed() {
   let ws;
   try { ws = new WS(process.env.COINBASE_WS_URL || "wss://ws-feed.exchange.coinbase.com"); } catch (e) { feedErr = String(e.message || e).slice(0, 120); return setTimeout(startFeed, 5000); }
-  ws.on("open", () => { feedErr = null; feedLast = Date.now(); ws.send(JSON.stringify({ type: "subscribe", product_ids: ["BTC-USD"], channels: ["ticker"] })); });
+  ws.on("open", () => { feedErr = null; feedLast = Date.now(); ws.send(JSON.stringify({ type: "subscribe", product_ids: ["BTC-USD", "ETH-USD", "SOL-USD"], channels: ["ticker"] })); });
   ws.on("message", (raw) => {
     feedLast = Date.now();
-    try { const d = JSON.parse(String(raw)); const p = Number(d.price); if (d.type === "ticker" && p > 0) { feedAlive = true; pushTick(cbTicks, p); biasNow(); if (!brtiFresh()) btc = { ...btc, spot: p, ts: Date.now(), src: "Coinbase" }; } } catch {}
+    try { const d = JSON.parse(String(raw)); const p = Number(d.price); if (d.type === "ticker" && p > 0 && d.product_id && d.product_id !== "BTC-USD") { const f = feedsC[d.product_id.slice(0, 3)]; if (f) { f.spot = p; f.ts = Date.now(); } } else if (d.type === "ticker" && p > 0) { feedAlive = true; pushTick(cbTicks, p); biasNow(); if (!brtiFresh()) btc = { ...btc, spot: p, ts: Date.now(), src: "Coinbase" }; } } catch {}
   });
   const wd = setInterval(() => { if (Date.now() - feedLast > 10000) { try { ws.terminate(); } catch {} } }, 3000); // silent connection: reconnect
   let done = false;
@@ -393,7 +393,7 @@ const traceC = { ETH: [], SOL: [] };
 async function coinLoop(a) {
   const f = feedsC[a]; let lastVol = 0, lastMk = 0;
   for (;;) {
-    try { let s = 0; try { s = Number((await getJson("https://api.exchange.coinbase.com/products/" + f.product + "/ticker")).price); } catch {} if (!(s > 0)) s = Number((await getJson("https://api.coinbase.com/v2/prices/" + f.product + "/spot")).data.amount); if (s > 0) { f.spot = s; f.ts = Date.now(); const tr = traceC[a]; tr.push({ t: f.ts, spot: s, yes: f.mk ? f.mk.yesAsk : null }); if (tr.length > 1900) tr.splice(0, tr.length - 1900); } } catch {}
+    try { let s = 0; if (Date.now() - f.ts > 3000) { try { s = Number((await getJson("https://api.exchange.coinbase.com/products/" + f.product + "/ticker")).price); } catch {} if (!(s > 0)) s = Number((await getJson("https://api.coinbase.com/v2/prices/" + f.product + "/spot")).data.amount); if (s > 0) { f.spot = s; f.ts = Date.now(); } } if (f.spot > 0 && Date.now() - f.ts < 15000) { const tr = traceC[a], now0 = Date.now(); if (!tr.length || now0 - tr[tr.length - 1].t >= 900) tr.push({ t: now0, spot: f.spot, yes: f.mk ? f.mk.yesAsk : null }); if (tr.length > 4000) tr.splice(0, tr.length - 4000); } } catch {} // spot normally arrives over the WebSocket; REST is only the fallback
     if (Date.now() - lastVol > 60000) {
       try {
         const c = (await getJson("https://api.exchange.coinbase.com/products/" + f.product + "/candles?granularity=60")).map((x) => x[4]).reverse();
@@ -402,7 +402,7 @@ async function coinLoop(a) {
         if (vv > 0.05 && vv < 5) { f.vol = vv; lastVol = Date.now(); }
       } catch {}
     }
-    if (Date.now() - lastMk > 2500) {
+    if (Date.now() - lastMk > 900) {
       try {
         const j = await getJson(BASE + "/markets?series_ticker=" + f.series + "&status=open&limit=5");
         const m = (j.markets || []).filter((x) => x.close_time && Date.parse(x.close_time) > Date.now()).sort((x, y) => Date.parse(x.close_time) - Date.parse(y.close_time))[0];
@@ -410,7 +410,7 @@ async function coinLoop(a) {
         f.mk = m && ya > 0 && ya < 100 && na > 0 && na < 100 ? { ticker: m.ticker, close: Date.parse(m.close_time), yesAsk: ya, noAsk: na, target: Number(m.floor_strike) } : null; f.mkTs = Date.now(); lastMk = Date.now();
       } catch {}
     }
-    await new Promise((r) => setTimeout(r, 2000));
+    await new Promise((r) => setTimeout(r, 500));
   }
 }
 export function currentCoinMarket(a, now = Date.now()) {
@@ -451,7 +451,7 @@ async function botLoop() {
         if (sig() !== before) botmod.saveState(b.state, id);
       }
     } catch (e) { console.error("bot:", e.message || e); }
-    await new Promise((r) => setTimeout(r, 1000));
+    await new Promise((r) => setTimeout(r, 250)); // signal check four times a second
   }
 }
 app.use((req, res, next) => (req.path === "/api/backtest/import" || req.path === "/api/stripe/webhook" ? next() : express.json()(req, res, next)));
