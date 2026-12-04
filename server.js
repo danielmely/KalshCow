@@ -445,12 +445,29 @@ async function kalshiReadWith(opts, p) {
   throw last;
 }
 const LIVE_DIR = () => path.join(process.env.DATA_DIR || "./data", "live");
+// Platform protections shared by every user's real bot: (1) a cap on the total money open across all users, (2) a pause on new entries while Kalshi is returning errors.
+const GLOBAL_MAX_OPEN = process.env.GLOBAL_MAX_OPEN === undefined ? 5000 : Number(process.env.GLOBAL_MAX_OPEN) || 0; // dollars; 0 turns the cap off
+const breaker = { fails: 0, first: 0, until: 0 };
+const kalshiNote = (err) => {
+  const now = Date.now();
+  if (!err) { breaker.fails = 0; return; }
+  if (!/HTTP (5\d\d|429)|timeout|network|fetch failed|ECONN|ETIMEDOUT|ENOTFOUND/i.test(String(err.message || err))) return; // user-side problems (bad key, 4xx) do not count
+  if (!breaker.fails || now - breaker.first > 120000) { breaker.fails = 0; breaker.first = now; }
+  if (++breaker.fails >= 6) { breaker.until = now + 5 * 60000; breaker.fails = 0; console.error("Kalshi error breaker: pausing new real orders for 5 minutes"); }
+};
+const totalOpenCents = () => { let t = 0; for (const c of lives.values()) t += c.openCents(); return t; };
+const guard = { check: (costCents) => {
+  if (Date.now() < breaker.until) return "Kalshi is returning errors, so new real orders are paused for a few minutes";
+  if (GLOBAL_MAX_OPEN > 0 && totalOpenCents() + costCents > GLOBAL_MAX_OPEN * 100) return "the platform-wide limit on open money has been reached";
+  return null;
+} };
+const noted = (p) => p.then((r) => { kalshiNote(null); return r; }, (e) => { kalshiNote(e); throw e; });
 function liveFor(uid) {
   let c = lives.get(uid);
   if (!c) {
     const file = path.join(LIVE_DIR(), uid + ".json"), keyOf = () => { const k = users.getKalshiKey(uid); if (!k) throw new Error("No Kalshi key connected."); return { id: k.id, pem: k.pem }; };
-    c = createLive({ newsBlocked: () => cal.newsReason(users.getNewsBlock(uid)), entitled: () => users.isSubscribed(uid), state: loadLive(file), persist: (st) => { try { fs.mkdirSync(LIVE_DIR(), { recursive: true }); fs.writeFileSync(file, JSON.stringify(st), { mode: 0o600 }); } catch {} }, getKeySet: () => users.hasKalshiKey(uid) && !!users.getKalshiKey(uid),
-      api: { get: (p) => kalshiReadWith(keyOf(), p), post: (p, b) => kalshiSend("POST", p, b, keyOf()), del: (p) => kalshiSend("DELETE", p, undefined, keyOf()) } });
+    c = createLive({ guard, newsBlocked: () => cal.newsReason(users.getNewsBlock(uid)), entitled: () => users.isSubscribed(uid), state: loadLive(file), persist: (st) => { try { fs.mkdirSync(LIVE_DIR(), { recursive: true }); fs.writeFileSync(file, JSON.stringify(st), { mode: 0o600 }); } catch {} }, getKeySet: () => users.hasKalshiKey(uid) && !!users.getKalshiKey(uid),
+      api: { get: (p) => noted(kalshiReadWith(keyOf(), p)), post: (p, b) => noted(kalshiSend("POST", p, b, keyOf())), del: (p) => noted(kalshiSend("DELETE", p, undefined, keyOf())) } });
     lives.set(uid, c);
   }
   return c;
@@ -490,7 +507,7 @@ const adminRow = async (m) => {
 };
 app.get("/api/admin/users", users.requireOwner, wrap(async (req, res) => {
   const list = users.userList().filter((m) => m.uid !== req.uid).sort((a, b) => a.email.localeCompare(b.email));
-  res.json({ users: await Promise.all(list.map(adminRow)), at: Date.now() });
+  res.json({ users: await Promise.all(list.map(adminRow)), at: Date.now(), protect: { openCap: GLOBAL_MAX_OPEN, totalOpen: Math.round(totalOpenCents()) / 100, paused: Date.now() < breaker.until, pausedUntil: breaker.until || null } });
 }));
 app.post("/api/admin/delete", users.requireOwner, wrap(async (req, res) => {
   const uid = String((req.body || {}).uid || ""), c = lives.get(uid);
@@ -796,10 +813,10 @@ if (process.argv[1]?.endsWith("server.js")) {
   // (for example Kalshi answers "too many requests"), try again until it completes.
   const loadHistory = async () => { await hist.run(); if (!hist.state.finished) setTimeout(loadHistory, 60000); };
   setTimeout(loadHistory, 3000);
-  hist.loadDeep(); hist.loadBrti(); setInterval(() => { hist.saveBrti(); if (biasEma !== null) hist.setBtcBias(biasEma); }, 60000); startFeed(); startBrti(); accountLoop(); botLoop(); pastLoop(); crawlLoop(); btcLoop(); btcMarketLoop(); crypto15Loop(); coinLoop("ETH"); coinLoop("SOL"); hist.loadDeepFor("ETH"); hist.loadDeepFor("SOL"); seedTrace();
+  hist.loadDeep(); hist.loadRecentBtc(); hist.loadBrti(); setInterval(() => { hist.saveBrti(); if (biasEma !== null) hist.setBtcBias(biasEma); }, 60000); startFeed(); startBrti(); accountLoop(); botLoop(); pastLoop(); crawlLoop(); btcLoop(); btcMarketLoop(); crypto15Loop(); coinLoop("ETH"); coinLoop("SOL"); hist.loadDeepFor("ETH"); hist.loadDeepFor("SOL"); seedTrace();
   // Ethereum and Solana get the same history as Bitcoin (60 days of every market + a year sampled), downloaded once and saved in DATA_DIR. After Bitcoin has loaded, one coin at a time
   // (to stay inside Kalshi's rate limit); then every hour the new markets are added, and once a day the new days of the year.
-  const keeper = async () => { for (const c of ["ETH", "SOL"]) { try { await hist.keepCoin(c); } catch (e) { console.error("keeper", c, e.message || e); } } };
+  const keeper = async () => { for (const c of ["BTC", "ETH", "SOL"]) { try { await (c === "BTC" ? hist.keepBtc() : hist.keepCoin(c)); } catch (e) { console.error("keeper", c, e.message || e); } } };
   const startKeeper = () => { if (!hist.state.finished && hist.state.status !== "done") return setTimeout(startKeeper, 30000); keeper(); setInterval(keeper, 3600000); };
   setTimeout(startKeeper, 20000);
 }

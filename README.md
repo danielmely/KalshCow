@@ -146,3 +146,8 @@ The LIVE bot can follow up to 3 bots at once (`botIds` in `/api/live/config`; th
 - Custom bots can be followed live by any user (their own only); the news-day pause is for subscribers; Account shows Admin / Lifetime Free / Subscribed.
 - Dark mode is the default; Light mode is a switch in Settings. The owner skips the warning screen.
 - Wide screens (iPad, desktop browser) use the same design in a wider centered column.
+
+## Bitcoin history keeper and platform protections
+- Bitcoin now has the same keeper as Ethereum/Solana: the last 60 days of every market are saved in `recent-BTC.json` (and the year sample in `deep.json`) in DATA_DIR, topped up every hour (new markets only), the year once a day. Nothing is downloaded twice, and a restart loads from disk.
+- Real-money protections shared by all users: `GLOBAL_MAX_OPEN` (dollars, default 5000, 0 = off) caps the total open money across every user's live bot; and if Kalshi returns 6 server/network/rate-limit errors within 2 minutes, new real orders pause for 5 minutes. Both show on the admin Users page. A user's own key problems (4xx) do not trigger the pause.
+- The side menu shows a tap-to-copy referral code under Terms & Privacy.

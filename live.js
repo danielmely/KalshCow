@@ -29,7 +29,7 @@ export function loadLive(file = FILE()) { try { return { ...fresh(), ...JSON.par
 const clamp = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 const cents = (x) => Math.round(Number(x) * 100);
 
-export function createLive({ api, getKeySet, entitled = () => true, newsBlocked = () => null, state = loadLive(), persist = (s) => { try { fs.mkdirSync(path.dirname(FILE()), { recursive: true }); fs.writeFileSync(FILE(), JSON.stringify(s)); } catch {} }, now = () => Date.now() }) {
+export function createLive({ api, getKeySet, guard = { check: () => null }, entitled = () => true, newsBlocked = () => null, state = loadLive(), persist = (s) => { try { fs.mkdirSync(path.dirname(FILE()), { recursive: true }); fs.writeFileSync(FILE(), JSON.stringify(s)); } catch {} }, now = () => Date.now() }) {
   const S = state;
   if (!Array.isArray(S.botIds)) S.botIds = S.botId ? [S.botId] : []; // older saved state followed a single bot
   const MAX_BOTS = 3;
@@ -60,12 +60,13 @@ export function createLive({ api, getKeySet, entitled = () => true, newsBlocked 
     try {
       if (!getKeySet()) return disarm("no Kalshi key"), { skipped: "no key" };
       if (!(e.close > now() + 10000)) return { skipped: "market closing" };
-      const snap = await snapshot(), loss = await dayLoss(snap);
+      const snap = await snapshot(); snapCache = { t: now(), snap }; const loss = await dayLoss(snap);
       if (loss >= S.dailyLossLimit * 100) return disarm(`daily loss limit reached ($${(loss / 100).toFixed(2)} down today)`), { skipped: "daily loss limit" };
       const limit = Math.min(99, Math.round(e.ask) + 1);
       const room = Math.min(S.perBetCap * 100, snap.balance, S.maxOpen * 100 - snap.open);
       const count = Math.floor(room / limit);
       if (count < 1) { ev(`Skipped ${e.ticker}: not enough room (balance $${(snap.balance / 100).toFixed(2)}, open $${(snap.open / 100).toFixed(2)}).`); return { skipped: "no room" }; }
+      { const gr = guard.check(count * limit); if (gr) { if (S.guardNote !== gr) { S.guardNote = gr; ev("Skipped: " + gr + "."); } return { skipped: "platform protection" }; } S.guardNote = null; } // platform-wide safety rails (total exposure cap, Kalshi error pause)
       // Kalshi retired POST /portfolio/orders (HTTP 410). V2 quotes everything on the YES leg: buying YES = a "bid" at the YES price; buying NO at n cents = an "ask" (sell YES) at 100-n cents.
       const yesPrice = e.side === "yes" ? limit : 100 - limit;
       const body = { ticker: e.ticker, client_order_id: `kc_${e.ticker}_${e.tier}`.slice(0, 64), side: e.side === "yes" ? "bid" : "ask", count: String(count), price: (yesPrice / 100).toFixed(2), time_in_force: "immediate_or_cancel", self_trade_prevention_type: "taker_at_cross" };
@@ -144,5 +145,5 @@ export function createLive({ api, getKeySet, entitled = () => true, newsBlocked 
     }
     const v = sumPnl(rows, now()); pnlCache = { t: now(), v }; return v;
   }
-  return { onEntry, config, arm, kill, view, disarm, pnl, state: S };
+  return { onEntry, config, arm, kill, view, disarm, pnl, openCents: () => (snapCache ? snapCache.snap.open : 0), state: S };
 }

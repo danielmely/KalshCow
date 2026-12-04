@@ -190,7 +190,7 @@ export async function run({ days = 60, budgetMs = 40 * 60 * 1000, workersN = 3 }
       state.btcMarkets = next.filter((s) => s.b).length;
     }
     if (asset !== activeAsset) return;
-    if (!fresh) { if (next.length) samples = next.concat(deepSamples()); } else samples = next.slice(); // new array so cached strategies are recomputed with the Bitcoin data
+    if (!fresh) { if (next.length) samples = mergeKeep(samples, next); } else samples = next.slice(); // new array so cached strategies are recomputed with the Bitcoin data
     state.status = "done"; state.finished = Date.now();
     if (samples.length) save();
   } catch (e) {
@@ -198,6 +198,7 @@ export async function run({ days = 60, budgetMs = 40 * 60 * 1000, workersN = 3 }
   }
 }
 
+const mergeKeep = (a, b) => { const cut = Date.now() / 1000 - 400 * 86400; return [...a, ...b].filter((x) => x.close >= cut).sort((x, y) => x.close - y.close); }; // a new array, so cached strategies are recomputed
 export function summary() {
   const cats = {}; for (const s of samples) cats[s.cat] = (cats[s.cat] || 0) + 1;
   return { state, total: samples.length, categories: cats };
@@ -222,7 +223,7 @@ export function deepImport(j, force = false) {
 }
 export function saveDeep() { try { fs.mkdirSync(path.dirname(DEEPFILE), { recursive: true }); fs.writeFileSync(DEEPFILE, JSON.stringify(deepExport())); } catch {} }
 export function loadDeep() { try { return deepImport(JSON.parse(fs.readFileSync(DEEPFILE, "utf8"))); } catch { return 0; } }
-export const deepInfo = () => { const d = deepSamples(); return { ...deep, count: d.length, oldest: d.length ? Math.min(...d.map((s) => s.close)) * 1000 : null }; };
+export const deepInfo = () => { const d = deepSamples(); return { ...deep, keeper: keep.BTC || null, count: d.length, oldest: d.length ? Math.min(...d.map((s) => s.close)) * 1000 : null }; };
 export const deep = { status: "idle", days: 0, phase: "", done: 0, total: 0, added: 0, started: 0, finished: 0, error: null };
 export async function deepRun(days, perDay = 12) {
   if (deep.status === "running") return false;
@@ -230,7 +231,7 @@ export async function deepRun(days, perDay = 12) {
   const asset = activeAsset, series = activeSeries();
   Object.assign(deep, { status: "running", days, phase: "Listing past markets", done: 0, total: 0, added: 0, started: Date.now(), finished: 0, error: null, warn: null });
   try {
-    const have = new Set(samples.filter((s) => !s.deep).map((s) => s.close)), byDay = new Map();
+    const have = new Set(samples.map((s) => s.close)), byDay = new Map(); // anything already saved is never downloaded twice
     const { markets, warn } = await listSettled(series, Date.now() / 1000 - days * 86400, (t) => { deep.phase = "Listing past markets (" + t + ")"; });
     if (warn) deep.warn = warn;
     for (const m of markets) { if (have.has(m.close)) continue; const d = Math.floor(m.close / 86400); if (!byDay.has(d)) byDay.set(d, []); byDay.get(d).push(m); }
@@ -247,7 +248,7 @@ export async function deepRun(days, perDay = 12) {
       deep.phase = "Reading Bitcoin prices";
       const lo = Math.min(...fresh.map((s) => s.close)) - B_LEN * 60 - 120, hi = Math.max(...fresh.map((s) => s.close)) + 60, map = await fetchBtcMinutes(lo, hi);
       for (const s of fresh) s.b = buildBtc(map, s.close);
-      const ok = fresh.filter((s) => s.b); samples = samples.filter((s) => !s.deep).concat(ok); deep.added = ok.length; saveDeep();
+      const ok = fresh.filter((s) => s.b); samples = mergeKeep(samples, ok); deep.added = ok.length; saveDeep();
     }
     deep.status = "done"; deep.finished = Date.now();
   } catch (e) { deep.status = "error"; deep.error = String(e.message || e).slice(0, 200); }
@@ -355,3 +356,30 @@ export async function keepCoin(a) {
   return true;
 }
 export const keepInfo = (a) => ({ ...KS(a), count: XS(a).samples.length });
+
+// ---- Bitcoin keeper: the last 60 days of every market are now saved too, and topped up every hour (same as Ethereum and Solana) ----
+const RECENTFILE = () => path.join(process.env.DATA_DIR || "./data", "recent-BTC.json");
+export function saveRecentBtc() { try { const rows = samples.filter((s) => !s.deep && s.b); fs.mkdirSync(path.dirname(RECENTFILE()), { recursive: true }); fs.writeFileSync(RECENTFILE(), JSON.stringify({ v: 1, at: Date.now(), s: rows.map(encS) })); } catch {} }
+export function loadRecentBtc() {
+  try {
+    if (activeAsset !== "BTC" || samples.some((s) => !s.deep)) return 0;
+    const j = JSON.parse(fs.readFileSync(RECENTFILE(), "utf8")); if (!j || !Array.isArray(j.s)) return 0;
+    const rows = j.s.map(decS).map((x) => ({ ...x, asset: "BTC" })).filter((x) => x.p.length === MAX_H + 1 && x.b.length === B_LEN && x.close > 0);
+    if (!rows.length) return 0;
+    const have = new Set(samples.map((s) => s.close)); samples = mergeKeep(samples, rows.filter((x) => !have.has(x.close)));
+    return rows.length;
+  } catch { return 0; }
+}
+export async function keepBtc() {
+  if (activeAsset !== "BTC") return false;
+  const k = KS("BTC"); if (k.status === "running" || deep.status === "running" || state.status === "running") return false;
+  Object.assign(k, { status: "running", error: null, added: 0 });
+  try {
+    const n0 = samples.length, first = !samples.some((s) => !s.deep);
+    await run({ days: first ? 60 : 3 }); // only markets not saved yet are downloaded
+    saveRecentBtc();
+    if (!deep.finished || Date.now() - k.lastDeep > 23 * 3600 * 1000) { deep.status = "idle"; await deepRun(365, 12); k.lastDeep = Date.now(); }
+    k.added = Math.max(0, samples.length - n0); k.status = "done"; k.phase = ""; k.lastCheck = Date.now();
+  } catch (e) { k.status = "error"; k.error = String(e.message || e).slice(0, 200); }
+  return true;
+}
