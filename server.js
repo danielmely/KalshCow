@@ -420,6 +420,19 @@ export function currentCoinMarket(a, now = Date.now()) {
 }
 const assetFor = (id0) => { const id = ppMeta[id0] || id0; return botmod.assetOf(id) !== "BTC" ? botmod.assetOf(id) : ((saved.find((s) => s.id === id) || {}).tester || {}).coin || "BTC"; };
 const assetForOld = (id) => botmod.assetOf(id) !== "BTC" ? botmod.assetOf(id) : ((saved.find((s) => s.id === id) || {}).tester || {}).coin || "BTC";
+// One-time wipe (flag file): paper data collected before preset bots became private per user is deleted for everyone except the owner, and their paper accounts restart fresh (settings and on/off state kept).
+// Skipped until an owner exists, so a missing OWNER_EMAIL/FREE_EMAILS can never wipe the owner's own bots.
+(() => {
+  const flag = path.join(process.env.DATA_DIR || "./data", "paper-private-reset-v1.done");
+  try {
+    if (fs.existsSync(flag)) return;
+    const all = users.allUserIds(); if (!all.some((u) => users.isOwner(u))) return;
+    const ids = new Set(), drop = (id) => { const b = bots[id]; if (!b) return; const was = !!b.state.enabled; b.reset(b.state.startBalance || 100); if (was) b.setEnabled(true); try { botmod.saveState(b.state, id); } catch {} try { fs.rmSync(path.join(REPORT_DIR(), id + ".ndjson"), { force: true }); } catch {} ids.add(id); };
+    for (const uid of all) if (!users.isOwner(uid)) { drop(customIid(uid)); for (const id of ppIdsFor(uid)) drop(id); }
+    for (const m of saved) if (m.uid && !users.isOwner(m.uid)) drop(m.id);
+    fs.writeFileSync(flag, new Date().toISOString() + " reset " + ids.size + " paper bots\n"); console.log("paper reset: restarted " + ids.size + " non-owner paper bots");
+  } catch (e) { console.error("paper reset failed:", e.message || e); }
+})();
 async function botLoop() {
   for (;;) {
     try {
