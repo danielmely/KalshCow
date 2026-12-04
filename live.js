@@ -102,7 +102,7 @@ export function createLive({ api, getKeySet, ledger = () => {}, guard = { check:
     save();
   }
   async function arm(confirm) {
-    if (confirm !== "GO LIVE") throw new Error('Type GO LIVE to confirm.');
+    if (String(confirm || "").trim().replace(/\s+/g, " ").toUpperCase() !== "GO LIVE") throw new Error('Type GO LIVE to confirm.'); // any capitals, spaces around it are fine
     if (!S.botIds.length) throw new Error("Choose which bot to follow first.");
     if (!entitled()) throw new Error("An active subscription is needed to go live.");
     if (!getKeySet()) throw new Error("No Kalshi key is set on the server.");
