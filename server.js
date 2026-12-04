@@ -638,6 +638,12 @@ app.post("/api/apple/notify", (req, res) => { // App Store Server Notifications 
 });
 // ---- accounts ----
 app.post("/api/auth/signup", (req, res) => { const r = users.signup(req.body && req.body.email, req.body && req.body.password, req.ip); res.status(r.ok ? 200 : 400).json(r); });
+import { verifyIdentityToken } from "./appleauth.js";
+app.post("/api/auth/apple", wrap(async (req, res) => {
+  const b = req.body || {}, v = await verifyIdentityToken(b.identityToken, { nonce: b.nonce });
+  if (!v.ok) return res.status(401).json(v);
+  const r = users.appleSignIn(v, req.ip); res.status(r.ok ? 200 : 400).json(r);
+}));
 app.post("/api/auth/login", (req, res) => { const r = users.login(req.body && req.body.email, req.body && req.body.password, req.ip); res.status(r.ok ? 200 : 401).json(r); });
 app.post("/api/auth/logout", (req, res) => { users.logout(users.tokenFromReq(req)); res.json({ ok: true }); });
 app.get("/api/auth/me", users.requireUser, (req, res) => res.json(users.me(req.uid)));

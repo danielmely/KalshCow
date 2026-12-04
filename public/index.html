@@ -925,9 +925,14 @@ function authHtml(msg,w){w=w||'r';const su=authMode==='signup';return `<div clas
 <input id="auEmail_${w}" class="fld" type="email" inputmode="email" autocomplete="email" autocapitalize="off" spellcheck="false" placeholder="Email">
 <input id="auPw_${w}" class="fld" type="password" autocomplete="${su?'new-password':'current-password'}" placeholder="Password${su?' (8+ characters)':''}" onkeydown="if(event.key==='Enter')authGo('${w}')">
 <button class="btn2" style="width:100%;margin-top:12px;min-height:46px;font-weight:700" onclick="authGo('${w}')">${su?'Create account':'Sign in'}</button>
+${(window.webkit&&webkit.messageHandlers&&webkit.messageHandlers.kcApple)?'<button class="btn2" style="width:100%;margin-top:10px;min-height:46px;font-weight:700;background:#fff;color:#000;border-color:#fff" onclick="appleGo()"><span class="te">\uF8FF</span> Sign in with Apple</button>':''}
 ${msg?'<div class="small" style="margin-top:8px;color:var('+(msg[0]==='✓'?'--g':'--r')+')">'+esc(msg)+'</div>':''}
 ${su?'<div class="small" style="margin-top:10px">By creating an account you agree to the <a href="#" onclick="openLegal(\'terms\');return false">Terms of Use</a> and <a href="#" onclick="openLegal(\'privacy\');return false">Privacy Policy</a>.</div>':''}
 <div class="small" style="margin-top:12px"><a href="#" style="color:#5b8def;font-weight:650" onclick="authSwap();return false">${su?'Already have an account? Sign in':'New here? Create an account'}</a></div></div>`}
+function appleGo(){try{const a=new Uint8Array(16);crypto.getRandomValues(a);const n=[...a].map(x=>x.toString(16).padStart(2,'0')).join('');window._apN=n;webkit.messageHandlers.kcApple.postMessage({nonce:n})}catch(e){redrawAuth('Sign in with Apple is not available here.')}}
+window.kcAppleFail=m=>redrawAuth(m||'Apple sign-in was cancelled.');
+window.kcAppleDone=async(tok,n)=>{let j={};try{const r=await fetch('/api/auth/apple',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({identityToken:tok,nonce:n||window._apN})});j=await r.json()}catch(e){j={error:'Could not reach the server.'}}
+ if(j.ok){try{localStorage.setItem('kc_session',j.token)}catch(e){}redrawAuth()}else redrawAuth(j.error||'Apple sign-in failed.')};
 function authSwap(){authMode=authMode==='signup'?'signin':'signup';redrawAuth()}
 function redrawAuth(msg){drawReal(msg||null,true);usrDraw(msg)}
 async function authGo(w){const email=$('auEmail_'+w).value,password=$('auPw_'+w).value;let j={};try{const r=await fetch('/api/auth/'+(authMode==='signup'?'signup':'login'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});j=await r.json()}catch(e){j={error:'Could not reach the server.'}}

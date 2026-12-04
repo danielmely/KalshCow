@@ -39,6 +39,20 @@ export function signup(email, password, ip = "", now = Date.now()) {
   return { ok: true, ...startSession(id, now) };
 }
 
+// Sign in with Apple: find the account by Apple id, else link a verified matching email, else create one. These accounts have no usable password.
+export function appleSignIn(a, ip = "", now = Date.now()) {
+  if (limited("ap|" + ip, 30, 3600000, now)) return { ok: false, error: "Too many tries. Try again later." };
+  hit("ap|" + ip, now);
+  const db = load(); let u = Object.values(db.users).find((x) => x.appleSub === a.sub);
+  if (!u && a.email && a.emailVerified) { u = Object.values(db.users).find((x) => x.email === a.email); if (u) u.appleSub = a.sub; }
+  if (!u) {
+    if (!a.email) return { ok: false, error: "Apple did not share an email. Remove KashCow from Settings > Apple ID > Sign in with Apple, then try again." };
+    if (Object.values(db.users).some((x) => x.email === a.email)) return { ok: false, error: "That email already has an account. Sign in with your password instead." };
+    const id = crypto.randomBytes(9).toString("hex");
+    u = db.users[id] = { id, email: a.email, pw: hashPw(crypto.randomBytes(24).toString("base64url")), created: now, sessions: [], kalshi: null, appleSub: a.sub };
+  }
+  save(); return { ok: true, ...startSession(u.id, now) };
+}
 export function login(email, password, ip = "", now = Date.now()) {
   email = norm(email);
   if (limited("li|" + ip, 20, 600000, now) || limited("le|" + email, 5, 600000, now)) return { ok: false, error: "Too many tries. Wait 10 minutes." };
