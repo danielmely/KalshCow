@@ -554,7 +554,7 @@ app.post("/api/admin/delete", users.requireOwner, wrap(async (req, res) => {
   if (uid === req.uid) return res.status(400).json({ error: "You cannot delete your own account here." });
   if (c) { try { await c.kill(); } catch {} } // stop their real bot and close its positions first
   const cid = customIid(uid), mine = saved.filter((m) => m.uid === uid).map((m) => m.id);
-  const r = users.adminDelete(uid); if (!r.ok) return res.status(400).json(r);
+  const r = users.adminDelete(uid); if (r.ok) chat.dropUser(uid); if (!r.ok) return res.status(400).json(r);
   lives.delete(uid);
   if (cid !== "custom") { delete bots[cid]; botmod.forgetState(cid); }
   for (const id of mine) { const i = saved.findIndex((m) => m.id === id); if (i >= 0) saved.splice(i, 1); delete bots[id]; botmod.forgetState(id); }
@@ -572,6 +572,8 @@ app.get("/api/admin/orders", users.requireOwner, (req, res) => { // all live ord
   const out = [head.join(",")]; for (const r of [...rows.values()].sort((a, b) => a.t - b.t)) out.push([new Date(r.t).toISOString(), mail[r.uid] || "(deleted user)", r.bot, r.ticker, r.side, r.tier, r.wanted, r.limit, r.status, r.filled, r.cost, r.error, r.id].map(q).join(","));
   res.set({ "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="kashsniper-live-orders.csv"' }); res.send(out.join("\n") + "\n");
 });
+import * as chat from "./chat.js";
+chat.mount(app, users, wrap);
 app.get("/api/admin/user/:uid", users.requireOwner, wrap(async (req, res) => {
   const uid = String(req.params.uid), m = users.userList().find((u) => u.uid === uid);
   if (!m) return res.status(404).json({ error: "No such user." });

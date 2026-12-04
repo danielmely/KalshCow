@@ -151,3 +151,7 @@ The LIVE bot can follow up to 3 bots at once (`botIds` in `/api/live/config`; th
 - Bitcoin now has the same keeper as Ethereum/Solana: the last 60 days of every market are saved in `recent-BTC.json` (and the year sample in `deep.json`) in DATA_DIR, topped up every hour (new markets only), the year once a day. Nothing is downloaded twice, and a restart loads from disk.
 - Real-money protections shared by all users: `GLOBAL_MAX_OPEN` (dollars, default 5000, 0 = off) caps the total open money across every user's live bot; and if Kalshi returns 6 server/network/rate-limit errors within 2 minutes, new real orders pause for 5 minutes. Both show on the admin Users page. A user's own key problems (4xx) do not trigger the pause.
 - The side menu shows a tap-to-copy referral code under Terms & Privacy.
+
+## Chat (lobbies)
+
+💬 Chat in the side menu: one text-only lobby per continent (`chat.js`). Members pick a unique chat name (3–20 chars); messages show the name and how long they have been a member. Last 200 messages per lobby are kept in `DATA_DIR/chat-<lobby>.jsonl`. Limits: 300 characters, one message per 2 seconds, 15 per minute. Members can report (saved to `chat-reports.jsonl`) and block people (stored on their device); the admin can delete messages. Deleting a user also removes their messages.

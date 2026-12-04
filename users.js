@@ -70,6 +70,14 @@ export const lastSeen = (uid) => Math.max(seen.get(uid) || 0, (load().users[uid]
 export const requireUser = (req, res, next) => { const uid = authFromToken(tokenFromReq(req)); if (!uid) return res.status(401).json({ error: "Sign in needed." }); touch(uid); req.uid = uid; next(); };
 export const requireOwner = (req, res, next) => requireUser(req, res, () => (isOwner(req.uid) ? next() : res.status(403).json({ error: "Admin only." })));
 export const userList = () => Object.values(load().users).map((u) => ({ uid: u.id, email: u.email, nick: u.nick || "", created: u.created || null, lastSeen: lastSeen(u.id), hasKey: !!u.kalshi }));
+export const chatProfile = (uid) => { const u = load().users[uid]; return u ? { name: u.chatName || "", since: u.created || null } : null; };
+export function setChatName(uid, name) {
+  const u = load().users[uid]; if (!u) return { error: "Sign in needed." };
+  const n = String(name || "").trim();
+  if (!/^[A-Za-z0-9_.-]{3,20}$/.test(n)) return { error: "Use 3–20 letters, numbers, _ . or -" };
+  if (Object.values(load().users).some((x) => x.id !== uid && String(x.chatName || "").toLowerCase() === n.toLowerCase())) return { error: "That name is taken." };
+  u.chatName = n; save(); return { name: n };
+}
 export function setNick(uid, nick) { const u = load().users[uid]; if (!u) return false; const n = String(nick || "").trim().slice(0, 40); if (n) u.nick = n; else delete u.nick; save(); return true; }
 
 export function logout(token) {

@@ -159,9 +159,10 @@ html,body{min-height:100%;background:var(--bg);touch-action:pan-x pan-y}
 <button class="mi" onclick="closeMenu();showBots()"><span class="mie">🤖</span><span>Bots</span></button>
 <button class="mi" onclick="closeMenu();openCal()"><span class="mie">📅</span><span>Calendar</span></button>
 <button class="mi" onclick="closeMenu();openCharts()"><span class="mie">📊</span><span>Charts</span></button>
+<button class="mi" onclick="closeMenu();openChat()"><span class="mie">💬</span><span>Chat</span></button>
 <button class="mi" onclick="closeMenu();openSettings('account')"><span class="mie">👤</span><span>Account</span></button>
 <button class="mi" onclick="closeMenu();openSettings('settings')"><span class="mie">⚙️</span><span>Settings</span></button>
-<button class="mi" onclick="closeMenu();openHelp()"><span class="mie">📖</span><span>How to set up</span></button>
+<button class="mi" onclick="closeMenu();openHelp()"><span class="mie">📖</span><span>How To: Set Up</span></button>
 <button class="mi" onclick="closeMenu();openLegal('terms')"><span class="mie">⚖️</span><span>Terms &amp; Privacy</span></button>
 <div id="refCode" role="button" tabindex="0" onclick="copyRef(this)" style="text-align:center;font-size:13px;color:var(--mut);padding:10px 0 4px;cursor:pointer">Free $25 referral code: <b style="color:var(--tx);letter-spacing:.5px">gp0qnskj</b> · tap to copy</div>
 </nav></div>
@@ -195,6 +196,9 @@ html,body{min-height:100%;background:var(--bg);touch-action:pan-x pan-y}
 <div class="sheet" id="aduser"><div class="pane" role="dialog" aria-label="User details">
 <div class="hd"><button class="backb" onclick="closeAdUser()" aria-label="Back"><i>‹</i>Back</button><b id="auTitle">User</b></div>
 <div id="auBody"></div></div></div>
+<div class="sheet" id="chatsheet"><div class="pane" role="dialog" aria-label="Chat">
+<div class="hd"><button class="backb" onclick="chatBack()" aria-label="Back"><i>‹</i>Back</button><b id="cmTitle">Chat 💬</b></div>
+<div id="cmBody"></div></div></div>
 <div class="sheet" id="chsheet"><div class="pane" role="dialog" aria-label="Charts">
 <div class="hd"><button class="backb" onclick="closeCharts()" aria-label="Back"><i>‹</i>Back</button><b>Charts 📊</b></div>
 <div id="chList"></div><div class="hint" style="margin:6px 2px 14px">Live Kalshi 15-minute crypto markets. Tap one for its full page.</div></div></div>
@@ -1323,4 +1327,28 @@ function auDraw(){const d=AU.d;if(!d)return;const op=auKeep(),st=AD_ST[d.status]
 
 function adTog(k){CFG[k]=k==='skipStart'?(CFG.skipStart===false):!CFG.skipGo;saveCfg();adSetDraw()}
 function adSetDraw(){const o=!!(balJ&&balJ.owner),c=$('adSet');if(!c)return;c.style.display=o?'':'none';const f=(id,v)=>{const e=$(id);e.classList.toggle('on',v);e.setAttribute('aria-checked',String(v))};f('swSkipStart',CFG.skipStart!==false);f('swSkipGo',!!CFG.skipGo)}
+
+function cmToast(m){const t=$('toasts');if(!t)return;const d=document.createElement('div');d.className='toast e';d.textContent=m;t.appendChild(d);setTimeout(()=>d.remove(),3500)}
+const CM={room:null,after:0,msgs:[],me:'',prof:null,t:null,busy:false};
+const cmBl=()=>{try{return JSON.parse(localStorage.getItem('kc_blocked')||'[]')}catch(e){return[]}};
+const cmMember=t=>{if(!t)return'';const d=Math.floor((Date.now()-t)/864e5);if(d<1)return'New member';if(d<30)return'Member '+d+' day'+(d===1?'':'s');const m=Math.floor(d/30);if(m<12)return'Member '+m+' mo';const y=Math.floor(d/365);return'Member '+y+' yr'+(y===1?'':'s')};
+async function cmApi(path,body){try{const r=await fetch('/api/chat/'+path,{method:body?'POST':'GET',headers:{...authHdr(),'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});return{ok:r.ok,j:await r.json().catch(()=>({}))}}catch(e){return{ok:false,j:{error:'No connection.'}}}}
+function openChat(){if(!kcTok()){cmToast('Sign in to use Chat.');return}CM.room=null;$('chatsheet').classList.add('on');document.body.style.overflow='hidden';$('chatsheet').scrollTop=0;cmLobbies();clearInterval(CM.t);CM.t=setInterval(()=>{if(document.hidden||!$('chatsheet').classList.contains('on'))return;CM.room?cmPoll():cmLobbies(true)},3500)}
+function chatBack(){if(CM.room){CM.room=null;cmLobbies();return}$('chatsheet').classList.remove('on');clearInterval(CM.t);document.body.style.overflow=''}
+async function cmLobbies(quiet){if(!quiet)$('cmBody').innerHTML='<div class="card small">Loading…</div>';const r=await cmApi('rooms');if(CM.room)return;if(!r.ok){$('cmBody').innerHTML='<div class="card">'+esc(r.j.error||'Could not load Chat.')+'</div>';return}CM.prof=r.j.profile||{name:''};$('cmTitle').textContent='Chat 💬';
+ const nm=CM.prof.name?'<div class="card"><div class="small">Your chat name</div><b>'+esc(CM.prof.name)+'</b> <span class="small">· '+cmMember(CM.prof.since)+'</span></div>':'<div class="card"><div class="q label" style="font-weight:650">Pick your chat name</div><div class="hint">Other members see this next to your messages. 3–20 letters, numbers, _ . or -</div><div style="display:flex;gap:8px;margin-top:8px"><input id="cmName" maxlength="20" placeholder="Chat name" autocapitalize="off" autocorrect="off" style="flex:1;min-width:0"><button class="chip" onclick="cmSetName()">Save</button></div><div class="small" id="cmNameErr" style="color:var(--r);margin-top:6px"></div></div>';
+ const keep=$('cmName')?$('cmName').value:'';
+ $('cmBody').innerHTML=nm+r.j.rooms.map(x=>'<button class="card" style="width:100%;text-align:left;display:flex;align-items:center;gap:12px;cursor:pointer;margin:0 0 8px" onclick="cmEnter(\''+x.id+'\')"><span style="font-size:26px">'+x.emoji+'</span><span style="flex:1;min-width:0"><b>'+esc(x.name)+'</b><div class="small">'+(x.active?x.active+' chatting in the last hour':'Quiet right now')+'</div></span><span style="color:var(--mut)">›</span></button>').join('')+'<div class="hint" style="margin:6px 2px 14px">Be kind. No spam, no personal info, no trading tips that promise profit. You can report or block anyone. This is not financial advice.</div>';
+ if(keep&&$('cmName'))$('cmName').value=keep}
+async function cmSetName(){const v=$('cmName').value,r=await cmApi('name',{name:v});if(!r.ok){$('cmNameErr').textContent=r.j.error||'Could not save.';return}cmLobbies()}
+function cmEnter(id){if(!CM.prof||!CM.prof.name){cmToast('Pick a chat name first.');return}CM.room=id;CM.after=0;CM.msgs=[];const nm={na:'North America',sa:'South America',eu:'Europe',af:'Africa',as:'Asia',oc:'Oceania'}[id];$('cmTitle').textContent=nm;
+ $('cmBody').innerHTML='<div id="cmList" style="height:calc(100dvh - 190px - env(safe-area-inset-top) - env(safe-area-inset-bottom));overflow-y:auto;-webkit-overflow-scrolling:touch;padding:2px 2px 8px"></div><form onsubmit="cmSend(event)" style="display:flex;gap:8px;padding-top:8px"><input id="cmIn" maxlength="300" placeholder="Message" autocomplete="off" style="flex:1;min-width:0;min-height:44px"><button class="chip" style="min-height:44px;padding:0 18px" id="cmSendB">Send</button></form><div class="small" id="cmErr" style="color:var(--r);min-height:16px;margin-top:4px"></div>';cmPoll(true)}
+async function cmPoll(first){if(!CM.room||CM.busy)return;CM.busy=true;const room=CM.room,r=await cmApi('room/'+room+'?after='+CM.after);CM.busy=false;if(CM.room!==room||!r.ok)return;CM.me=r.j.me;if(r.j.msgs.length){CM.msgs=CM.msgs.concat(r.j.msgs).slice(-150);CM.after=CM.msgs[CM.msgs.length-1].id;cmDraw(first)}else if(first)cmDraw(true)}
+function cmDraw(force){const el=$('cmList');if(!el)return;const near=force||el.scrollHeight-el.scrollTop-el.clientHeight<80,bl=cmBl(),adm=!!(balJ&&balJ.owner),vis=CM.msgs.filter(m=>!bl.includes(m.h));
+ el.innerHTML=vis.length?vis.map(m=>{const mine=m.h===CM.me;return'<div class="card" style="margin:0 0 6px;padding:9px 11px;'+(mine?'border-color:var(--b)':'')+'"><div style="display:flex;justify-content:space-between;gap:8px;align-items:baseline"><span style="min-width:0;word-break:break-word"><b>'+esc(m.name)+'</b>'+(m.admin?' <span style="font-size:11px;font-weight:700;color:#ff9500">ADMIN</span>':'')+' <span class="small">· '+cmMember(m.since)+'</span></span><span class="small" style="white-space:nowrap">'+new Date(m.t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'})+'</span></div><div style="margin-top:3px;word-break:break-word;white-space:pre-wrap">'+esc(m.text)+'</div>'+(mine&&!adm?'':'<div style="margin-top:4px;display:flex;gap:14px;font-size:12px;color:var(--mut)">'+(mine?'':'<a href="#" style="color:inherit" onclick="cmReport('+m.id+');return false">Report</a><a href="#" style="color:inherit" onclick="cmBlock(\''+m.h+'\');return false">Block</a>')+(adm?'<a href="#" style="color:var(--r)" onclick="cmDel('+m.id+');return false">Delete</a>':'')+'</div>')+'</div>'}).join(''):'<div class="card small">No messages yet. Say hello 👋</div>';
+ if(near)el.scrollTop=el.scrollHeight}
+async function cmSend(e){e.preventDefault();const i=$('cmIn'),v=i.value.trim();if(!v)return;$('cmSendB').disabled=true;const r=await cmApi('room/'+CM.room,{text:v});$('cmSendB').disabled=false;if(!r.ok){$('cmErr').textContent=r.j.error||'Could not send.';return}$('cmErr').textContent='';i.value='';await cmPoll(true);i.focus()}
+async function cmReport(id){const r=await cmApi('report',{room:CM.room,id});cmToast(r.ok?'Reported. Thank you.':(r.j.error||'Could not report.'))}
+function cmBlock(h){const b=cmBl();if(!b.includes(h))b.push(h);try{localStorage.setItem('kc_blocked',JSON.stringify(b))}catch(e){}cmDraw();cmToast('Blocked. You will not see their messages.')}
+async function cmDel(id){const r=await cmApi('delete',{room:CM.room,id});if(r.ok){CM.msgs=CM.msgs.filter(m=>m.id!==id);cmDraw()}}
 </script></body></html>
