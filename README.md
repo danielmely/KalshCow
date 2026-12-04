@@ -159,3 +159,7 @@ The LIVE bot can follow up to 3 bots at once (`botIds` in `/api/live/config`; th
 ## Language
 
 Settings → Language: English (default), Español, Français. `public/i18n.js` translates the app's labels by exact text (menus, settings, buttons, Chat, bot names and the main risk notes); text it does not list, such as long help paragraphs and live numbers, stays in English. To add a phrase, add it to the `ES` and `FR` tables there. The GO LIVE confirmation stays in English in every language.
+
+## Passwords
+
+Passwords are stored only as scrypt hashes, so nobody (including the admin) can read them. To help a user back in: Users → tap the user → **Reset password**. That signs them out everywhere and shows a one-time temporary password to send them; they change it under Account → **Change password**.

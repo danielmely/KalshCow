@@ -574,6 +574,13 @@ app.get("/api/admin/orders", users.requireOwner, (req, res) => { // all live ord
 });
 import * as chat from "./chat.js";
 chat.mount(app, users, wrap);
+app.post("/api/admin/resetpw", users.requireOwner, (req, res) => {
+  const uid = String(req.body && req.body.uid || ""); if (uid === req.uid) return res.status(400).json({ error: "Use Change password on your Account page for your own login." });
+  const r = users.adminResetPassword(uid); if (!r.ok) return res.status(400).json(r);
+  try { liveFor(uid).disarm("password reset by admin"); } catch {}
+  res.json(r);
+});
+app.post("/api/me/password", users.requireUser, (req, res) => { const b = req.body || {}, r = users.changePassword(req.uid, b.current, b.next); res.status(r.ok ? 200 : 400).json(r); });
 app.get("/api/admin/user/:uid", users.requireOwner, wrap(async (req, res) => {
   const uid = String(req.params.uid), m = users.userList().find((u) => u.uid === uid);
   if (!m) return res.status(404).json({ error: "No such user." });

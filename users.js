@@ -103,6 +103,20 @@ export function setNewsBlock(uid, v) { const u = load().users[uid]; if (!u) retu
 export const allUserIds = () => Object.keys(load().users);
 
 export function checkPassword(uid, password) { const u = load().users[uid]; return !!u && same(hashPw(password, u.pw.salt).hash, u.pw.hash); }
+const TEMP_CH = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+export function adminResetPassword(uid) { // admin-issued one-time password; the old one stops working and every device is signed out
+  const db = load(), u = db.users[uid]; if (!u) return { ok: false, error: "No such account." };
+  let temp = ""; const b = crypto.randomBytes(12); for (let i = 0; i < 12; i++) temp += TEMP_CH[b[i] % TEMP_CH.length];
+  u.pw = hashPw(temp); u.sessions = []; save();
+  return { ok: true, temp, email: u.email };
+}
+export function changePassword(uid, current, next) {
+  const db = load(), u = db.users[uid]; if (!u) return { ok: false, error: "Sign in needed." };
+  if (!same(hashPw(current, u.pw.salt).hash, u.pw.hash)) return { ok: false, error: "Current password is wrong." };
+  if (typeof next !== "string" || next.length < 8) return { ok: false, error: "New password must be at least 8 characters." };
+  if (next.length > 200) return { ok: false, error: "Password is too long." };
+  u.pw = hashPw(next); save(); return { ok: true };
+}
 export function deleteUser(uid, password) {
   const db = load(), u = db.users[uid];
   if (!u) return { ok: false, error: "No such account." };
