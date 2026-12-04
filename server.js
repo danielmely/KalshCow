@@ -756,6 +756,19 @@ function deployNote() {
     dm.send(owner.uid, text, { from: "Deploys", quiet: true, long: true });
   } catch (e) { console.error("deploy note:", e.message || e); }
 }
+// Telegram: a short result message for the day that just ended (US Eastern), sent a minute after midnight to linked users who have it on.
+async function tgDaily() {
+  const D = 86400000, start = Math.floor((Date.now() - 5 * 3600000) / D) * D + 5 * 3600000;
+  for (const uid of tg.linkedUids()) {
+    try {
+      if (tg.status(uid).prefs.daily === false) continue;
+      const r = await reportFor({ uidOverride: uid, query: { from: start - D, to: start - 1, tz: 300, show: "both" }, headers: {} }), t = r.totals;
+      if (!t.trades) continue;
+      await tg.send(uid, "daily", `📊 Yesterday: ${t.pnl < 0 ? "-" : "+"}$${Math.abs(t.pnl).toFixed(2)} · ${t.trades} trades (${t.wins}W ${t.losses}L)`);
+    } catch {}
+  }
+}
+const tgDailyTimer = () => { const D = 86400000, n = Date.now(), nxt = Math.ceil((n - 5 * 3600000) / D) * D + 5 * 3600000 + 90000; const tm = setTimeout(() => { tgDaily().catch(() => {}); tgDailyTimer(); }, nxt - n); if (tm.unref) tm.unref(); };
 app.get("/api/me/mail", users.requireUser, (req, res) => { const a = dm.unread(req.uid), b = feed.unread(req.uid); res.json({ inbox: a, app: b, unread: a + b }); });
 app.get("/api/me/feed", users.requireUser, (req, res) => res.json({ unread: feed.unread(req.uid), msgs: feed.list(req.uid, 100) }));
 app.post("/api/me/feed/read", users.requireUser, (req, res) => res.json({ ok: true, marked: feed.markRead(req.uid) }));
@@ -911,7 +924,7 @@ async function reportFor(req) {
   const from = Number(req.query.from) || 0, to = Number(req.query.to) || Date.now() + 86400000, tz = Number(req.query.tz) || 0; // tz = minutes behind UTC, like Date.getTimezoneOffset()
   const day = (t) => new Date(t - tz * 60000).toISOString().slice(0, 10);
   const out = { from, to, generated: Date.now(), bots: [], totals: null, daily: [], trades: [] }, dmap = {};
-  const show = ["paper", "live", "both"].includes(req.query.show) ? req.query.show : "paper", uid = users.optUid(req);
+  const show = ["paper", "live", "both"].includes(req.query.show) ? req.query.show : "paper", uid = req.uidOverride || users.optUid(req);
   const sets = [];
   if (show !== "live") if (uid) for (const id of Object.keys(botmod.PRESETS)) sets.push({ id, label: botmod.PRESETS[id].label || id, coin: assetFor(id), t: readTrades(users.isOwner(uid) ? id : ppId(uid, id)) });
   if (show !== "paper" && uid && users.hasKalshiKey(uid)) {
@@ -1135,6 +1148,7 @@ if (process.argv[1]?.endsWith("server.js")) {
   setTimeout(startKeeper, 20000);
   setTimeout(alertLoop, 30000);
   setTimeout(deployNote, 15000);
+  tgDailyTimer();
   tg.poll();
   // Every day just after midnight (US Eastern, same day boundary as the P/L tiles) look for the new day's markets and add them to the year of history for all three coins.
   const midnightKeeper = () => { const D = 86400000, n = Date.now(), nxt = Math.ceil((n - 5 * 3600000) / D) * D + 5 * 3600000 + 60000; setTimeout(() => { try { hist.forceDeepCheck(); } catch {} keeper(); midnightKeeper(); }, Math.max(60000, nxt - n)); };

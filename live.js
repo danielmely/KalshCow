@@ -128,7 +128,7 @@ export function createLive({ api, tell = () => {}, getKeySet, botTickers = null,
               if (f2 > 0) { rec.filled = f2; rec.status = f2 < count ? "partial" : "filled"; rec.cost = Number.isFinite(a2) ? Math.round(f2 * (e.side === "yes" ? a2 : 1 - a2) * 100) : 0; rec.retried = true; }
             }
           } catch (er) { miss.err = String(er.message || er).slice(0, 80); }
-          rec.miss = miss;
+          rec.miss = miss; if (!rec.filled) { try { tell("miss", `⏭️ Missed ${e.side.toUpperCase()}: ` + (miss.now == null ? "no offers" : miss.now > limit ? `price moved +${miss.now - miss.saw}¢` : "offer too small")); } catch {} }
           ev(`Missed ${e.ticker}: saw ${miss.saw}¢, now ${miss.now ?? "none"}¢, limit ${limit}¢ · ${miss.why || miss.err || "unknown"}${miss.size != null ? ", size " + miss.size : ""}${miss.retry ? " · retry " + miss.retry : ""}.`);
         }
         held = Math.max(0, held - (rec.cost || 0));
@@ -166,6 +166,7 @@ export function createLive({ api, tell = () => {}, getKeySet, botTickers = null,
     if (snap.balance < 100) throw new Error("Kalshi balance is under $1.");
     if (!S.day || S.day.key !== dayKey(now())) S.day = { key: dayKey(now()), equity0: snap.equity }; // re-arming the same day keeps the day's starting point, so the loss limit cannot be reset by toggling
     S.stopNote = null; S.armed = true; ev(`Real bot ARMED on ${S.botIds.join(", ")}: up to $${S.perBetCap} a bet, stops at $${S.dailyLossLimit} down today.`);
+    try { tell("start", `▶️ Bot started · $${S.perBetCap}/bet · stops at -$${S.dailyLossLimit}`); } catch {}
   }
   async function kill() {
     disarm("kill switch"); S.stopNote = "kill"; save();
