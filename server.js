@@ -344,7 +344,7 @@ export const _setBtc = (o) => { btc = { ...btc, ...o }; }; // test hook
 const SAVED_FILE = path.join(process.env.DATA_DIR || "./data", "saved.json");
 export let saved = (() => { try { const j = JSON.parse(fs.readFileSync(SAVED_FILE, "utf8")); return Array.isArray(j) ? j : []; } catch { return []; } })();
 const saveSaved = () => { try { fs.mkdirSync(path.dirname(SAVED_FILE), { recursive: true }); fs.writeFileSync(SAVED_FILE, JSON.stringify(saved)); } catch {} };
-export const botIds = () => ["custom", ...Object.keys(botmod.PRESETS), ...saved.map((s) => s.id), ...Object.keys(bots).filter((k) => k.startsWith("c_"))];
+export const botIds = () => ["custom", ...Object.keys(botmod.PRESETS), ...saved.map((s) => s.id), ...Object.keys(bots).filter((k) => k.startsWith("c_") || k.startsWith("pp_"))];
 export const bots = {};
 const lives = new Map(); // userId -> that user's real-money controller (live.js)
 export function fanOut(botId, e) { for (const c of lives.values()) { if (c.state.armed && (c.state.botIds || [c.state.botId]).includes(botId)) c.onEntry(botId, e).catch(() => {}); } }
@@ -361,7 +361,8 @@ function readTrades(id) {
 }
 const NEWS_FILE = () => path.join(process.env.DATA_DIR || "./data", "newsblock.json");
 let newsGlobal = (() => { try { const j = JSON.parse(fs.readFileSync(NEWS_FILE(), "utf8")); return { on: !!j.on, scope: j.scope === "all" ? "all" : "us" }; } catch { return { on: false, scope: "us" }; } })();
-const mkBot = (id, state, uid) => (bots[id] = botmod.createBot({ canTrade: () => (botmod.PRESETS[id] ? null : cal.newsReason(uid && !users.isOwner(uid) ? users.getNewsBlock(uid) : newsGlobal)), recFor: (n) => strat.recommend(hist.getSamples(), { minutes: n, cat: hist.CATEGORY }), state, onTrade: (tr) => archiveTrade(id, tr), onChange: () => botmod.saveState(bots[id].state, id), onEntry: (e) => { fanOut(id, e); } }));
+const ppMeta = {}; // private paper copies of the preset bots: id -> preset key
+const mkBot = (id, state, uid) => (bots[id] = botmod.createBot({ canTrade: () => (botmod.PRESETS[ppMeta[id] || id] ? null : cal.newsReason(uid && !users.isOwner(uid) ? users.getNewsBlock(uid) : newsGlobal)), recFor: (n) => strat.recommend(hist.getSamples(), { minutes: n, cat: hist.CATEGORY }), state, onTrade: (tr) => archiveTrade(id, tr), onChange: () => botmod.saveState(bots[id].state, id), onEntry: (e) => { fanOut(id, e); } }));
 for (const id of ["custom", ...Object.keys(botmod.PRESETS)]) mkBot(id, botmod.loadState(id));
 for (const id of Object.keys(botmod.PRESETS)) { // one-time: save the trades the bot already holds into the never-trimmed archive
   try { const have = new Set(); try { for (const l of fs.readFileSync(path.join(REPORT_DIR(), id + ".ndjson"), "utf8").split("\n")) if (l) have.add(tkey(JSON.parse(l))); } catch {} for (const x of [...bots[id].state.trades].reverse()) if (!have.has(tkey(x))) archiveTrade(id, x); } catch {}
@@ -369,6 +370,13 @@ for (const id of Object.keys(botmod.PRESETS)) { // one-time: save the trades the
 const mkSaved = (m) => { const st = botmod.loadState(m.id); st.mode = "preset"; st.preset = null; st.cfg = botmod.cleanCfg(m.tester, {}); return mkBot(m.id, st, m.uid); }; // a saved bot always runs exactly what was saved
 for (const m of saved) mkSaved(m);
 // Everyone has their own private Custom paper bot and saved bots. The owner keeps the original "custom" bot and the saved bots made before accounts owned them (no uid).
+// Preset bots are shared signal engines (they also drive everyone's live bot), and only the owner sees them. Every other person gets a private paper copy of each preset: it starts empty and only collects data once they switch it on.
+const ppSafe = (uid) => String(uid).replace(/[^a-zA-Z0-9]/g, "").slice(0, 32);
+const ppId = (uid, key) => "pp_" + ppSafe(uid) + "_" + key;
+const ensurePreset = (uid, key) => { if (!botmod.PRESETS[key]) return null; if (users.isOwner(uid)) return key; const id = ppId(uid, key); if (!bots[id]) { ppMeta[id] = key; mkBot(id, botmod.loadState(id, key), uid); } return id; };
+const ppIdsFor = (uid) => Object.keys(bots).filter((k) => k.startsWith("pp_" + ppSafe(uid) + "_"));
+const anonBots = {}; const anonBot = (key) => anonBots[key] || (anonBots[key] = botmod.createBot({ recFor: () => null, state: botmod.newState(100, key), canTrade: () => null }));
+try { for (const f of fs.readdirSync(process.env.DATA_DIR || "./data")) { const m = /^bot-(pp_[a-zA-Z0-9]+_([a-zA-Z0-9]+))\.json$/.exec(f); if (m && botmod.PRESETS[m[2]] && !bots[m[1]]) { ppMeta[m[1]] = m[2]; mkBot(m[1], botmod.loadState(m[1], m[2]), null); } } } catch {} // bring back everyone's private preset copies after a restart
 const savedOwned = (m, uid) => !!uid && (m.uid ? m.uid === uid : users.isOwner(uid));
 const customIid = (uid) => (users.isOwner(uid) ? "custom" : "c_" + String(uid).replace(/[^a-zA-Z0-9]/g, "").slice(0, 32));
 const ensureCustom = (uid) => { const id = customIid(uid); if (!bots[id]) mkBot(id, botmod.loadState(id), uid); return id; };
@@ -410,7 +418,8 @@ export function currentCoinMarket(a, now = Date.now()) {
   const m = f.mk;
   return m && now - f.mkTs < 15000 && now - f.ts < 15000 && f.spot && m.close > now ? { ...m, spot: f.spot, vol: f.vol } : null;
 }
-const assetFor = (id) => botmod.assetOf(id) !== "BTC" ? botmod.assetOf(id) : ((saved.find((s) => s.id === id) || {}).tester || {}).coin || "BTC";
+const assetFor = (id0) => { const id = ppMeta[id0] || id0; return botmod.assetOf(id) !== "BTC" ? botmod.assetOf(id) : ((saved.find((s) => s.id === id) || {}).tester || {}).coin || "BTC"; };
+const assetForOld = (id) => botmod.assetOf(id) !== "BTC" ? botmod.assetOf(id) : ((saved.find((s) => s.id === id) || {}).tester || {}).coin || "BTC";
 async function botLoop() {
   for (;;) {
     try {
@@ -523,7 +532,7 @@ app.post("/api/me/newsblock", users.requireUser, (req, res) => {
   res.json(newsView(req.uid));
 });
 app.post("/api/me/ping", users.requireUser, (req, res) => res.json({ ok: true })); // heartbeat so the admin page can show who is online
-const paperRunning = (uid) => [customIid(uid), ...saved.filter((m) => savedOwned(m, uid)).map((m) => m.id)].some((id) => bots[id] && bots[id].state && bots[id].state.enabled);
+const paperRunning = (uid) => [customIid(uid), ...saved.filter((m) => savedOwned(m, uid)).map((m) => m.id), ...ppIdsFor(uid)].some((id) => bots[id] && bots[id].state && bots[id].state.enabled);
 const adminStatus = (uid, seen) => { // what the admin sees next to each user
   const ago = Date.now() - (seen || 0), liveOn = (() => { try { return !!liveFor(uid).state.armed; } catch { return false; } })();
   const paperOn = paperRunning(uid);
@@ -536,7 +545,7 @@ const botNames = (uid) => { const o = {}; for (const b of liveBots(uid)) o[b.id]
 const runningBots = (uid) => { // names of the bots this user has running: followed live bots (if armed) and their own paper bots that are switched on
   const nm = botNames(uid), out = { live: [], paper: [] };
   try { const st = liveFor(uid).state; if (st.armed) out.live = (st.botIds || []).map((id) => nm[id] || id); } catch {}
-  for (const id of [customIid(uid), ...saved.filter((m) => savedOwned(m, uid)).map((m) => m.id)]) if (bots[id] && bots[id].state && bots[id].state.enabled) out.paper.push(nm[id] || id);
+  for (const id of [customIid(uid), ...saved.filter((m) => savedOwned(m, uid)).map((m) => m.id), ...ppIdsFor(uid)]) if (bots[id] && bots[id].state && bots[id].state.enabled) out.paper.push(nm[id] || (ppMeta[id] && botmod.PRESETS[ppMeta[id]].label) || id);
   return out;
 };
 // Admin P&L counts only what the bot did: markets the real bot actually bought into (filled orders in its log) after the account was created.
@@ -572,6 +581,7 @@ app.post("/api/admin/delete", users.requireOwner, wrap(async (req, res) => {
   const r = users.adminDelete(uid); if (r.ok) chat.dropUser(uid); if (!r.ok) return res.status(400).json(r);
   lives.delete(uid);
   if (cid !== "custom") { delete bots[cid]; botmod.forgetState(cid); }
+  for (const id of ppIdsFor(uid)) { delete bots[id]; delete ppMeta[id]; botmod.forgetState(id); try { fs.rmSync(path.join(REPORT_DIR(), id + ".ndjson"), { force: true }); } catch {} }
   for (const id of mine) { const i = saved.findIndex((m) => m.id === id); if (i >= 0) saved.splice(i, 1); delete bots[id]; botmod.forgetState(id); }
   if (mine.length) saveSaved();
   try { fs.rmSync(path.join(LIVE_DIR(), uid + ".json"), { force: true }); } catch {}
@@ -604,7 +614,7 @@ app.get("/api/admin/user/:uid", users.requireOwner, wrap(async (req, res) => {
   const add = (r) => { if (r && r.t) rows.set([r.t, r.ticker, r.tier].join("|"), r); };
   try { for (const line of fs.readFileSync(LEDGER(), "utf8").split("\n")) { if (line) try { const r = JSON.parse(line); if (r.uid === uid) add(r); } catch {} } } catch {}
   for (const o of S.orders || []) add({ uid, ...o });
-  const paper = [customIid(uid), ...saved.filter((x) => savedOwned(x, uid)).map((x) => x.id)].filter((id) => bots[id]).map((id) => { const st = bots[id].state; return { id, label: nm[id] || id, enabled: !!st.enabled, startBalance: st.startBalance, cash: st.cash, realized: st.realized, openLots: (st.lots || []).length, trades: (st.trades || []).slice(0, 100), log: (st.log || []).slice(0, 40) }; });
+  const paper = [customIid(uid), ...saved.filter((x) => savedOwned(x, uid)).map((x) => x.id), ...ppIdsFor(uid)].filter((id) => bots[id]).map((id) => { const st = bots[id].state; return { id, label: nm[id] || (ppMeta[id] && botmod.PRESETS[ppMeta[id]].label) || id, enabled: !!st.enabled, startBalance: st.startBalance, cash: st.cash, realized: st.realized, openLots: (st.lots || []).length, trades: (st.trades || []).slice(0, 100), log: (st.log || []).slice(0, 40) }; });
   res.json({ ...row, tester: users.testerPw(uid), me: users.me(uid), live: { armed: !!S.armed, endAfter: !!S.endAfter, stopNote: S.stopNote || null, botIds: S.botIds || [], botNames: (S.botIds || []).map((id) => nm[id] || id), perBetCap: S.perBetCap, dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, events: (S.events || []).slice(0, 60) },
     orders: [...rows.values()].sort((a, b) => b.t - a.t).slice(0, 500), paper });
 }));
@@ -684,6 +694,7 @@ app.post("/api/auth/delete", users.requireUser, wrap(async (req, res) => {
   const cid = customIid(req.uid), mine = saved.filter((m) => m.uid === req.uid).map((m) => m.id); // erase this person's own paper bots and saved strategies with the account
   const r = users.deleteUser(req.uid, req.body && req.body.password); if (!r.ok) return res.status(401).json(r);
   if (cid !== "custom") { delete bots[cid]; botmod.forgetState(cid); }
+  for (const id of ppIdsFor(req.uid)) { delete bots[id]; delete ppMeta[id]; botmod.forgetState(id); try { fs.rmSync(path.join(REPORT_DIR(), id + ".ndjson"), { force: true }); } catch {} }
   for (const id of mine) { const i = saved.findIndex((m) => m.id === id); if (i >= 0) saved.splice(i, 1); delete bots[id]; botmod.forgetState(id); }
   if (mine.length) saveSaved();
   try { fs.rmSync(path.join(LIVE_DIR(), req.uid + ".json"), { force: true }); } catch {}
@@ -715,7 +726,7 @@ app.post("/api/backtest/import", express.json({ limit: "25mb" }), (req, res) => 
 const botFor = (req, write = false) => {
   const key = String((req.query && req.query.b) || (req.body && req.body.b) || "custom"), uid = users.optUid(req);
   if (key === "custom") return uid ? { id: key, iid: ensureCustom(uid), b: bots[ensureCustom(uid)] } : null;
-  if (botmod.PRESETS[key]) return write && !(uid && users.isOwner(uid)) ? null : { id: key, iid: key, b: bots[key] };
+  if (botmod.PRESETS[key]) { if (!uid) return write ? null : { id: key, iid: key, b: anonBot(key) }; const iid = ensurePreset(uid, key); return { id: key, iid, b: bots[iid] }; }
   const m = saved.find((x) => x.id === key);
   return m && bots[key] && savedOwned(m, uid) ? { id: key, iid: key, b: bots[key] } : null;
 };
@@ -727,7 +738,7 @@ app.get("/api/report", wrap(async (req, res) => {
   const out = { from, to, generated: Date.now(), bots: [], totals: null, daily: [], trades: [] }, dmap = {};
   const show = ["paper", "live", "both"].includes(req.query.show) ? req.query.show : "paper", uid = users.optUid(req);
   const sets = [];
-  if (show !== "live") for (const id of Object.keys(botmod.PRESETS)) sets.push({ id, label: botmod.PRESETS[id].label || id, coin: assetFor(id), t: readTrades(id) });
+  if (show !== "live") if (uid) for (const id of Object.keys(botmod.PRESETS)) sets.push({ id, label: botmod.PRESETS[id].label || id, coin: assetFor(id), t: readTrades(users.isOwner(uid) ? id : ppId(uid, id)) });
   if (show !== "paper" && uid && users.hasKalshiKey(uid)) {
     let rows = []; try { rows = await liveFor(uid).settled(); } catch {}
     const by = {}; for (const o of liveFor(uid).state.orders || []) if (o.filled > 0 && !by[o.ticker]) by[o.ticker] = o;
@@ -757,7 +768,7 @@ app.get("/api/report", wrap(async (req, res) => {
 app.get("/api/bots", (req, res) => {
   const uid = users.optUid(req), out = {};
   if (uid) { out.custom = botOut(bots[ensureCustom(uid)], customIid(uid)); out.custom.mine = true; out.custom.isOwner = users.isOwner(uid); }
-  for (const id of Object.keys(botmod.PRESETS)) out[id] = botOut(bots[id], id);
+  for (const id of Object.keys(botmod.PRESETS)) { out[id] = botOut(uid ? bots[ensurePreset(uid, id)] : anonBot(id), id); if (uid && !users.isOwner(uid)) out[id].mine = true; } // a person's own private copy: they can switch it on and change its settings
   for (const m of saved) if (savedOwned(m, uid)) { out[m.id] = botOut(bots[m.id], m.id); out[m.id].mine = true; }
   res.json(out);
 });

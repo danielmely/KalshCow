@@ -244,11 +244,11 @@ export function createBot({ recFor, onChange = () => {}, onEntry = () => {}, onT
   };
 }
 
-export function loadState(id = "custom") {
-  const key = PRESETS[id] ? id : "trend15";
+export function loadState(id = "custom", presetKey = null) {
+  const pk = presetKey && PRESETS[presetKey] ? presetKey : PRESETS[id] ? id : null, key = pk || "trend15";
   let S = newState(100, key);
   try { const j = JSON.parse(fs.readFileSync(FILE(id), "utf8")); if (j && j.v === 1) S = Object.assign(S, j); } catch {}
-  if (PRESETS[id]) { S.mode = "preset"; S.preset = id; S.cfg = cleanCfg({}, PRESETS[id].cfg); } // a preset bot always runs exactly its preset
+  if (pk) { S.mode = "preset"; S.preset = pk; S.cfg = cleanCfg({}, PRESETS[pk].cfg); } // a preset bot always runs exactly its preset
   return S;
 }
 const pending = {};
