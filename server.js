@@ -574,7 +574,7 @@ app.get("/api/admin/orders", users.requireOwner, (req, res) => { // all live ord
 });
 import * as chat from "./chat.js";
 chat.mount(app, users, wrap);
-app.post("/api/admin/tester", users.requireOwner, (req, res) => { const b = req.body || {}; if (String(b.uid) === req.uid) return res.status(400).json({ error: "Not for your own account." }); res.json({ ok: users.setTesterView(String(b.uid), !!b.on) }); });
+app.post("/api/admin/tester", users.requireOwner, (req, res) => { const b = req.body || {}; if (b.all) { let n = 0; for (const m of users.userList()) if (m.uid !== req.uid && users.setTesterView(m.uid, !!b.on)) n++; return res.json({ ok: true, count: n }); } if (String(b.uid) === req.uid) return res.status(400).json({ error: "Not for your own account." }); res.json({ ok: users.setTesterView(String(b.uid), !!b.on) }); });
 app.post("/api/admin/resetpw", users.requireOwner, (req, res) => {
   const uid = String(req.body && req.body.uid || ""); if (uid === req.uid) return res.status(400).json({ error: "Use Change password on your Account page for your own login." });
   const r = users.adminResetPassword(uid); if (!r.ok) return res.status(400).json(r);
