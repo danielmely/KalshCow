@@ -1,34 +1,56 @@
 <h1>Privacy Policy</h1>
 <p class="d">Last updated: {{DATE}}</p>
-<p>This explains what {{COMPANY}} ("we") collects when you use KashCow and what we do with it.</p>
+<p>This explains what {{COMPANY}} ("we", "us") collects when you use KashCow, why, who sees it, and the choices you have. <b>We do not sell your personal information and we do not use it for advertising or tracking across other apps and sites.</b></p>
+
 <h2>What we collect</h2>
 <ul>
-<li><b>Account:</b> your email, a salted hash of your password (we cannot read your password), and sign-in session tokens.</li>
-<li><b>Account activity (visible to the app owner):</b> the owner can see, for each account, the email, whether you are online, your Kalshi balance, your win/loss and trade counts and your total profit/loss, so the service can be run and supported. Your private key is never visible to anyone.</li>
-<li><b>LIVE bot:</b> if you connect Kalshi, your API Key ID and your private key, which we store <b>encrypted</b>. The private key is never shown again or written to logs and is used only to sign your own orders. We also store your bot settings, safety limits, and a log of the bot's orders and results.</li>
-<li><b>Subscription:</b> whether and until when you are subscribed, and an identifier from our payment provider. We do not receive or store your card number.</li>
-<li><b>On your device:</b> app settings (such as theme and view choices) and your sign-in token are stored in your device's browser storage.</li>
-<li><b>Technical:</b> basic server logs and your IP address, used to run the service and limit sign-in attempts.</li>
+<li><b>Account:</b> your email, a salted one-way hash of your password (we cannot read it), sign-in session tokens, and, if you use Sign in with Apple, Apple's account identifier and the email Apple gives us (which may be a private relay address).</li>
+<li><b>Kalshi connection (LIVE bot):</b> if you connect Kalshi, your API Key ID and private key, stored <b>encrypted</b>. The private key is never shown again, never written to logs, and is used only to sign your own requests. We also store your bot settings and safety limits, and a log of the bot's orders, fills and results. While the bot runs we read your Kalshi balance and positions.</li>
+<li><b>Paper trading:</b> your paper bots, their settings, pretend balances, trades and reports. Each user's paper data is private to that user.</li>
+<li><b>Chat and leaderboard:</b> the chat name you pick and the messages you post (shown to other users). If you opt in to the leaderboard, your chat name and your real-money week, month and all-time profit/loss, trade count and win rate are shown to other users. Chat messages are kept only for a limited recent history. Reports of abusive messages are kept so we can act on them.</li>
+<li><b>Subscription:</b> whether and until when you are subscribed, and an identifier from the payment provider. We never receive or store your card number.</li>
+<li><b>Onboarding:</b> which Getting-started steps you have done, kept on your device.</li>
+<li><b>On your device:</b> settings (theme, view choices, bot controls), cached data to make the app load faster, and your sign-in token, stored in your device's browser storage or app cache.</li>
+<li><b>Technical:</b> basic server logs and your IP address, used to run the service, stop abuse and limit sign-in attempts.</li>
 </ul>
-<h2>What we do with it</h2>
-<p>We use it to run your account, place the orders you ask for, process your subscription, keep the service secure and fix problems. <b>We do not sell your personal information</b> and we do not use it for advertising.</p>
-<h2>Who else sees it</h2>
+
+<h2>What the administrator can see</h2>
+<p>To run and support the service, the app owner can see for each account: the email or chat name, whether you are online, your Kalshi balance, trade, win and loss counts, your profit/loss, bot status and logs, and your paper bots. The administrator cannot see your Kalshi private key or Apple credentials.</p>
+<p><b>Closed-test accounts only:</b> if you were invited to the closed test, the administrator can also view the password you chose, so they can help you sign in. It is stored encrypted, only for the test, and is deleted when the test setting is turned off. It never applies to Sign in with Apple. Outside the test, passwords are stored only as a one-way hash that nobody can read.</p>
+
+<h2>How we use it</h2>
+<p>To run your account, place the orders you ask for, run your paper bots, show chat and the leaderboard, process your subscription, keep the service secure, prevent abuse, fix problems and meet legal duties.</p>
+
+<h2>Who else receives it</h2>
 <ul>
-<li><b>Kalshi:</b> receives the orders and requests your bot sends from your account.</li>
-<li><b>Payment provider:</b> processes subscription payments under its own privacy policy.</li>
-<li><b>Hosting:</b> our hosting provider stores the data on our behalf.</li>
-<li><b>Legal:</b> we may disclose information if required by law.</li>
+<li><b>Kalshi:</b> receives the orders and requests your bot sends from your account, under Kalshi's own privacy policy.</li>
+<li><b>Payment provider (and Apple, if you pay through the App Store):</b> process subscription payments under their own policies.</li>
+<li><b>Apple:</b> if you use Sign in with Apple.</li>
+<li><b>Hosting provider:</b> stores our data and runs our servers on our behalf.</li>
+<li><b>Other users:</b> only what you choose to post in chat or share on the leaderboard.</li>
+<li><b>Legal and safety:</b> we may disclose information if the law requires it or to protect users and the service.</li>
 </ul>
-<h2>Your choices</h2>
+<p>We do not sell or rent your data.</p>
+
+<h2>How long we keep it</h2>
+<p>We keep your account data while your account is open. When you delete your account, we erase your account, stored Kalshi key, bot settings, paper bots and reports, and leaderboard entry. Backups and legal or billing records may remain for a short period where the law requires. Your recent chat messages may be removed or left under a generic name.</p>
+
+<h2>Your choices and rights</h2>
 <ul>
 <li><b>Disconnect Kalshi</b> any time in Account. This stops the bot and removes your stored key.</li>
-<li><b>Delete your account</b> in Account. This permanently erases your account, saved key and bot settings. Cancel your subscription separately in Account → Manage or cancel subscription.</li>
-<li>Questions or requests: {{EMAIL}}.</li>
+<li><b>Leave the leaderboard</b> any time from the Leaderboard screen.</li>
+<li><b>Delete your account</b> in Account. This permanently erases your data as described above. Cancel any subscription separately in Account (or in your Apple subscriptions if you paid through Apple).</li>
+<li><b>Ask us</b> for a copy of your data, a correction, or deletion at {{EMAIL}}. Depending on where you live (for example California or the EU/UK), you may have additional legal rights, which we will honor. We will not treat you worse for using them.</li>
 </ul>
+
 <h2>Security</h2>
-<p>We use encryption for stored keys and hashed passwords. No system is perfectly secure, so use an API key made only for this app and revoke it on Kalshi if you ever suspect a problem.</p>
-<p>Invited testers only: if you agreed to be part of the closed test, the administrator can view the password you sign in with, so they can help you log in. It is stored encrypted, only for the test, and deleted when the test setting is turned off. Everyone else's password is stored only as a one-way hash and cannot be read by anyone.</p>
+<p>Stored keys are encrypted, passwords are hashed, connections use HTTPS, and sign-in attempts are rate limited. No system is perfectly secure, so use an API key made only for this App and revoke it on Kalshi if you ever suspect a problem. If we learn of a breach affecting you, we will tell you as the law requires.</p>
+
 <h2>Children</h2>
-<p>The App is for adults and is not directed to children under 18.</p>
-<h2>Changes</h2>
-<p>We may update this policy and will change the date above when we do.</p>
+<p>The App is for adults 18 and over and is not directed to children. We do not knowingly collect data from anyone under 18. If you believe a child has an account, contact {{EMAIL}} and we will delete it.</p>
+
+<h2>Where data is processed</h2>
+<p>Our servers and providers may be located in the United States or other countries, so your information may be processed outside where you live.</p>
+
+<h2>Changes and contact</h2>
+<p>We may update this policy and will change the date above when we do, and tell you in the App for material changes. Questions or requests: {{EMAIL}}.</p>
