@@ -6,7 +6,7 @@ import path from "path";
 export const HARD = { perBetCap: 25, dailyLossLimit: 100, maxOpen: 100 }; // ceilings no setting can exceed
 const FILE = () => path.join(process.env.DATA_DIR || "./data", "live.json");
 const dayKey = (now) => new Date(now - 5 * 3600 * 1000).toISOString().slice(0, 10); // US Eastern (standard time) calendar day
-const fresh = () => ({ v: 1, armed: false, botId: null, perBetCap: 2, dailyLossLimit: 5, maxOpen: 10, day: null, orders: [], events: [] });
+const fresh = () => ({ v: 1, armed: false, botId: null, botIds: [], perBetCap: 2, dailyLossLimit: 5, maxOpen: 10, day: null, orders: [], events: [] });
 // Profit/loss: Kalshi's own locked-in result per market (it already accounts for contracts sold before settlement), minus fees, dated by the market's last update.
 // Periods run to now, in US Eastern (standard-time) days: Day = today, 7D/30D/Year = rolling windows.
 export function sumPnl(positions, nowMs) {
@@ -31,6 +31,8 @@ const cents = (x) => Math.round(Number(x) * 100);
 
 export function createLive({ api, getKeySet, entitled = () => true, newsBlocked = () => null, state = loadLive(), persist = (s) => { try { fs.mkdirSync(path.dirname(FILE()), { recursive: true }); fs.writeFileSync(FILE(), JSON.stringify(s)); } catch {} }, now = () => Date.now() }) {
   const S = state;
+  if (!Array.isArray(S.botIds)) S.botIds = S.botId ? [S.botId] : []; // older saved state followed a single bot
+  const MAX_BOTS = 3;
   const save = () => persist(S);
   const ev = (msg) => { S.events.unshift({ t: now(), msg }); S.events.length = Math.min(S.events.length, 60); save(); };
   let snapCache = null; // {t, snap}: reads are cached so page refreshes never hammer Kalshi (rate limit 429)
@@ -52,7 +54,7 @@ export function createLive({ api, getKeySet, entitled = () => true, newsBlocked 
   }
   function disarm(why) { if (S.armed) { S.armed = false; ev("Real bot switched OFF: " + why); } else save(); }
   async function onEntry(botId, e) { // e: {ticker, side, ask, tier, close}
-    if (!S.armed || S.botId !== botId) return { skipped: "not armed for this bot" };
+    if (!S.armed || !S.botIds.includes(botId)) return { skipped: "not armed for this bot" };
     const nb = newsBlocked(); if (nb) { if (S.newsNote !== nb) { S.newsNote = nb; ev("Skipped: " + nb + "."); } return { skipped: "news day" }; }
     if (!entitled()) return disarm("your subscription is not active"), { skipped: "no subscription" };
     try {
@@ -67,7 +69,9 @@ export function createLive({ api, getKeySet, entitled = () => true, newsBlocked 
       // Kalshi retired POST /portfolio/orders (HTTP 410). V2 quotes everything on the YES leg: buying YES = a "bid" at the YES price; buying NO at n cents = an "ask" (sell YES) at 100-n cents.
       const yesPrice = e.side === "yes" ? limit : 100 - limit;
       const body = { ticker: e.ticker, client_order_id: `kc_${e.ticker}_${e.tier}`.slice(0, 64), side: e.side === "yes" ? "bid" : "ask", count: String(count), price: (yesPrice / 100).toFixed(2), time_in_force: "immediate_or_cancel", self_trade_prevention_type: "taker_at_cross" };
-      const rec = { t: now(), ticker: e.ticker, side: e.side, tier: e.tier, wanted: count, limit };
+      const opp = S.orders.find((o) => o.ticker === e.ticker && o.bot && o.bot !== botId && o.side !== e.side && o.filled > 0);
+      if (opp) { ev(`Skipped ${e.ticker}: ${opp.bot} already bought ${opp.side.toUpperCase()} here, so ${botId} will not buy the other side.`); return { skipped: "other side held" }; }
+      const rec = { t: now(), bot: botId, ticker: e.ticker, side: e.side, tier: e.tier, wanted: count, limit };
       S.orders.unshift(rec); S.orders.length = Math.min(S.orders.length, 100);
       try {
         const o = (await api.post("/portfolio/events/orders", body)) || {};
@@ -86,7 +90,10 @@ export function createLive({ api, getKeySet, entitled = () => true, newsBlocked 
   }
   function config(c) {
     if (S.armed) throw new Error("Switch the real bot off before changing settings.");
-    if (c.botId !== undefined) S.botId = c.botId || null;
+    if (c.botIds !== undefined || c.botId !== undefined) { // follow up to 3 bots at once; they share the same per-bet, daily-loss and open-money limits
+      const list = Array.isArray(c.botIds) ? c.botIds : c.botId ? [c.botId] : [];
+      S.botIds = [...new Set(list.map(String).filter(Boolean))].slice(0, MAX_BOTS); S.botId = S.botIds[0] || null;
+    }
     if (c.perBetCap !== undefined) S.perBetCap = clamp(c.perBetCap, 1, HARD.perBetCap, S.perBetCap);
     if (c.dailyLossLimit !== undefined) S.dailyLossLimit = clamp(c.dailyLossLimit, 1, HARD.dailyLossLimit, S.dailyLossLimit);
     if (c.maxOpen !== undefined) S.maxOpen = clamp(c.maxOpen, 1, HARD.maxOpen, S.maxOpen);
@@ -94,13 +101,13 @@ export function createLive({ api, getKeySet, entitled = () => true, newsBlocked 
   }
   async function arm(confirm) {
     if (confirm !== "GO LIVE") throw new Error('Type GO LIVE to confirm.');
-    if (!S.botId) throw new Error("Choose which bot to follow first.");
+    if (!S.botIds.length) throw new Error("Choose which bot to follow first.");
     if (!entitled()) throw new Error("An active subscription is needed to go live.");
     if (!getKeySet()) throw new Error("No Kalshi key is set on the server.");
     const snap = await snapshot(); // proves the key works and starts today's loss tracking from here
     if (snap.balance < 100) throw new Error("Kalshi balance is under $1.");
     if (!S.day || S.day.key !== dayKey(now())) S.day = { key: dayKey(now()), equity0: snap.equity }; // re-arming the same day keeps the day's starting point, so the loss limit cannot be reset by toggling
-    S.armed = true; ev(`Real bot ARMED on ${S.botId}: up to $${S.perBetCap} a bet, stops at $${S.dailyLossLimit} down today.`);
+    S.armed = true; ev(`Real bot ARMED on ${S.botIds.join(", ")}: up to $${S.perBetCap} a bet, stops at $${S.dailyLossLimit} down today.`);
   }
   async function kill() {
     disarm("kill switch");
@@ -122,7 +129,7 @@ export function createLive({ api, getKeySet, entitled = () => true, newsBlocked 
     return { cancelled, closed, failed, err };
   }
   async function view() {
-    const o = { armed: S.armed, botId: S.botId, perBetCap: S.perBetCap, dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, hard: HARD, keySet: !!getKeySet(), orders: S.orders.slice(0, 20), events: S.events.slice(0, 60), balance: null, openCost: null, todayPnl: null };
+    const o = { armed: S.armed, botId: S.botId, botIds: S.botIds, perBetCap: S.perBetCap, dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, hard: HARD, keySet: !!getKeySet(), orders: S.orders.slice(0, 20), events: S.events.slice(0, 60), balance: null, openCost: null, todayPnl: null };
     if (o.keySet) try { const { snap, stale } = await cachedSnapshot(); if (stale) o.stale = true; o.balance = snap.balance / 100; o.openCost = snap.open / 100; if (S.day && S.day.key === dayKey(now())) o.todayPnl = (snap.equity - S.day.equity0) / 100; } catch (e) { o.error = String(e.message || e).slice(0, 140); }
     return o;
   }

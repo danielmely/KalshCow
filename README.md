@@ -136,3 +136,7 @@ Settings has a **Don't trade on high-impact news days** switch (off by default) 
 ## Ethereum and Solana history (kept like Bitcoin's)
 
 After Bitcoin's history has loaded, a background keeper gives ETH and SOL the same data Bitcoin has: every settled 15-minute market of the last 60 days, plus a year of sampled markets (12 a day), each with its price path and Coinbase minute prices for the distance-to-target strategies. It is downloaded once and saved in `DATA_DIR` (`deep-ETH.json`, `deep-SOL.json`), so restarts and redeploys never download it again. Every hour the keeper adds markets that settled since the last check (a few requests); once a day it adds the new days to the year. One coin at a time, paced to stay inside Kalshi's rate limits. `GET /api/backtest/history?coin=ETH` shows progress under `keeper`. Bitcoin itself is unchanged: its 60 days are downloaded at start and held in memory (unless `HISTORY_PERSIST=1`), its year is saved in `deep.json`.
+
+## Following several bots live
+
+The LIVE bot can follow up to 3 bots at once (`botIds` in `/api/live/config`; the old single `botId` still works and saved state migrates). All followed bots share one set of limits: per-bet cap, daily loss limit and max open. If two followed bots would take opposite sides of the same market, the second is skipped so the account is never hedged into a sure loss. Each order records which bot it came from.

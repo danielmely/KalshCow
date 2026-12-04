@@ -318,7 +318,7 @@ const saveSaved = () => { try { fs.mkdirSync(path.dirname(SAVED_FILE), { recursi
 export const botIds = () => ["custom", ...Object.keys(botmod.PRESETS), ...saved.map((s) => s.id), ...Object.keys(bots).filter((k) => k.startsWith("c_"))];
 export const bots = {};
 const lives = new Map(); // userId -> that user's real-money controller (live.js)
-export function fanOut(botId, e) { for (const c of lives.values()) { if (c.state.armed && c.state.botId === botId) c.onEntry(botId, e).catch(() => {}); } }
+export function fanOut(botId, e) { for (const c of lives.values()) { if (c.state.armed && (c.state.botIds || [c.state.botId]).includes(botId)) c.onEntry(botId, e).catch(() => {}); } }
 // Every closed preset trade is also appended to a file that is never trimmed, so Reports can cover any length of time (the live state keeps only the latest 500).
 const REPORT_DIR = () => path.join(process.env.DATA_DIR || "./data", "reports");
 const tkey = (x) => [x.t, x.ticker, x.part, x.side, x.contracts].join("|");
@@ -475,14 +475,14 @@ app.get("/api/me/balance", users.requireUser, wrap(async (req, res) => { // live
   if (!users.hasKalshiKey(req.uid)) return res.json({ connected: false, botId: null, balance: 0 });
   const c = liveFor(req.uid), v = await c.view();
   let p = null; try { p = await c.pnl(); } catch (e) { p = null; }
-  res.json({ connected: true, botId: v.botId || null, armed: !!v.armed, balance: v.balance, stale: !!v.stale, error: v.error || null, pnl: p });
+  res.json({ connected: true, botId: v.botId || null, botIds: v.botIds || [], armed: !!v.armed, balance: v.balance, stale: !!v.stale, error: v.error || null, pnl: p });
 }));
-app.post("/api/live/config", users.requireUser, wrap((req, res) => { const b = req.body || {}; if (b.botId && !followable(req.uid, b.botId)) throw new Error("Pick one of the bots in the list."); liveFor(req.uid).config(b); res.json({ ok: true }); }));
+app.post("/api/live/config", users.requireUser, wrap((req, res) => { const b = req.body || {}; for (const id of [...(Array.isArray(b.botIds) ? b.botIds : []), ...(b.botId ? [b.botId] : [])]) if (id && !followable(req.uid, id)) throw new Error("Pick only bots from the list."); liveFor(req.uid).config(b); res.json({ ok: true }); }));
 app.post("/api/live/arm", users.requireUser, wrap(async (req, res) => {
   const c = liveFor(req.uid);
   if (req.body && req.body.armed === false) { c.disarm("switched off by you"); return res.json({ ok: true }); }
   await c.arm(req.body && req.body.confirm);
-  const b = bots[c.state.botId]; if (b && !b.state.enabled) { b.setEnabled(true); botmod.saveState(b.state, c.state.botId); } // the preset must be running to signal buys
+  for (const id of c.state.botIds) { const b = bots[id]; if (b && !b.state.enabled) { b.setEnabled(true); botmod.saveState(b.state, id); } } // each followed preset must be running to signal buys
   res.json({ ok: true });
 }));
 app.post("/api/live/kill", users.requireUser, wrap(async (req, res) => res.json({ ok: true, ...(await liveFor(req.uid).kill()) })));
