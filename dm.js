@@ -1,0 +1,18 @@
+// Direct messages from the admin to a user (one way). Stored in DATA_DIR/dm.json: { uid: [{ id, t, text, read }] }.
+import fs from "fs";
+import path from "path";
+const FILE = () => path.join(process.env.DATA_DIR || "./data", "dm.json");
+let db = null;
+const load = () => { if (db) return db; try { db = JSON.parse(fs.readFileSync(FILE(), "utf8")) || {}; } catch { db = {}; } return db; };
+const save = () => { try { fs.mkdirSync(path.dirname(FILE()), { recursive: true }); fs.writeFileSync(FILE(), JSON.stringify(db)); } catch {} };
+export function send(uid, text) {
+  text = String(text || "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, "").trim().slice(0, 600);
+  if (!text) return { ok: false, error: "Type a message first." };
+  const d = load(), l = d[uid] || (d[uid] = []), id = (l.length ? l[l.length - 1].id : 0) + 1;
+  l.push({ id, t: Date.now(), text, read: false }); if (l.length > 100) l.splice(0, l.length - 100); save();
+  return { ok: true, id };
+}
+export const list = (uid, n = 30) => (load()[uid] || []).slice(-n).reverse();
+export const unread = (uid) => (load()[uid] || []).filter((m) => !m.read).length;
+export function markRead(uid) { const l = load()[uid]; if (!l) return 0; let n = 0; for (const m of l) if (!m.read) { m.read = true; n++; } if (n) save(); return n; }
+export function drop(uid) { const d = load(); if (d[uid]) { delete d[uid]; save(); } }

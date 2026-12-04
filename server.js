@@ -614,8 +614,8 @@ function botOnlyPnl(uid, created, rows) {
   out.pnl = Math.round(out.pnl * 100) / 100; return out;
 }
 const adminRow = async (m) => {
-  const row = { tester: !!m.tester, bots: runningBots(m.uid), uid: m.uid, email: m.email, nick: m.nick, status: adminStatus(m.uid, m.lastSeen).key, liveOn: adminStatus(m.uid, m.lastSeen).liveOn, paperOn: adminStatus(m.uid, m.lastSeen).paperOn, lastSeen: m.lastSeen || null, joined: m.created, connected: m.hasKey, sub: users.subInfo(m.uid), subKey: (() => { const i = users.subInfo(m.uid) || {}; return i.comped ? "free" : i.subscribed ? "sub" : "none"; })(), balance: null, wins: 0, losses: 0, trades: 0, pnl: 0 };
-  if (!m.hasKey) return row;
+  const row = { tester: !!m.tester, banned: !!m.banned, rtt: ((speedCache.get(m.uid) || {}).v || {}).rttMs ?? null, bots: runningBots(m.uid), uid: m.uid, email: m.email, nick: m.nick, status: adminStatus(m.uid, m.lastSeen).key, liveOn: adminStatus(m.uid, m.lastSeen).liveOn, paperOn: adminStatus(m.uid, m.lastSeen).paperOn, lastSeen: m.lastSeen || null, joined: m.created, connected: m.hasKey, sub: users.subInfo(m.uid), subKey: (() => { const i = users.subInfo(m.uid) || {}; return i.comped ? "free" : i.subscribed ? "sub" : "none"; })(), balance: null, wins: 0, losses: 0, trades: 0, pnl: 0 };
+  if (!m.hasKey || m.banned) return row;
   try { const c = liveFor(m.uid), [v, p] = await Promise.all([c.view(), c.pnl(120000).catch(() => null)]); row.balance = v.balance ?? null; row.armed = !!v.armed; if (p) { const b = botOnlyPnl(m.uid, m.created, await c.settled().catch(() => [])); row.wins = b.wins; row.losses = b.losses; row.trades = b.n; row.pnl = b.pnl; } } catch (e) { row.error = String(e.message || e).slice(0, 80); }
   return row;
 };
@@ -628,7 +628,7 @@ app.post("/api/admin/delete", users.requireOwner, wrap(async (req, res) => {
   if (uid === req.uid) return res.status(400).json({ error: "You cannot delete your own account here." });
   if (c) { try { await c.kill(); } catch {} } // stop their real bot and close its positions first
   const cid = customIid(uid), mine = saved.filter((m) => m.uid === uid).map((m) => m.id);
-  const r = users.adminDelete(uid); if (r.ok) chat.dropUser(uid); if (!r.ok) return res.status(400).json(r);
+  const r = users.adminDelete(uid); if (r.ok) { chat.dropUser(uid); dm.drop(uid); } if (!r.ok) return res.status(400).json(r);
   lives.delete(uid);
   if (cid !== "custom") { delete bots[cid]; botmod.forgetState(cid); }
   for (const id of ppIdsFor(uid)) { delete bots[id]; delete ppMeta[id]; botmod.forgetState(id); try { fs.rmSync(path.join(REPORT_DIR(), id + ".ndjson"), { force: true }); } catch {} }
@@ -648,6 +648,7 @@ app.get("/api/admin/orders", users.requireOwner, (req, res) => { // all live ord
   res.set({ "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="kashsniper-live-orders.csv"' }); res.send(out.join("\n") + "\n");
 });
 import * as chat from "./chat.js";
+import * as dm from "./dm.js";
 chat.mount(app, users, wrap);
 app.post("/api/admin/tester", users.requireOwner, (req, res) => { const b = req.body || {}; if (b.all) { let n = 0; for (const m of users.userList()) if (m.uid !== req.uid && users.setTesterView(m.uid, !!b.on)) n++; return res.json({ ok: true, count: n }); } if (String(b.uid) === req.uid) return res.status(400).json({ error: "Not for your own account." }); res.json({ ok: users.setTesterView(String(b.uid), !!b.on) }); });
 app.post("/api/admin/resetpw", users.requireOwner, (req, res) => {
@@ -672,6 +673,26 @@ async function speedFor(uid) {
   if (v.connected) { const key = users.getKalshiKey(uid); const r = key ? await pingKalshi(key, 3) : { ms: [], error: "no key" }; if (r.ms.length) { v.rttMs = median(r.ms); v.minMs = Math.min(...r.ms); } if (r.error) v.error = r.error; }
   speedCache.set(uid, { t: Date.now(), v }); return v;
 }
+// Admin alerts: once a minute every connected, active account is checked (the same measurement as the Speed card) and problems are listed for the admin.
+const alertsNow = new Map(), slowStreak = new Map();
+async function alertLoop() {
+  for (;;) {
+    try {
+      const seen = new Set();
+      for (const m of users.userList()) {
+        if (!m.hasKey || m.banned) continue;
+        const v = await speedFor(m.uid).catch(() => null); if (!v) continue;
+        const add = (kind, text) => { const k = m.uid + "|" + kind; seen.add(k); if (!alertsNow.has(k)) alertsNow.set(k, { uid: m.uid, email: m.email, nick: m.nick || "", kind, text, since: Date.now() }); else alertsNow.get(k).text = text; };
+        if (v.error && !v.rttMs) add("key", "Kalshi connection problem: " + v.error);
+        const sl = v.rttMs != null && v.rttMs > 700; slowStreak.set(m.uid, sl ? (slowStreak.get(m.uid) || 0) + 1 : 0);
+        if (slowStreak.get(m.uid) >= 2) add("slow", "Slow connection to Kalshi: " + Math.round(v.rttMs) + " ms");
+      }
+      for (const k of [...alertsNow.keys()]) if (!seen.has(k)) alertsNow.delete(k);
+    } catch (e) { console.error("alerts:", e.message || e); }
+    await new Promise((r) => setTimeout(r, 60000));
+  }
+}
+app.get("/api/admin/alerts", users.requireOwner, (_req, res) => res.json({ at: Date.now(), alerts: [...alertsNow.values()].sort((a, b) => a.since - b.since) }));
 app.post("/api/admin/speedcheck", users.requireOwner, wrap(async (req, res) => {
   const time = async (f) => { const t = Date.now(); try { await f(); return Date.now() - t; } catch { return null; } };
   const kal = [], cbs = [], now = Date.now();
@@ -694,9 +715,24 @@ app.get("/api/admin/user/:uid", users.requireOwner, wrap(async (req, res) => {
   try { for (const line of fs.readFileSync(LEDGER(), "utf8").split("\n")) { if (line) try { const r = JSON.parse(line); if (r.uid === uid) add(r); } catch {} } } catch {}
   for (const o of S.orders || []) add({ uid, ...o });
   const paper = [customIid(uid), ...saved.filter((x) => savedOwned(x, uid)).map((x) => x.id), ...ppIdsFor(uid)].filter((id) => bots[id]).map((id) => { const st = bots[id].state; return { id, label: nm[id] || (ppMeta[id] && botmod.PRESETS[ppMeta[id]].label) || id, enabled: !!st.enabled, startBalance: st.startBalance, cash: st.cash, realized: st.realized, openLots: (st.lots || []).length, trades: (st.trades || []).slice(0, 100), log: (st.log || []).slice(0, 40) }; });
-  res.json({ ...row, speed: await speedFor(uid), tester: users.testerPw(uid), me: users.me(uid), live: { armed: !!S.armed, endAfter: !!S.endAfter, stopNote: S.stopNote || null, botIds: S.botIds || [], botNames: (S.botIds || []).map((id) => nm[id] || id), perBetCap: S.perBetCap, dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, events: (S.events || []).slice(0, 60) },
+  res.json({ ...row, dms: dm.list(uid, 10), speed: await speedFor(uid), tester: users.testerPw(uid), me: users.me(uid), live: { armed: !!S.armed, endAfter: !!S.endAfter, stopNote: S.stopNote || null, botIds: S.botIds || [], botNames: (S.botIds || []).map((id) => nm[id] || id), perBetCap: S.perBetCap, dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, events: (S.events || []).slice(0, 60) },
     orders: [...rows.values()].sort((a, b) => b.t - a.t).slice(0, 500), paper });
 }));
+app.post("/api/admin/ban", users.requireOwner, wrap(async (req, res) => {
+  const b = req.body || {}, uid = String(b.uid || ""), on = !!b.on, r = users.setBanned(uid, on);
+  if (!r.ok) return res.status(400).json(r);
+  if (on) { // stop everything the account is doing; nothing is deleted
+    try { await liveFor(uid).disarm("account suspended by the admin"); } catch {}
+    for (const id of [customIid(uid), ...saved.filter((x) => savedOwned(x, uid)).map((x) => x.id), ...ppIdsFor(uid)]) { try { if (bots[id]) { bots[id].setEnabled(false); botmod.saveState(bots[id].state, id); } } catch {} }
+  }
+  res.json(r);
+}));
+app.post("/api/admin/dm", users.requireOwner, (req, res) => {
+  const b = req.body || {}, uid = String(b.uid || ""); if (!users.userList().some((u) => u.uid === uid)) return res.status(404).json({ error: "No such user." });
+  const r = dm.send(uid, b.text); if (!r.ok) return res.status(400).json(r); res.json({ ok: true, dms: dm.list(uid, 10) });
+});
+app.get("/api/me/inbox", users.requireUser, (req, res) => res.json({ unread: dm.unread(req.uid), msgs: dm.list(req.uid, 30) }));
+app.post("/api/me/inbox/read", users.requireUser, (req, res) => res.json({ ok: true, marked: dm.markRead(req.uid) }));
 app.post("/api/admin/nick", users.requireOwner, (req, res) => { const b = req.body || {}; if (!users.setNick(String(b.uid || ""), b.nick)) return res.status(404).json({ error: "No such user." }); res.json({ ok: true }); });
 app.get("/api/me/balance", users.requireUser, wrap(async (req, res) => { // live balance + settled P&L for the menu; $0 until a Kalshi key is connected
   if (!users.hasKalshiKey(req.uid)) return res.json({ connected: false, botId: null, balance: 0, owner: users.isOwner(req.uid), live: false, paper: paperRunning(req.uid) });
@@ -777,6 +813,7 @@ app.post("/api/auth/delete", users.requireUser, wrap(async (req, res) => {
   for (const id of mine) { const i = saved.findIndex((m) => m.id === id); if (i >= 0) saved.splice(i, 1); delete bots[id]; botmod.forgetState(id); }
   if (mine.length) saveSaved();
   try { fs.rmSync(path.join(LIVE_DIR(), req.uid + ".json"), { force: true }); } catch {}
+  dm.drop(req.uid);
   res.json({ ok: true });
 }));
 // Connect / disconnect the user's own Kalshi API key. The key is tested against Kalshi first, stored encrypted, and never returned.
@@ -889,6 +926,12 @@ app.post("/api/saved", mySaved, (req, res) => {
   res.json({ id: m.id, name: m.name });
 });
 app.post("/api/saved/rename", mySaved, (req, res) => { const m = saved.find((x) => x.id === (req.body && req.body.id) && savedOwned(x, req.uid)), n = cleanName(req.body && req.body.name); if (!m || !n) return res.status(400).json({}); m.name = n; saveSaved(); res.json({ id: m.id, name: m.name }); });
+app.post("/api/saved/duplicate", mySaved, (req, res) => {
+  const m0 = saved.find((x) => x.id === (req.body && req.body.id) && savedOwned(x, req.uid)); if (!m0) return res.status(404).json({});
+  if (saved.filter((m) => savedOwned(m, req.uid)).length >= 20) return res.status(400).json({ error: "You can keep up to 20 saved bots. Delete one first." });
+  const m = { ...JSON.parse(JSON.stringify(m0)), id: "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: cleanName("Copy of " + m0.name) || "Copy", created: Date.now(), uid: req.uid };
+  saved.push(m); saveSaved(); mkSaved(m); res.json({ id: m.id, name: m.name });
+});
 app.post("/api/saved/delete", mySaved, (req, res) => { const i = saved.findIndex((x) => x.id === (req.body && req.body.id) && savedOwned(x, req.uid)); if (i < 0) return res.status(404).json({}); const [m] = saved.splice(i, 1); delete bots[m.id]; botmod.forgetState(m.id); saveSaved(); res.json({ ok: true }); });
 
 // ---- API ----
@@ -1047,6 +1090,7 @@ if (process.argv[1]?.endsWith("server.js")) {
   setInterval(() => { for (const c of lives.values()) c.warm().catch(() => {}); }, 5000); // armed accounts: keep balance/open money fresh in memory and the Kalshi connection warm // finish "end session" requests once the open trade has settled
   const startKeeper = () => { if (!hist.state.finished && hist.state.status !== "done") return setTimeout(startKeeper, 30000); keeper(); setInterval(keeper, 3600000); };
   setTimeout(startKeeper, 20000);
+  setTimeout(alertLoop, 30000);
   // Every day just after midnight (US Eastern, same day boundary as the P/L tiles) look for the new day's markets and add them to the year of history for all three coins.
   const midnightKeeper = () => { const D = 86400000, n = Date.now(), nxt = Math.ceil((n - 5 * 3600000) / D) * D + 5 * 3600000 + 60000; setTimeout(() => { try { hist.forceDeepCheck(); } catch {} keeper(); midnightKeeper(); }, Math.max(60000, nxt - n)); };
   midnightKeeper();

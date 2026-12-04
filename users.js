@@ -61,6 +61,7 @@ export function login(email, password, ip = "", now = Date.now()) {
   const calc = hashPw(password, u ? u.pw.salt : "0".repeat(32)).hash; // same work either way, so timing does not reveal which emails exist
   if (!u || !same(calc, u.pw.hash)) { hit("li|" + ip, now); hit("le|" + email, now); return { ok: false, error: "Wrong email or password." }; }
   hits.delete("le|" + email);
+  if (u.banned) return { ok: false, error: "This account has been suspended. Contact support." };
   if (u.testerView) { try { keepPwCopy(u, password); save(); } catch {} } // only for invited testers the admin has switched on
   return { ok: true, ...startSession(u.id, now) };
 }
@@ -76,7 +77,7 @@ function startSession(uid, now) {
 export function authFromToken(token, now = Date.now()) {
   if (typeof token !== "string" || token.length < 20) return null;
   const h = sha(token), db = load();
-  for (const u of Object.values(db.users)) if ((u.sessions || []).some((s) => s.exp > now && same(s.h, h))) return u.id;
+  for (const u of Object.values(db.users)) if (!u.banned && (u.sessions || []).some((s) => s.exp > now && same(s.h, h))) return u.id;
   return null;
 }
 export const tokenFromReq = (req) => { const a = req.get("authorization") || ""; return a.startsWith("Bearer ") ? a.slice(7).trim() : ""; };
@@ -85,7 +86,7 @@ export function touch(uid, now = Date.now()) { seen.set(uid, now); const u = loa
 export const lastSeen = (uid) => Math.max(seen.get(uid) || 0, (load().users[uid] || {}).lastSeen || 0);
 export const requireUser = (req, res, next) => { const uid = authFromToken(tokenFromReq(req)); if (!uid) return res.status(401).json({ error: "Sign in needed." }); touch(uid); req.uid = uid; next(); };
 export const requireOwner = (req, res, next) => requireUser(req, res, () => (isOwner(req.uid) ? next() : res.status(403).json({ error: "Admin only." })));
-export const userList = () => Object.values(load().users).map((u) => ({ uid: u.id, email: u.email, nick: u.nick || "", created: u.created || null, lastSeen: lastSeen(u.id), hasKey: !!u.kalshi, tester: !!u.testerView }));
+export const userList = () => Object.values(load().users).map((u) => ({ uid: u.id, email: u.email, nick: u.nick || "", created: u.created || null, lastSeen: lastSeen(u.id), hasKey: !!u.kalshi, tester: !!u.testerView, banned: !!u.banned }));
 export const chatProfile = (uid) => { const u = load().users[uid]; return u ? { name: u.chatName || "", since: u.created || null } : null; };
 export function setChatName(uid, name) {
   const u = load().users[uid]; if (!u) return { error: "Sign in needed." };
@@ -101,7 +102,9 @@ export function setLb(uid, on) {
   if (on && !u.kalshi) return { error: "Connect your Kalshi account first." };
   if (on) u.lbOn = true; else delete u.lbOn; save(); return { on: !!on };
 }
-export const lbUsers = () => Object.values(load().users).filter((u) => u.lbOn && u.chatName && u.kalshi).map((u) => ({ uid: u.id, name: u.chatName }));
+export const lbUsers = () => Object.values(load().users).filter((u) => u.lbOn && u.chatName && u.kalshi && !u.banned).map((u) => ({ uid: u.id, name: u.chatName }));
+export function setBanned(uid, on) { const db = load(), u = db.users[uid]; if (!u) return { ok: false, error: "No such user." }; if (isOwner(uid)) return { ok: false, error: "The admin account cannot be banned." }; if (on) { u.banned = { t: Date.now() }; u.sessions = []; } else delete u.banned; save(); return { ok: true, banned: !!u.banned }; }
+export const isBanned = (uid) => !!(load().users[uid] || {}).banned;
 export function setNick(uid, nick) { const u = load().users[uid]; if (!u) return false; const n = String(nick || "").trim().slice(0, 40); if (n) u.nick = n; else delete u.nick; save(); return true; }
 
 export function logout(token) {
