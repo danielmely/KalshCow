@@ -155,3 +155,7 @@ The LIVE bot can follow up to 3 bots at once (`botIds` in `/api/live/config`; th
 ## Chat (lobbies)
 
 💬 Chat in the side menu: one text-only lobby per continent (`chat.js`). Members pick a unique chat name (3–20 chars); messages show the name and how long they have been a member. Last 200 messages per lobby are kept in `DATA_DIR/chat-<lobby>.jsonl`. Limits: 300 characters, one message per 2 seconds, 15 per minute. Members can report (saved to `chat-reports.jsonl`) and block people (stored on their device); the admin can delete messages. Deleting a user also removes their messages.
+
+## Language
+
+Settings → Language: English (default), Español, Français. `public/i18n.js` translates the app's labels by exact text (menus, settings, buttons, Chat, bot names and the main risk notes); text it does not list, such as long help paragraphs and live numbers, stays in English. To add a phrase, add it to the `ES` and `FR` tables there. The GO LIVE confirmation stays in English in every language.
