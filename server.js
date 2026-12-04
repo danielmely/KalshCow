@@ -473,8 +473,16 @@ app.post("/api/me/newsblock", users.requireUser, (req, res) => {
   res.json(newsView(req.uid));
 });
 app.post("/api/me/ping", users.requireUser, (req, res) => res.json({ ok: true })); // heartbeat so the admin page can show who is online
+const adminStatus = (uid, seen) => { // what the admin sees next to each user
+  const ago = Date.now() - (seen || 0), liveOn = (() => { try { return !!liveFor(uid).state.armed; } catch { return false; } })();
+  const paperOn = [customIid(uid), ...saved.filter((m) => savedOwned(m, uid)).map((m) => m.id)].some((id) => bots[id] && bots[id].state && bots[id].state.enabled);
+  const MIN = 60000;
+  if (liveOn) return { key: ago <= 5 * MIN ? "online" : "live", liveOn, paperOn };
+  if (paperOn) return { key: ago <= 5 * MIN ? "paper_on" : "paper_off", liveOn, paperOn };
+  return { key: ago >= 60 * MIN ? "offline" : "idle", liveOn, paperOn };
+};
 const adminRow = async (m) => {
-  const row = { uid: m.uid, email: m.email, nick: m.nick, online: Date.now() - m.lastSeen < 180000, lastSeen: m.lastSeen || null, joined: m.created, connected: m.hasKey, sub: users.subInfo(m.uid), balance: null, wins: 0, losses: 0, trades: 0, pnl: 0 };
+  const row = { uid: m.uid, email: m.email, nick: m.nick, status: adminStatus(m.uid, m.lastSeen).key, liveOn: adminStatus(m.uid, m.lastSeen).liveOn, paperOn: adminStatus(m.uid, m.lastSeen).paperOn, lastSeen: m.lastSeen || null, joined: m.created, connected: m.hasKey, sub: users.subInfo(m.uid), balance: null, wins: 0, losses: 0, trades: 0, pnl: 0 };
   if (!m.hasKey) return row;
   try { const c = liveFor(m.uid), [v, p] = await Promise.all([c.view(), c.pnl(120000).catch(() => null)]); row.balance = v.balance ?? null; row.armed = !!v.armed; if (p) { row.wins = p.wins || 0; row.losses = p.losses || 0; row.trades = p.n || 0; row.pnl = p.all || 0; } } catch (e) { row.error = String(e.message || e).slice(0, 80); }
   return row;
