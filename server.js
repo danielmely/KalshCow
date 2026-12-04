@@ -558,7 +558,7 @@ function liveFor(uid) {
   let c = lives.get(uid);
   if (!c) {
     const file = path.join(LIVE_DIR(), uid + ".json"), keyOf = () => { const k = users.getKalshiKey(uid); if (!k) throw new Error("No Kalshi key connected."); return { id: k.id, pem: k.pem }; };
-    c = createLive({ botTickers: () => new Set((botOrdersByUser().get(uid) || []).map((o) => o.ticker)), ledger: (rec) => ledgerAdd(uid, rec), guard, newsBlocked: () => cal.newsReason(users.getNewsBlock(uid)), entitled: () => users.isSubscribed(uid), state: loadLive(file), persist: (st) => { try { fs.mkdirSync(LIVE_DIR(), { recursive: true }); fs.writeFileSync(file, JSON.stringify(st), { mode: 0o600 }); } catch {} }, getKeySet: () => users.hasKalshiKey(uid) && !!users.getKalshiKey(uid),
+    c = createLive({ tell: (kind, text) => { tg.send(uid, kind, text); }, botTickers: () => new Set((botOrdersByUser().get(uid) || []).map((o) => o.ticker)), ledger: (rec) => ledgerAdd(uid, rec), guard, newsBlocked: () => cal.newsReason(users.getNewsBlock(uid)), entitled: () => users.isSubscribed(uid), state: loadLive(file), persist: (st) => { try { fs.mkdirSync(LIVE_DIR(), { recursive: true }); fs.writeFileSync(file, JSON.stringify(st), { mode: 0o600 }); } catch {} }, getKeySet: () => users.hasKalshiKey(uid) && !!users.getKalshiKey(uid),
       api: { get: (p) => noted(kalshiReadWith(keyOf(), p)), post: (p, b) => noted(kalshiSend("POST", p, b, keyOf())), del: (p) => noted(kalshiSend("DELETE", p, undefined, keyOf())) } });
     lives.set(uid, c);
   }
@@ -628,7 +628,7 @@ app.post("/api/admin/delete", users.requireOwner, wrap(async (req, res) => {
   if (uid === req.uid) return res.status(400).json({ error: "You cannot delete your own account here." });
   if (c) { try { await c.kill(); } catch {} } // stop their real bot and close its positions first
   const cid = customIid(uid), mine = saved.filter((m) => m.uid === uid).map((m) => m.id);
-  const r = users.adminDelete(uid); if (r.ok) { chat.dropUser(uid); dm.drop(uid); } if (!r.ok) return res.status(400).json(r);
+  const r = users.adminDelete(uid); if (r.ok) { chat.dropUser(uid); dm.drop(uid); tg.unlink(uid); } if (!r.ok) return res.status(400).json(r);
   lives.delete(uid);
   if (cid !== "custom") { delete bots[cid]; botmod.forgetState(cid); }
   for (const id of ppIdsFor(uid)) { delete bots[id]; delete ppMeta[id]; botmod.forgetState(id); try { fs.rmSync(path.join(REPORT_DIR(), id + ".ndjson"), { force: true }); } catch {} }
@@ -649,6 +649,7 @@ app.get("/api/admin/orders", users.requireOwner, (req, res) => { // all live ord
 });
 import * as chat from "./chat.js";
 import * as dm from "./dm.js";
+import * as tg from "./tg.js";
 chat.mount(app, users, wrap);
 app.post("/api/admin/tester", users.requireOwner, (req, res) => { const b = req.body || {}; if (b.all) { let n = 0; for (const m of users.userList()) if (m.uid !== req.uid && users.setTesterView(m.uid, !!b.on)) n++; return res.json({ ok: true, count: n }); } if (String(b.uid) === req.uid) return res.status(400).json({ error: "Not for your own account." }); res.json({ ok: users.setTesterView(String(b.uid), !!b.on) }); });
 app.post("/api/admin/resetpw", users.requireOwner, (req, res) => {
@@ -682,7 +683,7 @@ async function alertLoop() {
       for (const m of users.userList()) {
         if (!m.hasKey || m.banned) continue;
         const v = await speedFor(m.uid, 1, 240000).catch(() => null); if (!v) continue;
-        const add = (kind, text) => { const k = m.uid + "|" + kind; seen.add(k); if (!alertsNow.has(k)) alertsNow.set(k, { uid: m.uid, email: m.email, nick: m.nick || "", kind, text, since: Date.now() }); else alertsNow.get(k).text = text; };
+        const add = (kind, text) => { const k = m.uid + "|" + kind; seen.add(k); if (!alertsNow.has(k)) { alertsNow.set(k, { uid: m.uid, email: m.email, nick: m.nick || "", kind, text, since: Date.now() }); for (const o of users.userList()) if (users.isOwner(o.uid)) tg.send(o.uid, "key", "⚠️ " + (m.nick || m.email) + ": " + text); if (kind === "key") tg.send(m.uid, "key", "⚠️ " + text); } else alertsNow.get(k).text = text; };
         const bad = v.error && !v.rttMs && !/HTTP 429|timeout|network|fetch failed|ECONN/i.test(v.error); keyStreak.set(m.uid, bad ? (keyStreak.get(m.uid) || 0) + 1 : 0); if (keyStreak.get(m.uid) >= 2) add("key", "Kalshi key problem: " + v.error);
         const sl = v.rttMs != null && v.rttMs > 700; slowStreak.set(m.uid, sl ? (slowStreak.get(m.uid) || 0) + 1 : 0);
         if (slowStreak.get(m.uid) >= 2) add("slow", "Slow connection to Kalshi: " + Math.round(v.rttMs) + " ms");
@@ -731,6 +732,11 @@ app.post("/api/admin/dm", users.requireOwner, (req, res) => {
   const b = req.body || {}, uid = String(b.uid || ""); if (!users.userList().some((u) => u.uid === uid)) return res.status(404).json({ error: "No such user." });
   const r = dm.send(uid, b.text); if (!r.ok) return res.status(400).json(r); res.json({ ok: true, dms: dm.list(uid, 10) });
 });
+app.get("/api/me/telegram", users.requireUser, (req, res) => res.json(tg.status(req.uid)));
+app.post("/api/me/telegram/link", users.requireUser, (req, res) => { const r = tg.makeCode(req.uid); res.status(r.ok ? 200 : 400).json(r); });
+app.post("/api/me/telegram/unlink", users.requireUser, (req, res) => { tg.unlink(req.uid); res.json(tg.status(req.uid)); });
+app.post("/api/me/telegram/prefs", users.requireUser, (req, res) => { const r = tg.setPrefs(req.uid, req.body || {}); res.status(r.ok ? 200 : 400).json({ ...r, ...tg.status(req.uid) }); });
+app.post("/api/me/telegram/test", users.requireUser, wrap(async (req, res) => { const ok = await tg.send(req.uid, null, "🐮 KashCow test message — alerts are working."); res.json({ ok }); }));
 app.get("/api/me/inbox", users.requireUser, (req, res) => res.json({ unread: dm.unread(req.uid), msgs: dm.list(req.uid, 30) }));
 app.post("/api/me/inbox/read", users.requireUser, (req, res) => res.json({ ok: true, marked: dm.markRead(req.uid) }));
 app.post("/api/admin/nick", users.requireOwner, (req, res) => { const b = req.body || {}; if (!users.setNick(String(b.uid || ""), b.nick)) return res.status(404).json({ error: "No such user." }); res.json({ ok: true }); });
@@ -813,7 +819,7 @@ app.post("/api/auth/delete", users.requireUser, wrap(async (req, res) => {
   for (const id of mine) { const i = saved.findIndex((m) => m.id === id); if (i >= 0) saved.splice(i, 1); delete bots[id]; botmod.forgetState(id); }
   if (mine.length) saveSaved();
   try { fs.rmSync(path.join(LIVE_DIR(), req.uid + ".json"), { force: true }); } catch {}
-  dm.drop(req.uid);
+  dm.drop(req.uid); tg.unlink(req.uid);
   res.json({ ok: true });
 }));
 // Connect / disconnect the user's own Kalshi API key. The key is tested against Kalshi first, stored encrypted, and never returned.
@@ -1091,6 +1097,7 @@ if (process.argv[1]?.endsWith("server.js")) {
   const startKeeper = () => { if (!hist.state.finished && hist.state.status !== "done") return setTimeout(startKeeper, 30000); keeper(); setInterval(keeper, 3600000); };
   setTimeout(startKeeper, 20000);
   setTimeout(alertLoop, 30000);
+  tg.poll();
   // Every day just after midnight (US Eastern, same day boundary as the P/L tiles) look for the new day's markets and add them to the year of history for all three coins.
   const midnightKeeper = () => { const D = 86400000, n = Date.now(), nxt = Math.ceil((n - 5 * 3600000) / D) * D + 5 * 3600000 + 60000; setTimeout(() => { try { hist.forceDeepCheck(); } catch {} keeper(); midnightKeeper(); }, Math.max(60000, nxt - n)); };
   midnightKeeper();

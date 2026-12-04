@@ -30,7 +30,7 @@ export function loadLive(file = FILE()) { try { return { ...fresh(), ...JSON.par
 const clamp = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 const cents = (x) => Math.round(Number(x) * 100);
 
-export function createLive({ api, getKeySet, botTickers = null, ledger = () => {}, guard = { check: () => null }, entitled = () => true, newsBlocked = () => null, state = loadLive(), persist = (s) => { try { fs.mkdirSync(path.dirname(FILE()), { recursive: true }); fs.writeFileSync(FILE(), JSON.stringify(s)); } catch {} }, now = () => Date.now() }) {
+export function createLive({ api, tell = () => {}, getKeySet, botTickers = null, ledger = () => {}, guard = { check: () => null }, entitled = () => true, newsBlocked = () => null, state = loadLive(), persist = (s) => { try { fs.mkdirSync(path.dirname(FILE()), { recursive: true }); fs.writeFileSync(FILE(), JSON.stringify(s)); } catch {} }, now = () => Date.now() }) {
   const S = state;
   if (!Array.isArray(S.botIds)) S.botIds = S.botId ? [S.botId] : []; // older saved state followed a single bot
   const MAX_BOTS = 3;
@@ -74,7 +74,7 @@ export function createLive({ api, getKeySet, botTickers = null, ledger = () => {
     if (!S.day || S.day.key !== k) { S.day = { key: k, equity0: snap.equity }; save(); }
     return Math.max(0, S.day.equity0 - snap.equity);
   }
-  function disarm(why) { acct = null; S.endAfter = false; if (S.armed) { S.armed = false; ev("Real bot switched OFF: " + why); } else save(); }
+  function disarm(why) { acct = null; S.endAfter = false; if (S.armed) { S.armed = false; ev("Real bot switched OFF: " + why); try { tell("stop", "🛑 Real bot stopped: " + why); } catch {} } else save(); }
   // Account state kept in memory so an entry does not have to ask Kalshi first: balance, open money and the crypto-shard cash, in cents. Refreshed in the background
   // every few seconds while armed (which also keeps the connection to Kalshi warm) and corrected after every order. Each entry reserves its cost at once.
   let acct = null; const ACCT_MAX_AGE = 15000;
@@ -116,6 +116,7 @@ export function createLive({ api, getKeySet, botTickers = null, ledger = () => {
         Object.assign(rec, { id: o.order_id, status: filled > 0 ? (left > 0 ? "partial" : "filled") : "no fill", filled, cost: filled > 0 && Number.isFinite(avg) ? Math.round(filled * (e.side === "yes" ? avg : 1 - avg) * 100) : 0 });
         S.fails = 0; held = Math.max(0, held - (rec.cost || 0));
         ev(`Real order: ${count} ${e.side.toUpperCase()} on ${e.ticker} at up to ${limit}¢ → ${rec.status}, filled ${rec.filled}. Speed: ${rec.prepMs} ms checks + ${rec.orderMs} ms order.`);
+        if (rec.filled > 0) { try { (S.tgOpen ||= {})[e.ticker] = now(); save(); tell("trade", `🟢 Bought ${rec.filled} ${e.side.toUpperCase()} on ${e.ticker} for $${(rec.cost / 100).toFixed(2)}`); } catch {} }
       } catch (err) {
         const m = String(err.message || err); rec.status = "error"; rec.error = m.slice(0, 160);
         if (/HTTP 409/.test(m)) { rec.status = "duplicate"; ev(`Order for ${e.ticker} ${e.tier} already placed (kept one).`); }
@@ -175,7 +176,20 @@ export function createLive({ api, getKeySet, botTickers = null, ledger = () => {
     if (snap.open <= 0) { disarm("session ended (no trade was open)"); return { endAfter: false, stopped: true }; }
     S.endAfter = true; ev("Ending the session: no new trades; the bot stops when the open trade finishes."); return { endAfter: true, stopped: false };
   }
+  let tgLast = 0;
+  async function settleCheck() { // tell the user how each bot trade finished (only for trades this run announced)
+    const open = S.tgOpen || {}, ks = Object.keys(open); if (!ks.length || now() - tgLast < 45000) return; tgLast = now();
+    for (const k of ks) if (now() - open[k] > 4 * 3600000) delete open[k];
+    await pnl(40000); const num = (x) => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
+    for (const r of rowsCache || []) {
+      const t0 = open[r.ticker]; if (!t0) continue;
+      if (num(r.market_exposure_dollars) !== 0 || !(Date.parse(r.last_updated_ts || r.settled_time) > t0)) continue;
+      const p = Math.round((num(r.realized_pnl_dollars) - num(r.fees_paid_dollars)) * 100) / 100; delete open[r.ticker]; save();
+      tell("settle", `${p >= 0 ? "✅ Won" : "❌ Lost"} ${p >= 0 ? "+" : "-"}$${Math.abs(p).toFixed(2)} on ${r.ticker}`);
+    }
+  }
   async function tick() { // called every few seconds by the server
+    try { await settleCheck(); } catch {}
     if (!S.armed || !S.endAfter) return;
     const snap = await snapshot(); snapCache = { t: now(), snap };
     if (snap.open <= 0) disarm("session ended after the open trade finished");
