@@ -29,7 +29,7 @@ export function loadLive(file = FILE()) { try { return { ...fresh(), ...JSON.par
 const clamp = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 const cents = (x) => Math.round(Number(x) * 100);
 
-export function createLive({ api, getKeySet, guard = { check: () => null }, entitled = () => true, newsBlocked = () => null, state = loadLive(), persist = (s) => { try { fs.mkdirSync(path.dirname(FILE()), { recursive: true }); fs.writeFileSync(FILE(), JSON.stringify(s)); } catch {} }, now = () => Date.now() }) {
+export function createLive({ api, getKeySet, ledger = () => {}, guard = { check: () => null }, entitled = () => true, newsBlocked = () => null, state = loadLive(), persist = (s) => { try { fs.mkdirSync(path.dirname(FILE()), { recursive: true }); fs.writeFileSync(FILE(), JSON.stringify(s)); } catch {} }, now = () => Date.now() }) {
   const S = state;
   if (!Array.isArray(S.botIds)) S.botIds = S.botId ? [S.botId] : []; // older saved state followed a single bot
   const MAX_BOTS = 3;
@@ -87,7 +87,7 @@ export function createLive({ api, getKeySet, guard = { check: () => null }, enti
         else if (/HTTP 40[13]/.test(m)) disarm("Kalshi refused the order. The API key may not have trading permission: " + m.slice(0, 100));
         else { ev("Order failed: " + m.slice(0, 140)); S.fails = (S.fails || 0) + 1; if (S.fails >= 3) { S.fails = 0; disarm("3 orders in a row failed, so it stopped itself: " + m.slice(0, 100)); } }
       }
-      save(); return rec;
+      save(); try { ledger({ ...rec }); } catch {} return rec;
     } catch (err) { ev("Real bot check failed, no order placed: " + String(err.message || err).slice(0, 120)); return { skipped: "error" }; }
   }
   function config(c) {

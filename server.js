@@ -474,6 +474,9 @@ async function kalshiReadWith(opts, p) {
   }
   throw last;
 }
+// Every real order is also appended to a permanent ledger (live-orders.jsonl) so the admin can download all of them, not just each user's latest 100.
+const LEDGER = () => path.join(process.env.DATA_DIR || "./data", "live-orders.jsonl");
+const ledgerAdd = (uid, rec) => { try { fs.mkdirSync(path.dirname(LEDGER()), { recursive: true }); fs.appendFileSync(LEDGER(), JSON.stringify({ uid, ...rec }) + "\n"); } catch (e) { console.error("ledger:", e.message); } };
 const LIVE_DIR = () => path.join(process.env.DATA_DIR || "./data", "live");
 // Platform protections shared by every user's real bot: (1) a cap on the total money open across all users, (2) a pause on new entries while Kalshi is returning errors.
 const GLOBAL_MAX_OPEN = process.env.GLOBAL_MAX_OPEN === undefined ? 5000 : Number(process.env.GLOBAL_MAX_OPEN) || 0; // dollars; 0 turns the cap off
@@ -496,7 +499,7 @@ function liveFor(uid) {
   let c = lives.get(uid);
   if (!c) {
     const file = path.join(LIVE_DIR(), uid + ".json"), keyOf = () => { const k = users.getKalshiKey(uid); if (!k) throw new Error("No Kalshi key connected."); return { id: k.id, pem: k.pem }; };
-    c = createLive({ guard, newsBlocked: () => cal.newsReason(users.getNewsBlock(uid)), entitled: () => users.isSubscribed(uid), state: loadLive(file), persist: (st) => { try { fs.mkdirSync(LIVE_DIR(), { recursive: true }); fs.writeFileSync(file, JSON.stringify(st), { mode: 0o600 }); } catch {} }, getKeySet: () => users.hasKalshiKey(uid) && !!users.getKalshiKey(uid),
+    c = createLive({ ledger: (rec) => ledgerAdd(uid, rec), guard, newsBlocked: () => cal.newsReason(users.getNewsBlock(uid)), entitled: () => users.isSubscribed(uid), state: loadLive(file), persist: (st) => { try { fs.mkdirSync(LIVE_DIR(), { recursive: true }); fs.writeFileSync(file, JSON.stringify(st), { mode: 0o600 }); } catch {} }, getKeySet: () => users.hasKalshiKey(uid) && !!users.getKalshiKey(uid),
       api: { get: (p) => noted(kalshiReadWith(keyOf(), p)), post: (p, b) => noted(kalshiSend("POST", p, b, keyOf())), del: (p) => noted(kalshiSend("DELETE", p, undefined, keyOf())) } });
     lives.set(uid, c);
   }
@@ -552,6 +555,16 @@ app.post("/api/admin/delete", users.requireOwner, wrap(async (req, res) => {
   try { fs.rmSync(path.join(LIVE_DIR(), uid + ".json"), { force: true }); } catch {}
   res.json({ ok: true });
 }));
+app.get("/api/admin/orders", users.requireOwner, (req, res) => { // all live orders of all users, as CSV
+  const rows = new Map(), mail = Object.fromEntries(users.userList().map((u) => [u.uid, u.email]));
+  const add = (r) => { if (r && r.t) rows.set([r.uid, r.t, r.ticker, r.tier].join("|"), r); };
+  try { for (const line of fs.readFileSync(LEDGER(), "utf8").split("\n")) { if (line) try { add(JSON.parse(line)); } catch {} } } catch {}
+  for (const [uid, c] of lives) for (const o of c.state.orders || []) add({ uid, ...o }); // orders from before the ledger existed
+  const q = (v) => { v = v == null ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
+  const head = ["time", "user", "bot", "ticker", "side", "tier", "wanted", "limit_cents", "status", "filled", "cost_cents", "error", "order_id"];
+  const out = [head.join(",")]; for (const r of [...rows.values()].sort((a, b) => a.t - b.t)) out.push([new Date(r.t).toISOString(), mail[r.uid] || "(deleted user)", r.bot, r.ticker, r.side, r.tier, r.wanted, r.limit, r.status, r.filled, r.cost, r.error, r.id].map(q).join(","));
+  res.set({ "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="kashsniper-live-orders.csv"' }); res.send(out.join("\n") + "\n");
+});
 app.post("/api/admin/nick", users.requireOwner, (req, res) => { const b = req.body || {}; if (!users.setNick(String(b.uid || ""), b.nick)) return res.status(404).json({ error: "No such user." }); res.json({ ok: true }); });
 app.get("/api/me/balance", users.requireUser, wrap(async (req, res) => { // live balance + settled P&L for the menu; $0 until a Kalshi key is connected
   if (!users.hasKalshiKey(req.uid)) return res.json({ connected: false, botId: null, balance: 0, owner: users.isOwner(req.uid), live: false, paper: paperRunning(req.uid) });
