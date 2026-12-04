@@ -2,6 +2,7 @@
 // One controller per signed-in user, using that user's own Kalshi key. Safety: off by default, signed-in users only, typed confirmation to arm, per-bet cap, open-exposure cap, daily loss limit (auto-disarms), kill switch,
 // buy-only (this module never sells), one order per market per tier (client_order_id), limit price never above ask + 1 cent.
 import fs from "fs";
+import { randomUUID } from "crypto";
 import path from "path";
 export const HARD = { perBetCap: 25, dailyLossLimit: 100, maxOpen: 100 }; // ceilings no setting can exceed
 const FILE = () => path.join(process.env.DATA_DIR || "./data", "live.json");
@@ -41,6 +42,27 @@ export function createLive({ api, getKeySet, ledger = () => {}, guard = { check:
     try { const snap = await snapshot(); snapCache = { t: now(), snap }; return { snap, stale: false }; }
     catch (e) { if (snapCache) return { snap: snapCache.snap, stale: true }; throw e; }
   }
+  // Kalshi keeps a separate cash balance per exchange shard and crypto markets live on shard 2. The Kalshi app moves cash there automatically; the API does not,
+  // so an unfunded shard answers 404 insufficient_shard_balance however much cash the account holds. Top it up from the biggest other shard before ordering.
+  const CRYPTO_SHARD = 2;
+  async function fundCrypto(needCents) {
+    try {
+      const b = await api.get("/portfolio/balance"), br = Array.isArray(b && b.balance_breakdown) ? b.balance_breakdown : null;
+      if (!br) return { skipped: "no breakdown" };
+      const cents = (i) => Math.round(Number((br.find((x) => Number(x.exchange_index) === i) || {}).balance || 0) * 100);
+      const have = cents(CRYPTO_SHARD); if (have >= needCents) return { ok: true, have };
+      let src = -1, srcC = 0; for (const x of br) { const i = Number(x.exchange_index), c = cents(i); if (i !== CRYPTO_SHARD && c > srcC) { src = i; srcC = c; } }
+      if (src < 0 || srcC < 1) return { ok: false, noCash: true };
+      const target = Math.max(needCents, S.maxOpen * 100), move = Math.min(srcC, target - have); if (move < 1) return { ok: true, have };
+      await api.post("/portfolio/intra_exchange_instance_transfer", { source: "event_contract", destination: "event_contract", source_exchange_shard: src, destination_exchange_shard: CRYPTO_SHARD, amount: move * 100, client_transfer_id: randomUUID() }); // amount is in centicents
+      for (let i = 0; i < 8; i++) { // transfers settle asynchronously; the balance read is limited to about once a second
+        await new Promise((r) => setTimeout(r, 1200));
+        const b2 = await api.get("/portfolio/balance").catch(() => null), br2 = b2 && Array.isArray(b2.balance_breakdown) ? b2.balance_breakdown : null;
+        if (br2 && Math.round(Number((br2.find((x) => Number(x.exchange_index) === CRYPTO_SHARD) || {}).balance || 0) * 100) >= Math.min(needCents, have + move)) { ev(`Moved $${(move / 100).toFixed(2)} to Kalshi's crypto balance so orders can go through.`); return { ok: true, moved: move }; }
+      }
+      return { ok: false, slow: true };
+    } catch (e) { return { ok: false, error: String(e.message || e).slice(0, 100) }; }
+  }
   async function snapshot() { // balance + cost of open positions = what the account is worth at cost
     const bal = await api.get("/portfolio/balance"), pos = await api.get("/portfolio/positions?limit=200&count_filter=position").catch(() => ({ market_positions: [] }));
     const balance = Number.isFinite(Number(bal.balance)) ? Number(bal.balance) : cents(bal.balance_dollars);
@@ -67,6 +89,7 @@ export function createLive({ api, getKeySet, ledger = () => {}, guard = { check:
       const room = Math.min(S.perBetCap * 100, snap.balance, S.maxOpen * 100 - snap.open);
       const count = Math.floor(room / limit);
       if (count < 1) { ev(`Skipped ${e.ticker}: not enough room (balance $${(snap.balance / 100).toFixed(2)}, open $${(snap.open / 100).toFixed(2)}).`); return { skipped: "no room" }; }
+      { const fr = await fundCrypto(count * limit + 100); if (fr.slow || fr.error) ev("Could not move cash to Kalshi's crypto balance yet" + (fr.error ? ": " + fr.error : "") + ". Trying the order anyway."); }
       { const gr = guard.check(count * limit); if (gr) { if (S.guardNote !== gr) { S.guardNote = gr; ev("Skipped: " + gr + "."); } return { skipped: "platform protection" }; } S.guardNote = null; } // platform-wide safety rails (total exposure cap, Kalshi error pause)
       // Kalshi retired POST /portfolio/orders (HTTP 410). V2 quotes everything on the YES leg: buying YES = a "bid" at the YES price; buying NO at n cents = an "ask" (sell YES) at 100-n cents.
       const yesPrice = e.side === "yes" ? limit : 100 - limit;
@@ -84,7 +107,7 @@ export function createLive({ api, getKeySet, ledger = () => {}, guard = { check:
       } catch (err) {
         const m = String(err.message || err); rec.status = "error"; rec.error = m.slice(0, 160);
         if (/HTTP 409/.test(m)) { rec.status = "duplicate"; ev(`Order for ${e.ticker} ${e.tier} already placed (kept one).`); }
-        else if (/insufficient_shard_balance|insufficient.{0,20}balance/i.test(m)) { ev("Order failed: Kalshi says this account has no cash available to trade."); disarm("Kalshi says there is no cash available to trade in this account. Add funds on Kalshi (and wait for the deposit to clear), then turn the bot on again."); }
+        else if (/insufficient_shard_balance|insufficient.{0,20}balance/i.test(m)) { ev("Order failed: Kalshi says there is no cash on its crypto balance."); disarm("Kalshi says there is no cash on its crypto balance and the bot could not move it there. Placing one small crypto trade in the Kalshi app moves cash automatically (or add funds if the account is empty), then turn the bot on again."); }
         else if (/HTTP 40[13]/.test(m)) disarm("Kalshi refused the order. The API key may not have trading permission: " + m.slice(0, 100));
         else { ev("Order failed: " + m.slice(0, 140)); S.fails = (S.fails || 0) + 1; if (S.fails >= 3) { S.fails = 0; disarm("3 orders in a row failed, so it stopped itself: " + m.slice(0, 100)); } }
       }
