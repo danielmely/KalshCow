@@ -197,6 +197,7 @@ button,input,select,textarea{font-family:inherit}
 <div class="hd"><button class="backb" onclick="closePresets()" aria-label="Back"><i>‹</i>Back</button><b>Preset Bots 💸</b></div>
 <div class="small">Ready-made strategies from a year of real Kalshi history. Each one runs as its own paper bot with its own pretend account, so you can compare them side by side. The ready-made presets are free while we test and will become a paid feature. Bots you save from Custom Bot appear below them.</div>
 <div class="seg" id="prCoin" style="grid-template-columns:repeat(4,1fr);margin:0 0 10px"><span class="chip" data-c="ALL" onclick="prCoinSet('ALL')">All</span><span class="chip" data-c="BTC" onclick="prCoinSet('BTC')">Bitcoin</span><span class="chip" data-c="ETH" onclick="prCoinSet('ETH')">Ethereum</span><span class="chip" data-c="SOL" onclick="prCoinSet('SOL')">Solana</span></div>
+<details class="card tcol" id="cmpBox" data-sk="cmp"><summary><span>Compare Bots</span><span class="tval" id="cmpV"></span></summary><div id="cmpBody"></div></details>
 <div id="presets"></div>
 </div></div>
 <div class="sheet" id="lgsheet" style="z-index:10000"><div class="pane" role="dialog" aria-label="Legal">
@@ -685,7 +686,21 @@ function durRow(b,id){const r=b.run,d=b.runDays||0;let o='<option value="0"'+(d?
 async function botDur(id,v){await botPost('/duration',{days:Number(v)||null},id)}
 const prCoinV=()=>['BTC','ETH','SOL'].includes(CFG.preCoin)?CFG.preCoin:'ALL';
 function prCoinSet(c){CFG.preCoin=c;saveCfg();drawPresets()}
-function drawPresets(){const box=$('presets');if(!box||!S.bots)return;document.querySelectorAll('#prCoin .chip').forEach(c=>c.classList.toggle('on',c.dataset.c===prCoinV()));
+const CMP=[];function cmpName(k){const b=S.bots[k]||{},m=b.meta||{};return k==='custom'?'My bot':m.saved?m.name:((b.presets||{})[k]||{}).label||k}
+function cmpTog(k){const i=CMP.indexOf(k);if(i>=0)CMP.splice(i,1);else{if(CMP.length>=3)CMP.shift();CMP.push(k)}cmpDraw()}
+function cmpDraw(){const el=$('cmpBody');if(!el||!S.bots)return;const ks=Object.keys(S.bots).filter(k=>S.bots[k]&&S.bots[k].stats);for(let i=CMP.length-1;i>=0;i--)if(!ks.includes(CMP[i]))CMP.splice(i,1);const v=$('cmpV');if(v)v.textContent=CMP.length?CMP.length+' picked':'';
+ const pc=x=>x==null?'–':(x>=0?'+':'−')+Math.abs(x*100).toFixed(1)+'%',row=(l,f)=>`<tr><td class="small">${l}</td>${CMP.map(k=>`<td style="text-align:right">${f(S.bots[k])}</td>`).join('')}</tr>`;
+ let x=`<div class="hint">Pick up to 3 bots to line up side by side.</div><div style="display:flex;flex-wrap:wrap;gap:6px;margin:8px 0">${ks.map(k=>`<span class="chip ${CMP.includes(k)?'on':''}" onclick="cmpTog('${k}')">${esc(cmpName(k))}</span>`).join('')}</div>`;
+ if(CMP.length>=2){const best=(f)=>{let b=-Infinity,bi=null;CMP.forEach(k=>{const q=f(S.bots[k]);if(q!=null&&q>b){b=q;bi=k}});return bi};const bp=best(b=>b.pnl),bw=best(b=>b.stats.winRate),ba=best(b=>b.stats.avgReturn);
+  x+=`<table style="width:100%;border-collapse:collapse"><tr><td></td>${CMP.map(k=>`<td style="text-align:right;font-weight:650;font-size:12px;padding-bottom:6px">${esc(cmpName(k))}</td>`).join('')}</tr>`
+   +row('P&amp;L',b=>`<span class="${b.pnl>=0?'up':'dn'}">${sgn(b.pnl)}</span>`)
+   +row('Return',b=>pc(b.startBalance?b.pnl/b.startBalance:null))
+   +row('Win rate',b=>b.stats.n?Math.round(b.stats.winRate*100)+'%':'–')
+   +row('Trades',b=>b.stats.n)
+   +row('Avg per trade',b=>pc(b.stats.avgReturn))
+   +row('Balance',b=>'$'+(+b.equity).toFixed(2))+`</table><div class="hint" style="margin-top:8px">Best so far: <b>${esc(cmpName(bp))}</b> by profit${bw?`, <b>${esc(cmpName(bw))}</b> by win rate`:''}${ba?`, <b>${esc(cmpName(ba))}</b> by average per trade`:''}. Bots started on different days, so give them time before drawing conclusions.</div>`}
+ el.innerHTML=x}
+function drawPresets(){const box=$('presets');if(!box||!S.bots)return;try{cmpDraw()}catch(e){}document.querySelectorAll('#prCoin .chip').forEach(c=>c.classList.toggle('on',c.dataset.c===prCoinV()));
  if(box.contains(document.activeElement)&&(document.activeElement.tagName==='INPUT'||document.activeElement.tagName==='SELECT'))return;
  const fc=prCoinV(),cOf=k=>{const b=S.bots[k],m=b.meta||{};return m.saved?((m.tester&&m.tester.coin)||'BTC'):(((b.presets||{})[k]||{}).asset||'BTC')};const all=Object.keys(S.bots).filter(k=>k!=='custom'),ids=all.filter(k=>!(S.bots[k].meta&&S.bots[k].meta.saved)&&(fc==='ALL'||cOf(k)===fc)),sv=all.filter(k=>S.bots[k].meta&&S.bots[k].meta.saved&&(fc==='ALL'||cOf(k)===fc));
  const RO=document.body.classList.contains('ro');const sw=(b,id,label)=>(RO&&!b.mine)?'':`<button class="sw ${b.enabled?'on':''}" role="switch" aria-checked="${b.enabled}" aria-label="Turn ${esc(label)} on or off" onclick="botPost('/toggle',{enabled:${!b.enabled}},'${id}')"></button>`;
