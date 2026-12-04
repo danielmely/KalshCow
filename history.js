@@ -340,6 +340,7 @@ export async function recentFor(a, days = 60, budgetMs = 40 * 60 * 1000) {
   return ok.length;
 }
 // One pass for one coin: first time everything (60 days of every market + a year sampled), afterwards only what is new.
+export let onKeep = null; export const setOnKeep = (f) => { onKeep = f; }; // server hook: told when a coin's first full download finishes or fails
 export async function keepCoin(a) {
   if (!coinOk(a) || a === "BTC") return false;
   const S = XS(a), k = KS(a); if (k.status === "running" || S.deep.status === "running") return false;
@@ -352,7 +353,8 @@ export async function keepCoin(a) {
       S.deep.status = "idle"; await deepRunFor(a, 365, 12, true); k.added += Math.max(0, S.samples.length - n0); k.lastDeep = Date.now();
     }
     k.status = "done"; k.phase = ""; k.lastCheck = Date.now();
-  } catch (e) { k.status = "error"; k.error = String(e.message || e).slice(0, 200); }
+    if (first && onKeep) { try { onKeep({ coin: a, label: COINS[a].label, ok: true, count: S.samples.length }); } catch {} }
+  } catch (e) { k.status = "error"; k.error = String(e.message || e).slice(0, 200); if (onKeep && !S.samples.length) { try { onKeep({ coin: a, label: COINS[a].label, ok: false, error: k.error }); } catch {} } }
   return true;
 }
 export const forceDeepCheck = () => { for (const c of Object.keys(COINS)) KS(c).lastDeep = 0; }; // next keeper pass adds the new day(s) to the year of history

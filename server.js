@@ -629,7 +629,7 @@ app.post("/api/admin/delete", users.requireOwner, wrap(async (req, res) => {
   if (uid === req.uid) return res.status(400).json({ error: "You cannot delete your own account here." });
   if (c) { try { await c.kill(); } catch {} } // stop their real bot and close its positions first
   const cid = customIid(uid), mine = saved.filter((m) => m.uid === uid).map((m) => m.id);
-  const r = users.adminDelete(uid); if (r.ok) { chat.dropUser(uid); dm.drop(uid); tg.unlink(uid); feed.drop(uid); } if (!r.ok) return res.status(400).json(r);
+  const r = users.adminDelete(uid); if (r.ok) { chat.dropUser(uid); dm.drop(uid); tg.unlink(uid); feed.drop(uid); support.dropUser(uid); } if (!r.ok) return res.status(400).json(r);
   lives.delete(uid);
   if (cid !== "custom") { delete bots[cid]; botmod.forgetState(cid); }
   for (const id of ppIdsFor(uid)) { delete bots[id]; delete ppMeta[id]; botmod.forgetState(id); try { fs.rmSync(path.join(REPORT_DIR(), id + ".ndjson"), { force: true }); } catch {} }
@@ -652,8 +652,20 @@ import * as chat from "./chat.js";
 import * as dm from "./dm.js";
 import * as tg from "./tg.js";
 import * as feed from "./feed.js";
+import * as support from "./support.js";
 import { buildPdf } from "./summary.js";
 chat.mount(app, users, wrap);
+const keepErrAt = {};
+hist.setOnKeep((r) => {
+  const text = r.ok ? `✅ ${r.label} history ready: ${r.count} markets (a year of backtesting data).` : `⚠️ ${r.label} history download failed: ${String(r.error).slice(0, 100)}. It retries every hour.`;
+  if (!r.ok) { if (Date.now() - (keepErrAt[r.coin] || 0) < 6 * 3600e3) return; keepErrAt[r.coin] = Date.now(); }
+  for (const o of users.userList()) if (users.isOwner(o.uid)) { dm.send(o.uid, text, { from: "System", quiet: true }); tg.send(o.uid, null, text); }
+});
+support.mount(app, users, wrap, {
+  toAdmin: (text) => { for (const o of users.userList()) if (users.isOwner(o.uid)) { feed.add(o.uid, "support", text); tg.send(o.uid, "support", text); } },
+  toUser: (uid, text) => { dm.send(uid, "💬 " + text, { from: "Support" }); tg.send(uid, "support", "💬 Support replied: " + text.slice(0, 120)); },
+});
+
 app.post("/api/admin/tester", users.requireOwner, (req, res) => { const b = req.body || {}; if (b.all) { let n = 0; for (const m of users.userList()) if (m.uid !== req.uid && users.setTesterView(m.uid, !!b.on)) n++; return res.json({ ok: true, count: n }); } if (String(b.uid) === req.uid) return res.status(400).json({ error: "Not for your own account." }); res.json({ ok: users.setTesterView(String(b.uid), !!b.on) }); });
 app.post("/api/admin/resetpw", users.requireOwner, (req, res) => {
   const uid = String(req.body && req.body.uid || ""); if (uid === req.uid) return res.status(400).json({ error: "Use Change password on your Account page for your own login." });
@@ -869,7 +881,7 @@ app.post("/api/auth/delete", users.requireUser, wrap(async (req, res) => {
   for (const id of mine) { const i = saved.findIndex((m) => m.id === id); if (i >= 0) saved.splice(i, 1); delete bots[id]; botmod.forgetState(id); }
   if (mine.length) saveSaved();
   try { fs.rmSync(path.join(LIVE_DIR(), req.uid + ".json"), { force: true }); } catch {}
-  dm.drop(req.uid); tg.unlink(req.uid); feed.drop(req.uid);
+  dm.drop(req.uid); tg.unlink(req.uid); feed.drop(req.uid); support.dropUser(req.uid);
   res.json({ ok: true });
 }));
 // Connect / disconnect the user's own Kalshi API key. The key is tested against Kalshi first, stored encrypted, and never returned.

@@ -1,8 +1,8 @@
-// Chat lobbies: one per continent, text only. Messages are kept in memory and in a small file per lobby.
+// Chat lobbies: North America, Europe and Asia, text only. Messages are kept in memory and in a small file per lobby.
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-export const ROOMS = [["na", "North America", "🌎"], ["sa", "South America", "🌎"], ["eu", "Europe", "🌍"], ["af", "Africa", "🌍"], ["as", "Asia", "🌏"], ["oc", "Oceania", "🌏"]];
+export const ROOMS = [["na", "North America", "🌎"], ["eu", "Europe", "🌍"], ["as", "Asia", "🌏"]];
 const KEEP = 200, MAXLEN = 300;
 const dir = () => process.env.DATA_DIR || "./data";
 const rooms = Object.fromEntries(ROOMS.map((r) => [r[0], []]));
