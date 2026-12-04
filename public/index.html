@@ -17,7 +17,7 @@ main{max-width:480px;margin:0 auto}
 .icons{display:flex;gap:6px}.ib{width:44px;height:44px;border-radius:12px;border:1.5px solid var(--bd);background:var(--card);font-size:20px;line-height:1;cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0}
 .mi[hidden]{display:none}.sheet{position:fixed;inset:0;background:var(--bg);display:none;z-index:50;overflow-y:auto;-webkit-overflow-scrolling:touch}.sheet.on{display:block}
 .sheet .pane{max-width:480px;margin:0 auto;min-height:100%;padding:0 14px max(28px,env(safe-area-inset-bottom))}
-.pane .hd{display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:3;background:var(--bg);margin:0 -14px 10px;padding:max(18px,calc(env(safe-area-inset-top) + 8px)) 14px 14px;border-bottom:1px solid var(--bd)}.pane .hd b{font-size:19px;min-width:0;line-height:1.15}.pane .hd .backb~b{margin-left:auto;text-align:right}
+.pane .hd{display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:3;background:var(--bg);margin:0 -14px 10px;padding:max(18px,calc(env(safe-area-inset-top) + 8px)) 14px 14px;border-bottom:1px solid var(--bd)}.pane .hd b{font-size:19px;min-width:0;line-height:1.15}.pane .hd .backb~b{margin-left:auto;text-align:right}.cpl{font-weight:800;font-size:15px;flex:0 1 auto;white-space:nowrap;border:1px solid var(--bd);border-radius:999px;padding:5px 11px;background:var(--cd,rgba(255,255,255,.05));min-width:0;overflow:hidden;text-overflow:ellipsis}.cpl.up{color:var(--g)}.cpl.dn{color:var(--r)}
 .backb{flex:none;min-height:44px;border:1.5px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;font-size:16px;font-weight:600;border-radius:12px;padding:0 14px 0 10px;cursor:pointer;display:inline-flex;align-items:center;gap:4px}.backb i{font-style:normal;font-size:26px;line-height:1;margin-top:-3px}
 .tag.pro{background:var(--lbg);color:var(--b);margin-left:6px}.hub{display:flex;align-items:center;gap:14px;width:100%;text-align:left;color:inherit;font:inherit;cursor:pointer;padding:16px}.hub .hi{font-size:30px;flex:none}.hub b{display:block;font-size:18px}.hub .s{font-size:13px;color:var(--mut);margin-top:2px}.hub .chev{margin-left:auto}
 .pcard h2{display:inline}.pcard .tst{font-size:13px;margin-top:8px;padding:8px 10px;border-radius:10px;background:var(--soft)}.pcard .pl{font-size:14px;margin-top:8px}
@@ -278,7 +278,7 @@ window.__pre={};window.pfetch=function(k,u,o){var p=window.__pre[k];if(p){window
 <div id="rpBody"><div class="small">Loading…</div></div>
 </div></div>
 <div class="sheet" id="csheet"><div class="pane" role="dialog" aria-label="Custom Bot">
-<div class="hd"><button class="backb" onclick="closeCustom()" aria-label="Back"><i>‹</i>Back</button><b>🛠️ Custom Bot</b></div>
+<div class="hd"><button class="backb" onclick="closeCustom()" aria-label="Back"><i>‹</i>Back</button><span id="cPl" class="cpl" hidden></span><b>🛠️ Custom Bot</b></div>
 <div id="dlbar"></div>
 <div id="learn"></div>
 
@@ -928,6 +928,9 @@ async function dlPoll(first){clearTimeout(dlTimer);let d;
  else{ if(dlWas){dlBackup()} setIf('dlbar',d.status==='error'?`<div class="card learn slim"><div class="lrow"><b style="color:var(--r)">Price history download failed</b></div><div class="small">${esc(d.error||'')} <a href="#" onclick="tMore();return false">Try again</a></div></div>`:'') }
  dlWas=run;tHist();
  dlTimer=setTimeout(dlPoll,run?1500:8000)}
+function cPlShow(){const el=$('cPl'),res=$('tres'),hd=el&&el.parentElement;if(!el||!res||!hd)return;const l=S.cPl;if(!l||!res.dataset.h&&!res.firstChild){el.hidden=true;return}
+ const past=res.getBoundingClientRect().bottom<hd.getBoundingClientRect().bottom+4;el.hidden=!past;if(past){el.textContent=l.t;el.className='cpl '+(l.up?'up':'dn')}}
+document.addEventListener('scroll',e=>{if(e.target&&e.target.closest&&e.target.closest('#csheet'))cPlShow()},true);
 function tDraw(r){const cv=r.coverage,d=r.deep||{},run=d.status==='running';S.tDeepRun=run;
  const short=cv.spanDays<r.days*0.85,dt=d=>new Date(d).toLocaleDateString(undefined,{month:'short',day:'numeric',year:'numeric'});
  let dl='';
@@ -935,9 +938,9 @@ function tDraw(r){const cv=r.coverage,d=r.deep||{},run=d.status==='running';S.tD
  else if(d.status==='error')dl=`<div class="hint" style="color:var(--r)">History download failed: ${esc(d.error||'')}. Use Refresh history above to try again.</div>`;
  else if(short)dl=`<div class="hint">Your saved history covers about ${Math.max(1,Math.round(cv.spanDays))} day${Math.round(cv.spanDays)<=1?'':'s'}, less than the ${r.days} you picked. Choose more days under Price history and tap Refresh.</div>`;
  if(r.news)dl+=`<div class="hint">News filter on: left out ${r.news.skippedMarkets} markets on ${r.news.newsDays} high-impact news day${r.news.newsDays===1?'':'s'}. Calendar data for older days covers the official US releases (jobs, CPI, GDP, PCE, Fed).</div>`;
- if(!cv.markets){setIf('tres',rcard('Results','Not enough history yet',`<b>Not enough history yet</b><div class="small" style="margin-top:6px">${run?'Fetching the last '+r.days+' days from Kalshi now.':cv.eligible?'No loaded markets fall in the last '+r.days+' days.':'History is still loading from Kalshi.'}</div>${dl}`));return}
+  if(!cv.markets){S.cPl=null;cPlShow();setIf('tres',rcard('Results','Not enough history yet',`<b>Not enough history yet</b><div class="small" style="margin-top:6px">${run?'Fetching the last '+r.days+' days from Kalshi now.':cv.eligible?'No loaded markets fall in the last '+r.days+' days.':'History is still loading from Kalshi.'}</div>${dl}`));return}
  const kinds=r.perKind.map(k=>`<div class="tl"><span><b>${esc(k.label)}</b><div class="s">${k.trades} bets · ${k.winRate!=null?Math.round(k.winRate*100)+'% won':'no bets'}</div></span><span class="${k.pnl>=0?'up':'dn'}" style="font-weight:700">${sgn(k.pnl)}</span></div>`).join('');
- const up=r.pnl>=0;
+ const up=r.pnl>=0;S.cPl={t:sgn(r.pnl),up};cPlShow();
  setIf('tres',rcard('Results',`${sgn(r.pnl)} (${pc(r.ret)})`,`<div class="small">${bal(r.start)} started · ${r.days} days · ${(r.minutesList||[r.minutes]).join('/')} min before close${r.opts&&r.opts.sides!=='both'?' · '+r.opts.sides.toUpperCase()+' only':''}</div>
  <div class="tbig ${up?'up':'dn'}">${bal(r.end)}</div><div class="${up?'up':'dn'}" style="font-weight:700">${sgn(r.pnl)} (${pc(r.ret)})</div>${tCurve(r)}
  <div class="tgrid"><div><div class="n">${r.trades}</div><div class="l">bets placed</div></div><div><div class="n">${r.winRate!=null?Math.round(r.winRate*100)+'%':'–'}</div><div class="l">won</div></div><div><div class="n dn">−${Math.round(r.maxDrawdown*100)}%</div><div class="l">worst drop from a peak</div></div><div><div class="n">${r.avgBet!=null?bal(r.avgBet):'–'}</div><div class="l">average bet</div></div></div>
