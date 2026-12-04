@@ -532,8 +532,15 @@ const adminStatus = (uid, seen) => { // what the admin sees next to each user
   if (paperOn) return { key: ago <= 5 * MIN ? "paper_on" : "paper_off", liveOn, paperOn };
   return { key: ago >= 60 * MIN ? "offline" : "idle", liveOn, paperOn };
 };
+const botNames = (uid) => { const o = {}; for (const b of liveBots(uid)) o[b.id] = b.label; return o; };
+const runningBots = (uid) => { // names of the bots this user has running: followed live bots (if armed) and their own paper bots that are switched on
+  const nm = botNames(uid), out = { live: [], paper: [] };
+  try { const st = liveFor(uid).state; if (st.armed) out.live = (st.botIds || []).map((id) => nm[id] || id); } catch {}
+  for (const id of [customIid(uid), ...saved.filter((m) => savedOwned(m, uid)).map((m) => m.id)]) if (bots[id] && bots[id].state && bots[id].state.enabled) out.paper.push(nm[id] || id);
+  return out;
+};
 const adminRow = async (m) => {
-  const row = { uid: m.uid, email: m.email, nick: m.nick, status: adminStatus(m.uid, m.lastSeen).key, liveOn: adminStatus(m.uid, m.lastSeen).liveOn, paperOn: adminStatus(m.uid, m.lastSeen).paperOn, lastSeen: m.lastSeen || null, joined: m.created, connected: m.hasKey, sub: users.subInfo(m.uid), subKey: (() => { const i = users.subInfo(m.uid) || {}; return i.comped ? "free" : i.subscribed ? "sub" : "none"; })(), balance: null, wins: 0, losses: 0, trades: 0, pnl: 0 };
+  const row = { bots: runningBots(m.uid), uid: m.uid, email: m.email, nick: m.nick, status: adminStatus(m.uid, m.lastSeen).key, liveOn: adminStatus(m.uid, m.lastSeen).liveOn, paperOn: adminStatus(m.uid, m.lastSeen).paperOn, lastSeen: m.lastSeen || null, joined: m.created, connected: m.hasKey, sub: users.subInfo(m.uid), subKey: (() => { const i = users.subInfo(m.uid) || {}; return i.comped ? "free" : i.subscribed ? "sub" : "none"; })(), balance: null, wins: 0, losses: 0, trades: 0, pnl: 0 };
   if (!m.hasKey) return row;
   try { const c = liveFor(m.uid), [v, p] = await Promise.all([c.view(), c.pnl(120000).catch(() => null)]); row.balance = v.balance ?? null; row.armed = !!v.armed; if (p) { row.wins = p.wins || 0; row.losses = p.losses || 0; row.trades = p.n || 0; row.pnl = p.all || 0; } } catch (e) { row.error = String(e.message || e).slice(0, 80); }
   return row;
@@ -557,7 +564,7 @@ app.post("/api/admin/delete", users.requireOwner, wrap(async (req, res) => {
 }));
 app.get("/api/admin/orders", users.requireOwner, (req, res) => { // all live orders of all users, as CSV
   const rows = new Map(), mail = Object.fromEntries(users.userList().map((u) => [u.uid, u.email]));
-  const add = (r) => { if (r && r.t) rows.set([r.uid, r.t, r.ticker, r.tier].join("|"), r); };
+  const only = req.query.uid ? String(req.query.uid) : null, add = (r) => { if (r && r.t && (!only || r.uid === only)) rows.set([r.uid, r.t, r.ticker, r.tier].join("|"), r); };
   try { for (const line of fs.readFileSync(LEDGER(), "utf8").split("\n")) { if (line) try { add(JSON.parse(line)); } catch {} } } catch {}
   for (const [uid, c] of lives) for (const o of c.state.orders || []) add({ uid, ...o }); // orders from before the ledger existed
   const q = (v) => { v = v == null ? "" : String(v); return /[",\n]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v; };
@@ -565,6 +572,17 @@ app.get("/api/admin/orders", users.requireOwner, (req, res) => { // all live ord
   const out = [head.join(",")]; for (const r of [...rows.values()].sort((a, b) => a.t - b.t)) out.push([new Date(r.t).toISOString(), mail[r.uid] || "(deleted user)", r.bot, r.ticker, r.side, r.tier, r.wanted, r.limit, r.status, r.filled, r.cost, r.error, r.id].map(q).join(","));
   res.set({ "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="kashsniper-live-orders.csv"' }); res.send(out.join("\n") + "\n");
 });
+app.get("/api/admin/user/:uid", users.requireOwner, wrap(async (req, res) => {
+  const uid = String(req.params.uid), m = users.userList().find((u) => u.uid === uid);
+  if (!m) return res.status(404).json({ error: "No such user." });
+  const row = await adminRow(m), c = liveFor(uid), S = c.state, nm = botNames(uid), rows = new Map();
+  const add = (r) => { if (r && r.t) rows.set([r.t, r.ticker, r.tier].join("|"), r); };
+  try { for (const line of fs.readFileSync(LEDGER(), "utf8").split("\n")) { if (line) try { const r = JSON.parse(line); if (r.uid === uid) add(r); } catch {} } } catch {}
+  for (const o of S.orders || []) add({ uid, ...o });
+  const paper = [customIid(uid), ...saved.filter((x) => savedOwned(x, uid)).map((x) => x.id)].filter((id) => bots[id]).map((id) => { const st = bots[id].state; return { id, label: nm[id] || id, enabled: !!st.enabled, startBalance: st.startBalance, cash: st.cash, realized: st.realized, openLots: (st.lots || []).length, trades: (st.trades || []).slice(0, 100), log: (st.log || []).slice(0, 40) }; });
+  res.json({ ...row, me: users.me(uid), live: { armed: !!S.armed, endAfter: !!S.endAfter, stopNote: S.stopNote || null, botIds: S.botIds || [], botNames: (S.botIds || []).map((id) => nm[id] || id), perBetCap: S.perBetCap, dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, events: (S.events || []).slice(0, 60) },
+    orders: [...rows.values()].sort((a, b) => b.t - a.t).slice(0, 500), paper });
+}));
 app.post("/api/admin/nick", users.requireOwner, (req, res) => { const b = req.body || {}; if (!users.setNick(String(b.uid || ""), b.nick)) return res.status(404).json({ error: "No such user." }); res.json({ ok: true }); });
 app.get("/api/me/balance", users.requireUser, wrap(async (req, res) => { // live balance + settled P&L for the menu; $0 until a Kalshi key is connected
   if (!users.hasKalshiKey(req.uid)) return res.json({ connected: false, botId: null, balance: 0, owner: users.isOwner(req.uid), live: false, paper: paperRunning(req.uid) });
