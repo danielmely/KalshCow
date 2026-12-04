@@ -70,7 +70,7 @@ export function touch(uid, now = Date.now()) { seen.set(uid, now); const u = loa
 export const lastSeen = (uid) => Math.max(seen.get(uid) || 0, (load().users[uid] || {}).lastSeen || 0);
 export const requireUser = (req, res, next) => { const uid = authFromToken(tokenFromReq(req)); if (!uid) return res.status(401).json({ error: "Sign in needed." }); touch(uid); req.uid = uid; next(); };
 export const requireOwner = (req, res, next) => requireUser(req, res, () => (isOwner(req.uid) ? next() : res.status(403).json({ error: "Admin only." })));
-export const userList = () => Object.values(load().users).map((u) => ({ uid: u.id, email: u.email, nick: u.nick || "", created: u.created || null, lastSeen: lastSeen(u.id), hasKey: !!u.kalshi }));
+export const userList = () => Object.values(load().users).map((u) => ({ uid: u.id, email: u.email, nick: u.nick || "", created: u.created || null, lastSeen: lastSeen(u.id), hasKey: !!u.kalshi, tester: !!u.testerView }));
 export const chatProfile = (uid) => { const u = load().users[uid]; return u ? { name: u.chatName || "", since: u.created || null } : null; };
 export function setChatName(uid, name) {
   const u = load().users[uid]; if (!u) return { error: "Sign in needed." };
