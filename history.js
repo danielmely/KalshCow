@@ -256,7 +256,7 @@ export async function deepRun(days, perDay = 12) {
 }
 
 // ---- Deeper history for other coins (ETH, SOL), kept apart from Bitcoin so the tester can replay any of them ----
-export const COINS = { BTC: { series: "KXBTC15M", product: "BTC-USD", label: "Bitcoin" }, ETH: { series: "KXETH15M", product: "ETH-USD", label: "Ethereum" }, SOL: { series: "KXSOL15M", product: "SOL-USD", label: "Solana" } };
+export const COINS = { BTC: { series: "KXBTC15M", product: "BTC-USD", label: "Bitcoin" }, ETH: { series: "KXETH15M", product: "ETH-USD", label: "Ethereum" }, SOL: { series: "KXSOL15M", product: "SOL-USD", label: "Solana" }, XRP: { series: "KXXRP15M", product: "XRP-USD", label: "XRP" }, DOGE: { series: "KXDOGE15M", product: "DOGE-USD", label: "Dogecoin" } };
 export const coinOk = (c) => Object.prototype.hasOwnProperty.call(COINS, c);
 const xs = {};
 const XS = (a) => xs[a] || (xs[a] = { samples: [], deep: { status: "idle", days: 0, phase: "", done: 0, total: 0, added: 0, started: 0, finished: 0, error: null } });
@@ -355,7 +355,7 @@ export async function keepCoin(a) {
   } catch (e) { k.status = "error"; k.error = String(e.message || e).slice(0, 200); }
   return true;
 }
-export const forceDeepCheck = () => { for (const c of ["BTC", "ETH", "SOL"]) KS(c).lastDeep = 0; }; // next keeper pass adds the new day(s) to the year of history
+export const forceDeepCheck = () => { for (const c of Object.keys(COINS)) KS(c).lastDeep = 0; }; // next keeper pass adds the new day(s) to the year of history
 export const keepInfo = (a) => ({ ...KS(a), count: XS(a).samples.length });
 
 // ---- Bitcoin keeper: the last 60 days of every market are now saved too, and topped up every hour (same as Ethereum and Solana) ----

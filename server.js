@@ -86,7 +86,8 @@ async function seedTrace() {
   } catch {}
 }
 // Fast refresh (3s) of just the open 15-minute Bitcoin markets, so the live panel prices stay fresh.
-const pastC = { ETH: [], SOL: [] };
+const ALT = ["ETH", "SOL", "XRP", "DOGE"]; // coins besides Bitcoin
+const pastC = { ETH: [], SOL: [], XRP: [], DOGE: [] };
 async function pastLoop() {
   for (;;) {
     try {
@@ -97,7 +98,7 @@ async function pastLoop() {
       const rows = (j.markets || []).filter((m) => m.result === "yes" || m.result === "no").map((m) => ({ ticker: m.ticker, close: Date.parse(m.close_time), result: m.result })).sort((a, b) => a.close - b.close);
       if (rows.length) { past.length = 0; past.push(...rows.slice(-6)); }
     } catch {}
-    for (const a of ["ETH", "SOL"]) { // the same recent-results strip for the other two coins
+    for (const a of ALT) { // the same recent-results strip for the other coins
       try {
         const u = new URL(BASE + "/markets");
         u.searchParams.set("series_ticker", "KXXXX15M".replace("XXX", a)); u.searchParams.set("status", "settled"); u.searchParams.set("limit", "8");
@@ -131,7 +132,7 @@ async function crypto15Loop() {
   }
 }
 // ---- Charts page: the three live Kalshi crypto 15-minute markets (Bitcoin, Ethereum, Solana) ----
-const CHART_COINS = { BTC: "Bitcoin", ETH: "Ethereum", SOL: "Solana" };
+const CHART_COINS = { BTC: "Bitcoin", ETH: "Ethereum", SOL: "Solana", XRP: "XRP", DOGE: "Dogecoin" };
 function chartData(coin, { trace = true, since = 65 * 60000 } = {}) {
   const now = Date.now();
   if (coin === "BTC") {
@@ -335,10 +336,10 @@ export function _startFeed() { return startFeed(); }
 function startFeed() {
   let ws;
   try { ws = new WS(process.env.COINBASE_WS_URL || "wss://ws-feed.exchange.coinbase.com"); } catch (e) { feedErr = String(e.message || e).slice(0, 120); return setTimeout(startFeed, 5000); }
-  ws.on("open", () => { feedErr = null; feedLast = Date.now(); ws.send(JSON.stringify({ type: "subscribe", product_ids: ["BTC-USD", "ETH-USD", "SOL-USD"], channels: ["ticker"] })); });
+  ws.on("open", () => { feedErr = null; feedLast = Date.now(); ws.send(JSON.stringify({ type: "subscribe", product_ids: ["BTC-USD", "ETH-USD", "SOL-USD", "XRP-USD", "DOGE-USD"], channels: ["ticker"] })); });
   ws.on("message", (raw) => {
     feedLast = Date.now();
-    try { const d = JSON.parse(String(raw)); const p = Number(d.price); if (d.type === "ticker" && p > 0 && d.product_id && d.product_id !== "BTC-USD") { const f = feedsC[d.product_id.slice(0, 3)]; if (f) { f.spot = p; f.ts = Date.now(); kickBots(); } } else if (d.type === "ticker" && p > 0) { feedAlive = true; pushTick(cbTicks, p); biasNow(); kickBots(); if (!brtiFresh()) btc = { ...btc, spot: p, ts: Date.now(), src: "Coinbase" }; } } catch {}
+    try { const d = JSON.parse(String(raw)); const p = Number(d.price); if (d.type === "ticker" && p > 0 && d.product_id && d.product_id !== "BTC-USD") { const f = feedsC[d.product_id.split("-")[0]]; if (f) { f.spot = p; f.ts = Date.now(); kickBots(); } } else if (d.type === "ticker" && p > 0) { feedAlive = true; pushTick(cbTicks, p); biasNow(); kickBots(); if (!brtiFresh()) btc = { ...btc, spot: p, ts: Date.now(), src: "Coinbase" }; } } catch {}
   });
   const wd = setInterval(() => { if (Date.now() - feedLast > 10000) { try { ws.terminate(); } catch {} } }, 3000); // silent connection: reconnect
   let done = false;
@@ -414,8 +415,8 @@ export function currentBtcMarket(now = Date.now(), markets = live.markets) {
   return m ? { ticker: m.ticker, close: Date.parse(m.close), yesAsk: q.yes, noAsk: q.no, target: m.floor, spot: adjBtc(btc).spot, vol: btc.vol30 || btc.vol } : null;
 }
 // Other coins (ETH, SOL): each has its own spot price, 30-minute volatility and current 15-minute market, for the paper bots that trade them
-const feedsC = { ETH: { series: "KXETH15M", product: "ETH-USD", spot: null, vol: 0.6, ts: 0, mk: null, mkTs: 0 }, SOL: { series: "KXSOL15M", product: "SOL-USD", spot: null, vol: 0.8, ts: 0, mk: null, mkTs: 0 } };
-const traceC = { ETH: [], SOL: [] };
+const feedsC = Object.fromEntries([["ETH", "ETH-USD", 0.6], ["SOL", "SOL-USD", 0.8], ["XRP", "XRP-USD", 0.9], ["DOGE", "DOGE-USD", 1.0]].map(([a, p, vol]) => [a, { series: "KX" + a + "15M", product: p, spot: null, vol, ts: 0, mk: null, mkTs: 0 }]));
+const traceC = { ETH: [], SOL: [], XRP: [], DOGE: [] };
 async function coinLoop(a) {
   const f = feedsC[a]; let lastVol = 0, lastMk = 0;
   for (;;) {
@@ -474,7 +475,7 @@ function botStepNow() {
       botAsked[l.ticker] = now;
       getJson(BASE + "/markets/" + encodeURIComponent(l.ticker)).then((j) => { const r = j.market && j.market.result; if (r === "yes" || r === "no") botResults[l.ticker] = r; }).catch(() => {});
     }
-    const mkts = { BTC: live.ts && now - live.ts < 15000 ? currentBtcMarket(now) : null, ETH: currentCoinMarket("ETH", now), SOL: currentCoinMarket("SOL", now) };
+    const mkts = { BTC: live.ts && now - live.ts < 15000 ? currentBtcMarket(now) : null, ...Object.fromEntries(ALT.map((a) => [a, currentCoinMarket(a, now)])) };
     for (const id of botIds()) {
       const mkt = mkts[assetFor(id)];
       const b = bots[id], sig = () => b.state.trades.length + b.state.lots.length + b.state.log.length + b.state.cash, before = sig();
@@ -707,7 +708,7 @@ app.post("/api/admin/speedcheck", users.requireOwner, wrap(async (req, res) => {
   const recent = stepTs.filter((t) => now - t < 5000).length;
   res.json({ t: now, kalshiMs: median(kal.filter((x) => x !== null)), coinbaseMs: median(cbs.filter((x) => x !== null)), yourKalshiMs: mine && mine.ms.length ? median(mine.ms) : null, yourKalshiError: mine ? mine.error || null : "no Kalshi key connected for this account",
     feeds: { coinbaseStreamAgeMs: lastCb ? now - lastCb : null, indexAgeMs: brti.ts ? now - brti.ts : null, indexOn: !!brti.on, quoteStream: !!(qWs && qWs.readyState === 1), quoteAgeMs: qNew ? now - qNew : null, quoteMarkets: qWanted.size,
-      ethSpotAgeMs: feedsC.ETH.ts ? now - feedsC.ETH.ts : null, solSpotAgeMs: feedsC.SOL.ts ? now - feedsC.SOL.ts : null, restQuoteAgeMs: live.ts ? now - live.ts : null },
+      ethSpotAgeMs: feedsC.ETH.ts ? now - feedsC.ETH.ts : null, solSpotAgeMs: feedsC.SOL.ts ? now - feedsC.SOL.ts : null, xrpSpotAgeMs: feedsC.XRP.ts ? now - feedsC.XRP.ts : null, dogeSpotAgeMs: feedsC.DOGE.ts ? now - feedsC.DOGE.ts : null, restQuoteAgeMs: live.ts ? now - live.ts : null },
     bots: { stepsPerSec: Math.round((recent / 5) * 10) / 10, stepMs: lastStepMs, count: botIds().length }, eventLoopLagMs: lag });
 }));
 app.get("/api/admin/user/:uid", users.requireOwner, wrap(async (req, res) => {
@@ -895,7 +896,7 @@ async function syncHistoryAll() {
   if (syncAll) return syncAll;
   syncAll = (async () => {
     const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), D = 86400000, dayStart = Math.floor((Date.now() - 5 * 3600000) / D) * D + 5 * 3600000;
-    for (const c of ["BTC", "ETH", "SOL"]) {
+    for (const c of ["BTC", ...ALT]) {
       try {
         for (let i = 0; i < 720; i++) { const d = hist.deepInfoFor(c), k = hist.keep[c]; if (d.status !== "running" && !(k && k.status === "running") && !(c === "BTC" && hist.state.status === "running")) break; await sleep(5000); }
         const d = hist.deepInfoFor(c); if (d.count && (d.days || 0) >= 365 && d.finished && d.finished >= dayStart) continue;
@@ -931,7 +932,7 @@ async function reportFor(req) {
     let rows = []; try { rows = await liveFor(uid).settled(); } catch {}
     const by = {}; for (const o of liveFor(uid).state.orders || []) if (o.filled > 0 && !by[o.ticker]) by[o.ticker] = o;
     const num = (x) => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
-    const coinOf = (tk) => /^KXETH/.test(tk) ? "ETH" : /^KXSOL/.test(tk) ? "SOL" : /^KXBTC/.test(tk) ? "BTC" : "";
+    const coinOf = (tk) => /^KXETH/.test(tk) ? "ETH" : /^KXSOL/.test(tk) ? "SOL" : /^KXXRP/.test(tk) ? "XRP" : /^KXDOGE/.test(tk) ? "DOGE" : /^KXBTC/.test(tk) ? "BTC" : "";
     const t = rows.filter((r) => num(r.fees_paid_dollars) || num(r.realized_pnl_dollars) || num(r.total_traded_dollars)).map((r) => { const o = by[r.ticker], pnl = num(r.realized_pnl_dollars) - num(r.fees_paid_dollars), cost = num(r.total_traded_dollars); return { t: Date.parse(r.last_updated_ts || r.settled_time) || 0, ticker: r.ticker, side: o ? o.side : "", minute: null, part: 0, contracts: o ? o.filled : null, entry: null, cost, pnl, ret: cost ? pnl / cost : 0, reason: "", result: pnl > 0 ? "won" : "lost", coinX: coinOf(r.ticker) }; });
     sets.push({ id: "live", label: "Live (real money)", coin: "", t });
   }
@@ -1138,10 +1139,10 @@ if (process.argv[1]?.endsWith("server.js")) {
   // (for example Kalshi answers "too many requests"), try again until it completes.
   const loadHistory = async () => { await hist.run(); if (!hist.state.finished) setTimeout(loadHistory, 60000); };
   setTimeout(loadHistory, 3000);
-  hist.loadDeep(); hist.loadRecentBtc(); hist.loadBrti(); setInterval(() => { hist.saveBrti(); if (biasEma !== null) hist.setBtcBias(biasEma); }, 60000); startFeed(); startBrti(); accountLoop(); botLoop(); pastLoop(); crawlLoop(); btcLoop(); btcMarketLoop(); crypto15Loop(); coinLoop("ETH"); coinLoop("SOL"); hist.loadDeepFor("ETH"); hist.loadDeepFor("SOL"); seedTrace();
+  hist.loadDeep(); hist.loadRecentBtc(); hist.loadBrti(); setInterval(() => { hist.saveBrti(); if (biasEma !== null) hist.setBtcBias(biasEma); }, 60000); startFeed(); startBrti(); accountLoop(); botLoop(); pastLoop(); crawlLoop(); btcLoop(); btcMarketLoop(); crypto15Loop(); for (const a of ALT) { coinLoop(a); hist.loadDeepFor(a); } seedTrace();
   // Ethereum and Solana get the same history as Bitcoin (60 days of every market + a year sampled), downloaded once and saved in DATA_DIR. After Bitcoin has loaded, one coin at a time
   // (to stay inside Kalshi's rate limit); then every hour the new markets are added, and once a day the new days of the year.
-  const keeper = async () => { for (const c of ["BTC", "ETH", "SOL"]) { try { await (c === "BTC" ? hist.keepBtc() : hist.keepCoin(c)); } catch (e) { console.error("keeper", c, e.message || e); } } };
+  const keeper = async () => { for (const c of ["BTC", ...ALT]) { try { await (c === "BTC" ? hist.keepBtc() : hist.keepCoin(c)); } catch (e) { console.error("keeper", c, e.message || e); } } };
   setInterval(() => { for (const c of lives.values()) c.tick().catch(() => {}); }, 15000);
   setInterval(() => { for (const c of lives.values()) c.warm().catch(() => {}); }, 5000); // armed accounts: keep balance/open money fresh in memory and the Kalshi connection warm // finish "end session" requests once the open trade has settled
   const startKeeper = () => { if (!hist.state.finished && hist.state.status !== "done") return setTimeout(startKeeper, 30000); keeper(); setInterval(keeper, 3600000); };
