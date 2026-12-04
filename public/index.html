@@ -1174,10 +1174,8 @@ async function histSync(){if(hsBusy)return;hsBusy=true;
   let d=await hsGet(c);if(!d)continue;
   if(d.status==='running')d=await hsWait(c);
   if(d&&!d.count){try{const t=localStorage.getItem(hsKey(c));if(t)await fetch('/api/backtest/import?coin='+c,{method:'POST',headers:{'Content-Type':'application/json'},body:t});d=await hsGet(c)}catch(e){}}
-  const dayStart=new Date();dayStart.setHours(0,0,0,0);
-  if(d&&(!d.count||(d.days||0)<365||!d.finished||d.finished<dayStart.getTime())){
-   try{await fetch('/api/backtest/history',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({days:365,coin:c})})}catch(e){continue}
-   await new Promise(r=>setTimeout(r,1500));d=await hsWait(c)}
+  if(c==='BTC'){try{await fetch('/api/backtest/sync-all',{method:'POST'})}catch(e){}await new Promise(r=>setTimeout(r,1500))} // the server downloads all three coins itself, so it carries on if the app is closed
+  d=await hsWait(c);
   try{const j=await (await fetch('/api/backtest/export?coin='+c)).json();if(j&&j.s&&j.s.length)localStorage.setItem(hsKey(c),JSON.stringify(j))}catch(e){}
  }localStorage.setItem('kc_histsync',hsDay())}catch(e){}
  hsBusy=false}

@@ -731,6 +731,23 @@ app.delete("/api/kalshi/connect", users.requireUser, wrap(async (req, res) => {
 }));
 const coinOf = (req) => { const c = String((req.query && req.query.coin) || (req.body && req.body.coin) || "BTC"); return hist.coinOk(c) ? c : "BTC"; };
 app.post("/api/backtest/history", (req, res) => { const c = coinOf(req); hist.deepRunFor(c, Number(req.body && req.body.days) || 30); res.json(hist.deepInfoFor(c)); });
+// Runs on the server, so it keeps going after the app is closed: a full year of history for all three coins, one coin at a time, skipping any coin already fully up to date today.
+let syncAll = null;
+async function syncHistoryAll() {
+  if (syncAll) return syncAll;
+  syncAll = (async () => {
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms)), D = 86400000, dayStart = Math.floor((Date.now() - 5 * 3600000) / D) * D + 5 * 3600000;
+    for (const c of ["BTC", "ETH", "SOL"]) {
+      try {
+        for (let i = 0; i < 720; i++) { const d = hist.deepInfoFor(c), k = hist.keep[c]; if (d.status !== "running" && !(k && k.status === "running") && !(c === "BTC" && hist.state.status === "running")) break; await sleep(5000); }
+        const d = hist.deepInfoFor(c); if (d.count && (d.days || 0) >= 365 && d.finished && d.finished >= dayStart) continue;
+        await (c === "BTC" ? hist.deepRun(365) : hist.deepRunFor(c, 365));
+      } catch (e) { console.error("history sync", c, e.message || e); }
+    }
+  })().finally(() => { syncAll = null; });
+  return syncAll;
+}
+app.post("/api/backtest/sync-all", (_req, res) => { syncHistoryAll(); res.json({ started: true }); });
 app.get("/api/backtest/history", (req, res) => res.json(hist.deepInfoFor(coinOf(req))));
 app.get("/api/backtest/export", (req, res) => res.json(hist.deepExportFor(coinOf(req))));
 app.post("/api/backtest/import", express.json({ limit: "25mb" }), (req, res) => { const c = coinOf(req); res.json({ imported: hist.deepImportFor(c, req.body), ...hist.deepInfoFor(c) }); });
