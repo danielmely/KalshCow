@@ -677,28 +677,39 @@ const botFor = (req, write = false) => {
 };
 const botOut = (b, id) => { const a = assetFor(id), m = a === "BTC" ? currentBtcMarket() : currentCoinMarket(a), o = b.summary(Date.now(), m && m.ticker), s = saved.find((x) => x.id === id); if (s) o.meta = { saved: true, name: s.name, tester: s.tester, test: s.test, created: s.created }; return o; };
 // ---- Reports: totals and every trade for the preset bots over any date range ----
-app.get("/api/report", (req, res) => {
+app.get("/api/report", wrap(async (req, res) => {
   const from = Number(req.query.from) || 0, to = Number(req.query.to) || Date.now() + 86400000, tz = Number(req.query.tz) || 0; // tz = minutes behind UTC, like Date.getTimezoneOffset()
   const day = (t) => new Date(t - tz * 60000).toISOString().slice(0, 10);
   const out = { from, to, generated: Date.now(), bots: [], totals: null, daily: [], trades: [] }, dmap = {};
-  for (const id of Object.keys(botmod.PRESETS)) {
-    const label = botmod.PRESETS[id].label || id, coin = assetFor(id);
-    const t = readTrades(id).filter((x) => x.t >= from && x.t <= to);
+  const show = ["paper", "live", "both"].includes(req.query.show) ? req.query.show : "paper", uid = users.optUid(req);
+  const sets = [];
+  if (show !== "live") for (const id of Object.keys(botmod.PRESETS)) sets.push({ id, label: botmod.PRESETS[id].label || id, coin: assetFor(id), t: readTrades(id) });
+  if (show !== "paper" && uid && users.hasKalshiKey(uid)) {
+    let rows = []; try { rows = await liveFor(uid).settled(); } catch {}
+    const by = {}; for (const o of liveFor(uid).state.orders || []) if (o.filled > 0 && !by[o.ticker]) by[o.ticker] = o;
+    const num = (x) => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
+    const coinOf = (tk) => /^KXETH/.test(tk) ? "ETH" : /^KXSOL/.test(tk) ? "SOL" : /^KXBTC/.test(tk) ? "BTC" : "";
+    const t = rows.filter((r) => num(r.fees_paid_dollars) || num(r.realized_pnl_dollars) || num(r.total_traded_dollars)).map((r) => { const o = by[r.ticker], pnl = num(r.realized_pnl_dollars) - num(r.fees_paid_dollars), cost = num(r.total_traded_dollars); return { t: Date.parse(r.last_updated_ts || r.settled_time) || 0, ticker: r.ticker, side: o ? o.side : "", minute: null, part: 0, contracts: o ? o.filled : null, entry: null, cost, pnl, ret: cost ? pnl / cost : 0, reason: "", result: pnl > 0 ? "won" : "lost", coinX: coinOf(r.ticker) }; });
+    sets.push({ id: "live", label: "Live (real money)", coin: "", t });
+  }
+  for (const { id, label, coin: coin0, t: all } of sets) {
+    const t = all.filter((x) => x.t >= from && x.t <= to), coin = coin0;
     const wins = t.filter((x) => x.pnl > 0), loss = t.filter((x) => x.pnl <= 0), pnl = t.reduce((a, x) => a + x.pnl, 0), cost = t.reduce((a, x) => a + x.cost, 0);
     const sum = (a) => a.reduce((q, x) => q + x.pnl, 0);
     out.bots.push({ id, label, coin, trades: t.length, wins: wins.length, losses: loss.length, winRate: t.length ? wins.length / t.length : null, pnl, wagered: cost, roi: cost ? pnl / cost : null, avgWin: wins.length ? sum(wins) / wins.length : null, avgLoss: loss.length ? sum(loss) / loss.length : null, best: t.length ? Math.max(...t.map((x) => x.pnl)) : null, worst: t.length ? Math.min(...t.map((x) => x.pnl)) : null, first: t.length ? t[0].t : null, last: t.length ? t[t.length - 1].t : null });
     for (const x of t) {
       const k = day(x.t) + "|" + id, d = dmap[k] || (dmap[k] = { date: day(x.t), id, label, coin, trades: 0, wins: 0, pnl: 0 });
       d.trades++; if (x.pnl > 0) d.wins++; d.pnl += x.pnl;
-      out.trades.push({ ...x, id, label, coin });
+      out.trades.push({ ...x, id, label, coin: coin || x.coinX || "" });
     }
   }
+  out.show = show; out.liveNeedsKey = show !== "paper" && !(uid && users.hasKalshiKey(uid));
   out.daily = Object.values(dmap).sort((a, b) => a.date.localeCompare(b.date) || a.id.localeCompare(b.id));
   out.trades.sort((a, b) => a.t - b.t);
   const B = out.bots, n = B.reduce((a, b) => a + b.trades, 0), w = B.reduce((a, b) => a + b.wins, 0), c = B.reduce((a, b) => a + b.wagered, 0), p = B.reduce((a, b) => a + b.pnl, 0);
   out.totals = { trades: n, wins: w, losses: n - w, winRate: n ? w / n : null, pnl: p, wagered: c, roi: c ? p / c : null };
   res.json(out);
-});
+}));
 app.get("/api/bots", (req, res) => {
   const uid = users.optUid(req), out = {};
   if (uid) { out.custom = botOut(bots[ensureCustom(uid)], customIid(uid)); out.custom.mine = true; out.custom.isOwner = users.isOwner(uid); }

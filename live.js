@@ -158,7 +158,9 @@ export function createLive({ api, getKeySet, ledger = () => {}, guard = { check:
       for (const x of r.market_positions || []) rows.push(x);
       cur = r.cursor || ""; if (!cur || !(r.market_positions || []).length) break;
     }
-    const v = sumPnl(rows, now()); pnlCache = { t: now(), v }; return v;
+    const v = sumPnl(rows, now()); pnlCache = { t: now(), v }; rowsCache = rows; return v;
   }
-  return { onEntry, config, arm, kill, view, disarm, pnl, endAfter, tick, openCents: () => (snapCache ? snapCache.snap.open : 0), state: S };
+  let rowsCache = null;
+  async function settled() { await pnl(); return rowsCache || []; } // every market the account has traded, with realized P&L and fees
+  return { onEntry, config, arm, kill, view, disarm, pnl, settled, endAfter, tick, openCents: () => (snapCache ? snapCache.snap.open : 0), state: S };
 }

@@ -216,7 +216,8 @@ html,body{min-height:100%;background:var(--bg);touch-action:pan-x pan-y}
 </div></div>
 <div class="sheet" id="rpsheet"><div class="pane" role="dialog" aria-label="Reports">
 <div class="hd"><button class="backb" onclick="closeReports()" aria-label="Back"><i>‹</i>Back</button><b>Reports 📈</b></div>
-<div class="small">Totals and every trade from all the preset bots. Pick the dates, then download or copy. Results are pretend-money (paper) trades.</div>
+<div class="small">Totals and every trade. Pick which bots and the dates, then download or copy. Paper bots trade pretend money; Live shows your real Kalshi results.</div>
+<div class="card"><div class="q label" style="font-weight:650">Show</div><div class="seg" style="grid-template-columns:repeat(3,1fr)" id="rpShow"><span class="chip" data-s="paper" onclick="rpShowSet('paper')">Paper bots</span><span class="chip" data-s="live" onclick="rpShowSet('live')">Live bots</span><span class="chip" data-s="both" onclick="rpShowSet('both')">Both</span></div></div>
 <div class="card"><div class="q label" style="font-weight:650">Dates</div>
 <div class="seg" style="grid-template-columns:repeat(4,1fr)" id="rpQuick"><span class="chip" data-q="1" onclick="rpQuick(1)">Today</span><span class="chip" data-q="7" onclick="rpQuick(7)">7 days</span><span class="chip" data-q="30" onclick="rpQuick(30)">30 days</span><span class="chip on" data-q="0" onclick="rpQuick(0)">All time</span></div>
 <div style="display:flex;gap:10px;margin-top:10px"><label style="flex:1;font-size:13px;color:var(--mut)">From<input id="rpFrom" class="fld" style="margin-top:4px" type="date" onchange="rpCustom()"></label><label style="flex:1;font-size:13px;color:var(--mut)">To<input id="rpTo" class="fld" style="margin-top:4px" type="date" onchange="rpCustom()"></label></div></div>
@@ -1025,19 +1026,22 @@ function closeMkts(){$('mdrawer').classList.remove('on');document.body.style.ove
 
 // ---- Reports ----
 let RP=null,rpQ=0;
+const rpShowV=()=>['paper','live','both'].includes(CFG.rpShow)?CFG.rpShow:'paper';
+function rpShowDraw(){document.querySelectorAll('#rpShow .chip').forEach(c=>c.classList.toggle('on',c.dataset.s===rpShowV()))}
+function rpShowSet(v){CFG.rpShow=v;saveCfg();rpShowDraw();rpLoad()}
 function rpRange(){const f=$('rpFrom').value,t=$('rpTo').value;return {from:f?new Date(f+'T00:00:00').getTime():0,to:t?new Date(t+'T23:59:59.999').getTime():Date.now()+86400000}}
-function openReports(){$('rpsheet').classList.add('on');document.body.style.overflow='hidden';rpQuick(rpQ)}
+function openReports(){rpShowDraw();$('rpsheet').classList.add('on');document.body.style.overflow='hidden';rpQuick(rpQ)}
 function closeReports(){$('rpsheet').classList.remove('on');document.body.style.overflow=''}
 const rpDay=d=>{const x=new Date(d);return x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0')+'-'+String(x.getDate()).padStart(2,'0')}
 function rpQuick(n){rpQ=n;document.querySelectorAll('#rpQuick .chip').forEach(c=>c.classList.toggle('on',+c.dataset.q===n));
  $('rpFrom').value=n?rpDay(Date.now()-(n-1)*86400000):'';$('rpTo').value=n?rpDay(Date.now()):'';rpLoad()}
 function rpCustom(){document.querySelectorAll('#rpQuick .chip').forEach(c=>c.classList.remove('on'));rpLoad()}
 async function rpLoad(){const el=$('rpBody');el.innerHTML='<div class="small">Loading…</div>';const r=rpRange();
- try{const j=await (await fetch('/api/report?from='+r.from+'&to='+r.to+'&tz='+new Date().getTimezoneOffset())).json();RP=j;rpDraw()}catch(e){el.innerHTML='<div class="small" style="color:var(--r)">Could not load the report. Try again.</div>'}}
+ try{const j=await (await fetch('/api/report?from='+r.from+'&to='+r.to+'&show='+rpShowV()+'&tz='+new Date().getTimezoneOffset(),{headers:authHdr()})).json();RP=j;rpDraw()}catch(e){el.innerHTML='<div class="small" style="color:var(--r)">Could not load the report. Try again.</div>'}}
 const rpPct=v=>v==null?'–':(v*100).toFixed(1)+'%';
 const rpCls=v=>v>=0?'up':'dn';
 function rpDraw(){const j=RP,t=j.totals,el=$('rpBody');
- if(!t.trades){el.innerHTML='<div class="card"><div class="small">No trades in these dates yet.</div></div>';return}
+ if(!t.trades){el.innerHTML='<div class="card"><div class="small">'+(j.liveNeedsKey?'Live results need a connected Kalshi account. Connect it on the LIVE page.':'No trades in these dates yet.')+'</div></div>';return}
  const rows=j.bots.map(b=>`<div class="kv"><span><b style="color:var(--tx)">${esc(b.label)}</b><div class="small" style="margin:2px 0 0">${esc(b.coin)} · ${b.trades} trade${b.trades===1?'':'s'} · <b class="up">${b.wins}W</b>/<b class="dn">${b.losses}L</b> · ${rpPct(b.winRate)}</div></span><span><b class="${rpCls(b.pnl)}">${sgn(b.pnl)}</b></span></div>`).join('');
  el.innerHTML=`<div class="card"><div class="q label" style="font-weight:650">Totals</div>
  <div class="kv"><span>Profit / loss</span><span><b class="${rpCls(t.pnl)}">${sgn(t.pnl)}</b></span></div>
@@ -1060,11 +1064,11 @@ const rpTs=t=>new Date(t).toISOString().replace('T',' ').slice(0,19)+' UTC'
 function rpText(kind){const j=RP,t=j.totals;
  if(kind==='summary')return rpCsv(['Bot','Coin','Trades','Wins','Losses','Win rate %','Profit/loss $','Total bet $','Return on bets %','Avg win $','Avg loss $','Best trade $','Worst trade $','First trade (UTC)','Last trade (UTC)'],
   [...j.bots.map(b=>[b.label,b.coin,b.trades,b.wins,b.losses,rpF(b.winRate==null?null:b.winRate*100,1),rpF(b.pnl),rpF(b.wagered),rpF(b.roi==null?null:b.roi*100,1),rpF(b.avgWin),rpF(b.avgLoss),rpF(b.best),rpF(b.worst),b.first?rpTs(b.first):'',b.last?rpTs(b.last):'']),
-   ['ALL BOTS','',t.trades,t.wins,t.losses,rpF(t.winRate==null?null:t.winRate*100,1),rpF(t.pnl),rpF(t.wagered),rpF(t.roi==null?null:t.roi*100,1),'','','','','','']])
+   [RP.show==='live'?'LIVE TOTAL':RP.show==='both'?'ALL (PAPER + LIVE)':'ALL BOTS','',t.trades,t.wins,t.losses,rpF(t.winRate==null?null:t.winRate*100,1),rpF(t.pnl),rpF(t.wagered),rpF(t.roi==null?null:t.roi*100,1),'','','','','','']])
  if(kind==='daily')return rpCsv(['Date','Bot','Coin','Trades','Wins','Losses','Profit/loss $'],j.daily.map(d=>[d.date,d.label,d.coin,d.trades,d.wins,d.trades-d.wins,rpF(d.pnl)]))
  return rpCsv(['Time (UTC)','Bot','Coin','Market','Side','Contracts','Entry cents','Cost $','Profit/loss $','Return %','Why closed','Result'],j.trades.map(x=>[rpTs(x.t),x.label,x.coin,x.ticker,x.side,x.contracts,x.entry,rpF(x.cost),rpF(x.pnl),rpF(x.ret*100,1),x.reason||'',x.result||'']))}
-function rpDl(kind){if(!RP)return;const u=URL.createObjectURL(new Blob([rpText(kind)],{type:'text/csv'})),a=document.createElement('a'),f=$('rpFrom').value||'all',t=$('rpTo').value||rpDay(Date.now());a.href=u;a.download='kashsniper-'+({summary:'totals',daily:'daily',trades:'trades'}[kind])+'-'+f+'_to_'+t+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
-function rpCopy(btn){if(!RP)return;const t='KASHSNIPER REPORT\n\nTOTALS BY BOT\n'+rpText('summary')+'\n\nDAY BY DAY\n'+rpText('daily')+'\n\nEVERY TRADE\n'+rpText('trades'),done=()=>{btn.textContent='Copied ✓';setTimeout(()=>{btn.textContent='Copy everything as text'},2000)};
+function rpDl(kind){if(!RP)return;const u=URL.createObjectURL(new Blob([rpText(kind)],{type:'text/csv'})),a=document.createElement('a'),f=$('rpFrom').value||'all',t=$('rpTo').value||rpDay(Date.now());a.href=u;a.download='kashrocket-'+({summary:'totals',daily:'daily',trades:'trades'}[kind])+'-'+f+'_to_'+t+'.csv';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000)}
+function rpCopy(btn){if(!RP)return;const t='KASHROCKET REPORT\n\nTOTALS BY BOT\n'+rpText('summary')+'\n\nDAY BY DAY\n'+rpText('daily')+'\n\nEVERY TRADE\n'+rpText('trades'),done=()=>{btn.textContent='Copied ✓';setTimeout(()=>{btn.textContent='Copy everything as text'},2000)};
  const fb=()=>{const a=document.createElement('textarea');a.value=t;a.style.cssText='position:fixed;opacity:0';document.body.appendChild(a);a.select();try{document.execCommand('copy')}catch(e){}a.remove();done()};
  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done,fb);else fb()}
 
