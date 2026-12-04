@@ -30,7 +30,7 @@ export function loadLive(file = FILE()) { try { return { ...fresh(), ...JSON.par
 const clamp = (v, lo, hi, d) => { const n = Number(v); return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : d; };
 const cents = (x) => Math.round(Number(x) * 100);
 
-export function createLive({ api, getKeySet, ledger = () => {}, guard = { check: () => null }, entitled = () => true, newsBlocked = () => null, state = loadLive(), persist = (s) => { try { fs.mkdirSync(path.dirname(FILE()), { recursive: true }); fs.writeFileSync(FILE(), JSON.stringify(s)); } catch {} }, now = () => Date.now() }) {
+export function createLive({ api, getKeySet, botTickers = null, ledger = () => {}, guard = { check: () => null }, entitled = () => true, newsBlocked = () => null, state = loadLive(), persist = (s) => { try { fs.mkdirSync(path.dirname(FILE()), { recursive: true }); fs.writeFileSync(FILE(), JSON.stringify(s)); } catch {} }, now = () => Date.now() }) {
   const S = state;
   if (!Array.isArray(S.botIds)) S.botIds = S.botId ? [S.botId] : []; // older saved state followed a single bot
   const MAX_BOTS = 3;
@@ -176,12 +176,13 @@ export function createLive({ api, getKeySet, ledger = () => {}, guard = { check:
   let pnlCache = null; // {t, v}: settled-market results for the whole account, cached so the menu can poll without hammering Kalshi
   async function pnl(maxAge = 60000) {
     if (pnlCache && now() - pnlCache.t < maxAge) return pnlCache.v;
-    const rows = []; let cur = "";
+    let rows = []; let cur = "";
     for (let i = 0; i < 30; i++) { // up to 30 pages of 1000 markets
       const r = await api.get("/portfolio/positions?settlement_status=all&count_filter=total_traded&limit=1000" + (cur ? "&cursor=" + encodeURIComponent(cur) : ""));
       for (const x of r.market_positions || []) rows.push(x);
       cur = r.cursor || ""; if (!cur || !(r.market_positions || []).length) break;
     }
+    if (botTickers) { const tk = botTickers(); rows = rows.filter((r) => tk.has(r.ticker)); } // only markets the bot itself bought into; manual Kalshi trades are ignored
     const v = sumPnl(rows, now()); pnlCache = { t: now(), v }; rowsCache = rows; return v;
   }
   let rowsCache = null;
