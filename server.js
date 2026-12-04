@@ -666,30 +666,30 @@ async function pingKalshi(key, n = 3) {
   for (let i = 0; i < n; i++) { const t = Date.now(); try { await kalshiGet("/portfolio/balance", { id: key.id, pem: key.pem }); ms.push(Date.now() - t); } catch (e) { return { ms, error: String(e.message || e).slice(0, 100) }; } }
   return { ms };
 }
-async function speedFor(uid) {
-  const c = speedCache.get(uid); if (c && Date.now() - c.t < 55000) return c.v;
+async function speedFor(uid, n = 3, maxAge = 55000) {
+  const c = speedCache.get(uid); if (c && Date.now() - c.t < maxAge) return c.v;
   const v = { t: Date.now(), connected: users.hasKalshiKey(uid) }, S = liveFor(uid).state, lo = (S.orders || []).find((o) => o.orderMs != null);
   if (lo) v.lastOrder = { t: lo.t, prepMs: lo.prepMs, orderMs: lo.orderMs, cached: !!lo.cached };
-  if (v.connected) { const key = users.getKalshiKey(uid); const r = key ? await pingKalshi(key, 3) : { ms: [], error: "no key" }; if (r.ms.length) { v.rttMs = median(r.ms); v.minMs = Math.min(...r.ms); } if (r.error) v.error = r.error; }
+  if (v.connected) { const key = users.getKalshiKey(uid); const r = key ? await pingKalshi(key, n) : { ms: [], error: "no key" }; if (r.ms.length) { v.rttMs = median(r.ms); v.minMs = Math.min(...r.ms); } if (r.error) v.error = r.error; }
   speedCache.set(uid, { t: Date.now(), v }); return v;
 }
 // Admin alerts: once a minute every connected, active account is checked (the same measurement as the Speed card) and problems are listed for the admin.
-const alertsNow = new Map(), slowStreak = new Map();
+const alertsNow = new Map(), slowStreak = new Map(), keyStreak = new Map();
 async function alertLoop() {
   for (;;) {
     try {
       const seen = new Set();
       for (const m of users.userList()) {
         if (!m.hasKey || m.banned) continue;
-        const v = await speedFor(m.uid).catch(() => null); if (!v) continue;
+        const v = await speedFor(m.uid, 1, 240000).catch(() => null); if (!v) continue;
         const add = (kind, text) => { const k = m.uid + "|" + kind; seen.add(k); if (!alertsNow.has(k)) alertsNow.set(k, { uid: m.uid, email: m.email, nick: m.nick || "", kind, text, since: Date.now() }); else alertsNow.get(k).text = text; };
-        if (v.error && !v.rttMs) add("key", "Kalshi connection problem: " + v.error);
+        const bad = v.error && !v.rttMs && !/HTTP 429|timeout|network|fetch failed|ECONN/i.test(v.error); keyStreak.set(m.uid, bad ? (keyStreak.get(m.uid) || 0) + 1 : 0); if (keyStreak.get(m.uid) >= 2) add("key", "Kalshi key problem: " + v.error);
         const sl = v.rttMs != null && v.rttMs > 700; slowStreak.set(m.uid, sl ? (slowStreak.get(m.uid) || 0) + 1 : 0);
         if (slowStreak.get(m.uid) >= 2) add("slow", "Slow connection to Kalshi: " + Math.round(v.rttMs) + " ms");
       }
       for (const k of [...alertsNow.keys()]) if (!seen.has(k)) alertsNow.delete(k);
     } catch (e) { console.error("alerts:", e.message || e); }
-    await new Promise((r) => setTimeout(r, 60000));
+    await new Promise((r) => setTimeout(r, 300000));
   }
 }
 app.get("/api/admin/alerts", users.requireOwner, (_req, res) => res.json({ at: Date.now(), alerts: [...alertsNow.values()].sort((a, b) => a.since - b.since) }));
