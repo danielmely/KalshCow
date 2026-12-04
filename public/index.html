@@ -1109,7 +1109,9 @@ function brand(root){/* the logo now shows only on the home screen */}
 const bsg=v=>(v>=0?'+':'−')+'$'+Math.abs(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 let balJ=null;const BP=[['day','Day'],['week','7D'],['month','30D'],['year','Year'],['all','All']];
 function balPer(k){CFG.balPer=k;saveCfg();balDraw(balJ)}
-function balDraw(j){balJ=j;S.liveBot=j&&j.botId||null;S.liveBots=(j&&j.botIds)||[];{adMenu(!!(j&&j.owner));adSetDraw()}const t=$('balTxt'),g=$('balPg');if(!t||!g)return;const c=j&&j.connected,k=BP.some(x=>x[0]===CFG.balPer)?CFG.balPer:'day';
+let LPN=null;
+function liveNotify(j){const p=j&&j.connected&&j.pnl;if(!p){return}const cur={w:p.wins||0,l:p.losses||0,a:p.all||0};if(LPN){const dw=cur.w-LPN.w,dl=cur.l-LPN.l,da=cur.a-LPN.a,m=v=>'$'+Math.abs(v).toFixed(2);if(dw>0&&dl<=0&&ntOn('nWin'))notify('w','Live trade won','+'+m(da)+' real money'+(dw>1?' ('+dw+' trades)':''));else if(dl>0&&dw<=0&&ntOn('nLoss'))notify('l','Live trade lost','−'+m(da)+' real money'+(dl>1?' ('+dl+' trades)':''));else if(dw>0&&dl>0&&ntOn('nWin'))notify(da>=0?'w':'l','Live trades settled',(da>=0?'+':'−')+m(da)+' real money ('+(dw+dl)+' trades)')}LPN=cur}
+function balDraw(j){balJ=j;try{liveNotify(j)}catch(e){}S.liveBot=j&&j.botId||null;S.liveBots=(j&&j.botIds)||[];{adMenu(!!(j&&j.owner));adSetDraw()}const t=$('balTxt'),g=$('balPg');if(!t||!g)return;const c=j&&j.connected,k=BP.some(x=>x[0]===CFG.balPer)?CFG.balPer:'day';
  t.textContent='$'+((c&&j.balance>=0)?(+j.balance).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):'0');
  const v=c&&j.pnl?j.pnl[k]:null,txt=!c?'$0':v==null?'–':v===0?'$0':bsg(v),cl=!c||v==null||v===0?'z':v>0?'up':'dn';
  const st=j&&j.live?(j.inTrade?'<span style="color:#ff9500;font-weight:700">In a trade</span>':'<span style="color:#d4a800;font-weight:700">Looking for Entry</span>'):j&&j.paper?'<span style="color:var(--b);font-weight:700">Paper Trading</span>':'';g.innerHTML=`<div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px"><div class="pv ${cl}" style="margin:0">${txt}</div>${st}</div>`;const sl=$('balSel');if(sl){if(!sl.options.length)sl.innerHTML=BP.map(([q,l])=>`<option value="${q}">${l}</option>`).join('');if(sl.value!==k)sl.value=k}}
@@ -1136,10 +1138,10 @@ function ntCheck(bots){
   if((CFG.nScope||'all')==='mine'&&!(S.liveBots||[]).includes(id))continue;
   if(!(CFG.nScope==='mine')&&!b.enabled)continue;
   const name=(b.meta&&b.meta.name)||(b.presets&&b.presets[b.preset]&&b.presets[b.preset].label)||'Custom bot',coin=(b.presets&&b.presets[b.preset]&&b.presets[b.preset].asset)||'BTC';
-  if(newL.length&&ntOn('nEnter')){const n=newL.reduce((a,l)=>a+l.contracts,0),l=newL[0];notify('e','Entered a market · '+name,coin+' '+String(l.side).toUpperCase()+' · '+n+' contract'+(n===1?'':'s')+' at '+l.entry+'¢')}
+  if(newL.length&&ntOn('nEnter')){const n=newL.reduce((a,l)=>a+l.contracts,0),l=newL[0];notify('e','Paper bot entered · '+name,coin+' '+String(l.side).toUpperCase()+' · '+n+' contract'+(n===1?'':'s')+' at '+l.entry+'¢')}
   const w=newT.filter(t=>t.pnl>0),x=newT.filter(t=>t.pnl<0),sum=a=>a.reduce((q,t)=>q+t.pnl,0),m=v=>'$'+Math.abs(v).toFixed(2);
-  if(w.length&&ntOn('nWin'))notify('w','Trade won · '+name,'+'+m(sum(w))+(w.length>1?' ('+w.length+' trades)':''));
-  if(x.length&&ntOn('nLoss'))notify('l','Trade lost · '+name,'−'+m(sum(x))+(x.length>1?' ('+x.length+' trades)':''))}}
+  if(w.length&&ntOn('nWin'))notify('w','Paper trade won · '+name,'+'+m(sum(w))+' pretend money'+(w.length>1?' ('+w.length+' trades)':''));
+  if(x.length&&ntOn('nLoss'))notify('l','Paper trade lost · '+name,'−'+m(sum(x))+' pretend money'+(x.length>1?' ('+x.length+' trades)':''))}}
 
 // ---- economic calendar ----
 const CAL={ym:null,sel:null,data:{},day:null};
