@@ -473,9 +473,10 @@ app.post("/api/me/newsblock", users.requireUser, (req, res) => {
   res.json(newsView(req.uid));
 });
 app.post("/api/me/ping", users.requireUser, (req, res) => res.json({ ok: true })); // heartbeat so the admin page can show who is online
+const paperRunning = (uid) => [customIid(uid), ...saved.filter((m) => savedOwned(m, uid)).map((m) => m.id)].some((id) => bots[id] && bots[id].state && bots[id].state.enabled);
 const adminStatus = (uid, seen) => { // what the admin sees next to each user
   const ago = Date.now() - (seen || 0), liveOn = (() => { try { return !!liveFor(uid).state.armed; } catch { return false; } })();
-  const paperOn = [customIid(uid), ...saved.filter((m) => savedOwned(m, uid)).map((m) => m.id)].some((id) => bots[id] && bots[id].state && bots[id].state.enabled);
+  const paperOn = paperRunning(uid);
   const MIN = 60000;
   if (liveOn) return { key: ago <= 5 * MIN ? "online" : "live", liveOn, paperOn };
   if (paperOn) return { key: ago <= 5 * MIN ? "paper_on" : "paper_off", liveOn, paperOn };
@@ -506,10 +507,10 @@ app.post("/api/admin/delete", users.requireOwner, wrap(async (req, res) => {
 }));
 app.post("/api/admin/nick", users.requireOwner, (req, res) => { const b = req.body || {}; if (!users.setNick(String(b.uid || ""), b.nick)) return res.status(404).json({ error: "No such user." }); res.json({ ok: true }); });
 app.get("/api/me/balance", users.requireUser, wrap(async (req, res) => { // live balance + settled P&L for the menu; $0 until a Kalshi key is connected
-  if (!users.hasKalshiKey(req.uid)) return res.json({ connected: false, botId: null, balance: 0, owner: users.isOwner(req.uid) });
+  if (!users.hasKalshiKey(req.uid)) return res.json({ connected: false, botId: null, balance: 0, owner: users.isOwner(req.uid), live: false, paper: paperRunning(req.uid) });
   const c = liveFor(req.uid), v = await c.view();
   let p = null; try { p = await c.pnl(); } catch (e) { p = null; }
-  res.json({ connected: true, owner: users.isOwner(req.uid), botId: v.botId || null, botIds: v.botIds || [], armed: !!v.armed, balance: v.balance, stale: !!v.stale, error: v.error || null, pnl: p });
+  res.json({ connected: true, owner: users.isOwner(req.uid), live: !!v.armed, paper: paperRunning(req.uid), botId: v.botId || null, botIds: v.botIds || [], armed: !!v.armed, balance: v.balance, stale: !!v.stale, error: v.error || null, pnl: p });
 }));
 app.post("/api/live/config", users.requireUser, wrap((req, res) => { const b = req.body || {}; for (const id of [...(Array.isArray(b.botIds) ? b.botIds : []), ...(b.botId ? [b.botId] : [])]) if (id && !followable(req.uid, id)) throw new Error("Pick only bots from the list."); liveFor(req.uid).config(b); res.json({ ok: true }); }));
 app.post("/api/live/arm", users.requireUser, wrap(async (req, res) => {
