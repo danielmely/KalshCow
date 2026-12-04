@@ -8,10 +8,10 @@
   },
   "dependencies": {
     "express": "^4.19.2",
-    "undici": "^8.14.1",
+    "undici": "6.29.2",
     "ws": "^8.23.1"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=18.17"
   }
 }

@@ -2,8 +2,7 @@ import "./env.js";
 import express from "express";
 import crypto from "crypto";
 import WS from "ws";
-import { Agent, setGlobalDispatcher } from "undici";
-setGlobalDispatcher(new Agent({ keepAliveTimeout: 60000, keepAliveMaxTimeout: 600000, connections: 32, pipelining: 1 })); // keep connections to Kalshi/Coinbase open, so an order never pays for a new TLS handshake
+try { const u = await import("undici"); u.setGlobalDispatcher(new u.Agent({ keepAliveTimeout: 60000, keepAliveMaxTimeout: 600000, connections: 32, pipelining: 1 })); } catch (e) { console.error("keep-alive agent not available:", String(e.message || e).slice(0, 100)); } // keep connections to Kalshi/Coinbase open so an order never pays for a new TLS handshake; the app runs fine without it
 import * as botmod from "./bot.js";
 import * as hist from "./history.js";
 import * as strat from "./strategy.js";
