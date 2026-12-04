@@ -8,6 +8,7 @@
   },
   "dependencies": {
     "express": "^4.19.2",
+    "pdfkit": "0.15.2",
     "undici": "6.29.2",
     "ws": "^8.23.1"
   },

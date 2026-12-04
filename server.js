@@ -558,7 +558,7 @@ function liveFor(uid) {
   let c = lives.get(uid);
   if (!c) {
     const file = path.join(LIVE_DIR(), uid + ".json"), keyOf = () => { const k = users.getKalshiKey(uid); if (!k) throw new Error("No Kalshi key connected."); return { id: k.id, pem: k.pem }; };
-    c = createLive({ tell: (kind, text) => { tg.send(uid, kind, text); }, botTickers: () => new Set((botOrdersByUser().get(uid) || []).map((o) => o.ticker)), ledger: (rec) => ledgerAdd(uid, rec), guard, newsBlocked: () => cal.newsReason(users.getNewsBlock(uid)), entitled: () => users.isSubscribed(uid), state: loadLive(file), persist: (st) => { try { fs.mkdirSync(LIVE_DIR(), { recursive: true }); fs.writeFileSync(file, JSON.stringify(st), { mode: 0o600 }); } catch {} }, getKeySet: () => users.hasKalshiKey(uid) && !!users.getKalshiKey(uid),
+    c = createLive({ tell: (kind, text) => { try { feed.add(uid, kind, text); } catch {} tg.send(uid, kind, text); }, botTickers: () => new Set((botOrdersByUser().get(uid) || []).map((o) => o.ticker)), ledger: (rec) => ledgerAdd(uid, rec), guard, newsBlocked: () => cal.newsReason(users.getNewsBlock(uid)), entitled: () => users.isSubscribed(uid), state: loadLive(file), persist: (st) => { try { fs.mkdirSync(LIVE_DIR(), { recursive: true }); fs.writeFileSync(file, JSON.stringify(st), { mode: 0o600 }); } catch {} }, getKeySet: () => users.hasKalshiKey(uid) && !!users.getKalshiKey(uid),
       api: { get: (p) => noted(kalshiReadWith(keyOf(), p)), post: (p, b) => noted(kalshiSend("POST", p, b, keyOf())), del: (p) => noted(kalshiSend("DELETE", p, undefined, keyOf())) } });
     lives.set(uid, c);
   }
@@ -628,7 +628,7 @@ app.post("/api/admin/delete", users.requireOwner, wrap(async (req, res) => {
   if (uid === req.uid) return res.status(400).json({ error: "You cannot delete your own account here." });
   if (c) { try { await c.kill(); } catch {} } // stop their real bot and close its positions first
   const cid = customIid(uid), mine = saved.filter((m) => m.uid === uid).map((m) => m.id);
-  const r = users.adminDelete(uid); if (r.ok) { chat.dropUser(uid); dm.drop(uid); tg.unlink(uid); } if (!r.ok) return res.status(400).json(r);
+  const r = users.adminDelete(uid); if (r.ok) { chat.dropUser(uid); dm.drop(uid); tg.unlink(uid); feed.drop(uid); } if (!r.ok) return res.status(400).json(r);
   lives.delete(uid);
   if (cid !== "custom") { delete bots[cid]; botmod.forgetState(cid); }
   for (const id of ppIdsFor(uid)) { delete bots[id]; delete ppMeta[id]; botmod.forgetState(id); try { fs.rmSync(path.join(REPORT_DIR(), id + ".ndjson"), { force: true }); } catch {} }
@@ -650,6 +650,8 @@ app.get("/api/admin/orders", users.requireOwner, (req, res) => { // all live ord
 import * as chat from "./chat.js";
 import * as dm from "./dm.js";
 import * as tg from "./tg.js";
+import * as feed from "./feed.js";
+import { buildPdf } from "./summary.js";
 chat.mount(app, users, wrap);
 app.post("/api/admin/tester", users.requireOwner, (req, res) => { const b = req.body || {}; if (b.all) { let n = 0; for (const m of users.userList()) if (m.uid !== req.uid && users.setTesterView(m.uid, !!b.on)) n++; return res.json({ ok: true, count: n }); } if (String(b.uid) === req.uid) return res.status(400).json({ error: "Not for your own account." }); res.json({ ok: users.setTesterView(String(b.uid), !!b.on) }); });
 app.post("/api/admin/resetpw", users.requireOwner, (req, res) => {
@@ -683,7 +685,7 @@ async function alertLoop() {
       for (const m of users.userList()) {
         if (!m.hasKey || m.banned) continue;
         const v = await speedFor(m.uid, 1, 240000).catch(() => null); if (!v) continue;
-        const add = (kind, text) => { const k = m.uid + "|" + kind; seen.add(k); if (!alertsNow.has(k)) { alertsNow.set(k, { uid: m.uid, email: m.email, nick: m.nick || "", kind, text, since: Date.now() }); for (const o of users.userList()) if (users.isOwner(o.uid)) tg.send(o.uid, "key", "⚠️ " + (m.nick || m.email) + ": " + text.slice(0, 80)); if (kind === "key") tg.send(m.uid, "key", "⚠️ Kalshi key problem"); } else alertsNow.get(k).text = text; };
+        const add = (kind, text) => { const k = m.uid + "|" + kind; seen.add(k); if (!alertsNow.has(k)) { alertsNow.set(k, { uid: m.uid, email: m.email, nick: m.nick || "", kind, text, since: Date.now() }); for (const o of users.userList()) if (users.isOwner(o.uid)) { feed.add(o.uid, "key", "⚠️ " + (m.nick || m.email) + ": " + text.slice(0, 80)); tg.send(o.uid, "key", "⚠️ " + (m.nick || m.email) + ": " + text.slice(0, 80)); } if (kind === "key") { feed.add(m.uid, "key", "⚠️ Kalshi key problem"); tg.send(m.uid, "key", "⚠️ Kalshi key problem"); } } else alertsNow.get(k).text = text; };
         const bad = v.error && !v.rttMs && !/HTTP 429|timeout|network|fetch failed|ECONN/i.test(v.error); keyStreak.set(m.uid, bad ? (keyStreak.get(m.uid) || 0) + 1 : 0); if (keyStreak.get(m.uid) >= 2) add("key", "Kalshi key problem: " + v.error);
         const sl = v.rttMs != null && v.rttMs > 700; slowStreak.set(m.uid, sl ? (slowStreak.get(m.uid) || 0) + 1 : 0);
         if (slowStreak.get(m.uid) >= 2) add("slow", "Slow connection to Kalshi: " + Math.round(v.rttMs) + " ms");
@@ -737,6 +739,23 @@ app.post("/api/me/telegram/link", users.requireUser, (req, res) => { const r = t
 app.post("/api/me/telegram/unlink", users.requireUser, (req, res) => { tg.unlink(req.uid); res.json(tg.status(req.uid)); });
 app.post("/api/me/telegram/prefs", users.requireUser, (req, res) => { const r = tg.setPrefs(req.uid, req.body || {}); res.status(r.ok ? 200 : 400).json({ ...r, ...tg.status(req.uid) }); });
 app.post("/api/me/telegram/test", users.requireUser, wrap(async (req, res) => { const ok = await tg.send(req.uid, null, "🐮 Test OK"); res.json({ ok }); }));
+app.get("/api/me/mail", users.requireUser, (req, res) => { const a = dm.unread(req.uid), b = feed.unread(req.uid); res.json({ inbox: a, app: b, unread: a + b }); });
+app.get("/api/me/feed", users.requireUser, (req, res) => res.json({ unread: feed.unread(req.uid), msgs: feed.list(req.uid, 100) }));
+app.post("/api/me/feed/read", users.requireUser, (req, res) => res.json({ ok: true, marked: feed.markRead(req.uid) }));
+// Daily Summary: today / last 7 days / last 30 days (US Eastern days, the same as the P/L tiles) for the signed-in user's bots, paper and live.
+async function summaryData(req) {
+  const D = 86400000, now = Date.now(), start = Math.floor((now - 5 * 3600000) / D) * D + 5 * 3600000, tz = 300;
+  const run = (from) => reportFor(Object.create(req, { query: { value: { from, to: now + 1000, tz, show: "both" } } }));
+  const [d, w, m] = await Promise.all([run(start), run(start - 6 * D), run(start - 29 * D)]);
+  const by = {}; for (const x of m.daily) { const k = by[x.date] || (by[x.date] = { date: x.date, trades: 0, wins: 0, pnl: 0 }); k.trades += x.trades; k.wins += x.wins; k.pnl += x.pnl; }
+  return { date: new Date(now - 5 * 3600000).toISOString().slice(0, 10), tz, periods: [{ label: "Today", ...d }, { label: "Last 7 days", ...w }, { label: "Last 30 days", ...m }].map((p) => ({ label: p.label, totals: p.totals, bots: p.bots.filter((b) => b.trades) })), today: d.trades, daily: Object.values(by).sort((a, b) => b.date.localeCompare(a.date)) };
+}
+app.get("/api/me/summary", users.requireUser, wrap(async (req, res) => { const s = await summaryData(req); res.json({ date: s.date, periods: s.periods.map((p) => ({ label: p.label, totals: p.totals })), trades: s.today.length }); }));
+app.get("/api/me/summary.pdf", users.requireUser, wrap(async (req, res) => {
+  const s = await summaryData(req), me = users.me(req.uid) || {};
+  res.setHeader("Content-Type", "application/pdf"); res.setHeader("Content-Disposition", `attachment; filename="kashcow-summary-${s.date}.pdf"`);
+  buildPdf(res, { name: me.nick || me.email || "KashCow", date: s.date, periods: s.periods, today: s.today, daily: s.daily, tz: s.tz });
+}));
 app.get("/api/me/inbox", users.requireUser, (req, res) => res.json({ unread: dm.unread(req.uid), msgs: dm.list(req.uid, 30) }));
 app.post("/api/me/inbox/read", users.requireUser, (req, res) => res.json({ ok: true, marked: dm.markRead(req.uid) }));
 app.post("/api/admin/nick", users.requireOwner, (req, res) => { const b = req.body || {}; if (!users.setNick(String(b.uid || ""), b.nick)) return res.status(404).json({ error: "No such user." }); res.json({ ok: true }); });
@@ -819,7 +838,7 @@ app.post("/api/auth/delete", users.requireUser, wrap(async (req, res) => {
   for (const id of mine) { const i = saved.findIndex((m) => m.id === id); if (i >= 0) saved.splice(i, 1); delete bots[id]; botmod.forgetState(id); }
   if (mine.length) saveSaved();
   try { fs.rmSync(path.join(LIVE_DIR(), req.uid + ".json"), { force: true }); } catch {}
-  dm.drop(req.uid); tg.unlink(req.uid);
+  dm.drop(req.uid); tg.unlink(req.uid); feed.drop(req.uid);
   res.json({ ok: true });
 }));
 // Connect / disconnect the user's own Kalshi API key. The key is tested against Kalshi first, stored encrypted, and never returned.
@@ -871,7 +890,7 @@ const botFor = (req, write = false) => {
 };
 const botOut = (b, id) => { const a = assetFor(id), m = a === "BTC" ? currentBtcMarket() : currentCoinMarket(a), o = b.summary(Date.now(), m && m.ticker), s = saved.find((x) => x.id === id); if (s) o.meta = { saved: true, name: s.name, tester: s.tester, test: s.test, created: s.created }; return o; };
 // ---- Reports: totals and every trade for the preset bots over any date range ----
-app.get("/api/report", wrap(async (req, res) => {
+async function reportFor(req) {
   const from = Number(req.query.from) || 0, to = Number(req.query.to) || Date.now() + 86400000, tz = Number(req.query.tz) || 0; // tz = minutes behind UTC, like Date.getTimezoneOffset()
   const day = (t) => new Date(t - tz * 60000).toISOString().slice(0, 10);
   const out = { from, to, generated: Date.now(), bots: [], totals: null, daily: [], trades: [] }, dmap = {};
@@ -902,8 +921,9 @@ app.get("/api/report", wrap(async (req, res) => {
   out.trades.sort((a, b) => a.t - b.t);
   const B = out.bots, n = B.reduce((a, b) => a + b.trades, 0), w = B.reduce((a, b) => a + b.wins, 0), c = B.reduce((a, b) => a + b.wagered, 0), p = B.reduce((a, b) => a + b.pnl, 0);
   out.totals = { trades: n, wins: w, losses: n - w, winRate: n ? w / n : null, pnl: p, wagered: c, roi: c ? p / c : null };
-  res.json(out);
-}));
+  return out;
+}
+app.get("/api/report", wrap(async (req, res) => res.json(await reportFor(req))));
 app.get("/api/bots", (req, res) => {
   const uid = users.optUid(req), out = {};
   if (uid) { out.custom = botOut(bots[ensureCustom(uid)], customIid(uid)); out.custom.mine = true; out.custom.isOwner = users.isOwner(uid); }
