@@ -49,6 +49,9 @@ function prep(samples) { if (prepMemo.arr !== samples || prepMemo.len !== sample
 export function usable(samples) {
   return samples.filter((s) => s.b && s.tg > 0 && s.b[1] > 0 && Math.abs(s.b[1] / s.tg - 1) < 0.03);
 }
+export const hr = (v) => (v === null || v === undefined || v === "" || !Number.isFinite(Number(v))) ? null : Math.max(0, Math.min(24, Math.round(Number(v))));
+// Trading window in US Eastern (standard-time) hours: from <= hour < to, wrapping past midnight when from > to. Either end empty = all day.
+export const inHours = (from, to, ms) => { if (from === null || to === null || from === undefined || to === undefined || from === to) return true; const h = Math.floor((((ms - 5 * 3600000) % 86400000) + 86400000) % 86400000 / 3600000); return from < to ? h >= from && h < to : h >= from || h < to; };
 const clamp = (v, lo, hi, d) => { v = Number(v); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
 export function normalize(o = {}) {
   const kinds = (o.kinds || []).filter((k) => KINDS[k]);
@@ -60,7 +63,8 @@ export function normalize(o = {}) {
     sizeMode: o.sizeMode === "fixed" ? "fixed" : "pct", pct: clamp(o.pct, 1, 100, 5), fixed: clamp(o.fixed, 1, 1e6, 5),
     maxBet: clamp(o.maxBet, 1, 1e6, MAX_BET), slip: clamp(o.slip, 0, 5, SLIP),
     stack: { on: !!(o.stack && o.stack.on), z: clamp((o.stack || {}).z, 0.1, 10, 1.8), pct: clamp((o.stack || {}).pct, 1, 100, 5) },
-    tp: o.tp === null || o.tp === undefined || o.tp === "" ? null : clamp(o.tp, 0, 60, 0), sl: clamp(o.sl, 0, 90, 0), dayStop: clamp(o.dayStop, 0, 100, 0),
+    tp: o.tp === null || o.tp === undefined || o.tp === "" ? null : clamp(o.tp, 0, 60, 0), sl: clamp(o.sl, 0, 90, 0), dayStop: clamp(o.dayStop, 0, 100, 0), ddStop: clamp(o.ddStop, 0, 100, 0),
+    hrFrom: hr(o.hrFrom), hrTo: hr(o.hrTo),
   };
 }
 export function backtest(samples, opts = {}) {
@@ -71,11 +75,12 @@ export function backtest(samples, opts = {}) {
   const cov = { eligible: all.length, markets: win.length, oldest: all.length ? all[0].close * 1000 : null, newest: all.length ? all[all.length - 1].close * 1000 : null };
   cov.spanDays = cov.oldest ? Math.max(0, (Math.min(now, cov.newest) - Math.max(cov.oldest, from * 1000)) / (DAY * 1000)) : 0;
   const per = Object.fromEntries(kinds.map((k) => [k, { kind: k, label: KINDS[k].label, trades: 0, wins: 0, pnl: 0, staked: 0 }]));
-  let bal = amount, peak = amount, maxDd = 0, trades = 0, wins = 0, staked = 0, dayKey = -1, dayStart = amount, halted = false, haltDays = 0; const curve = [[win.length ? win[0].close * 1000 : now, amount]];
+  let bal = amount, peak = amount, maxDd = 0, trades = 0, wins = 0, staked = 0, dayKey = -1, dayStart = amount, dayPeak = amount, halted = false, haltDays = 0; const curve = [[win.length ? win[0].close * 1000 : now, amount]];
   const tiers = []; for (const kd of kinds) { tiers.push({ kd, oo: o, pct: o.pct }); if (kd === "trend" && o.stack.on) tiers.push({ kd, oo: { ...o, kp: { ...o.kp, trend: { ...o.kp.trend, z: o.stack.z } } }, pct: o.stack.pct }); }
   for (const s of win) {
-    const dk = Math.floor(s.close / DAY); if (dk !== dayKey) { dayKey = dk; dayStart = bal; halted = false; }
+    const dk = Math.floor(s.close / DAY); if (dk !== dayKey) { dayKey = dk; dayStart = bal; dayPeak = bal; halted = false; }
     if (halted) continue;
+    if (!inHours(o.hrFrom, o.hrTo, s.close * 1000)) continue;
     for (const { kd, oo, pct } of tiers) {
       let placed = null;
       for (const k of minutes) {
@@ -91,6 +96,8 @@ export function backtest(samples, opts = {}) {
       const e = per[kd]; e.trades++; e.pnl += pnl; e.staked += used; if (r.win) e.wins++;
       if (bal > peak) peak = bal; maxDd = Math.max(maxDd, peak ? (peak - bal) / peak : 0);
       curve.push([s.close * 1000, bal]);
+      if (bal > dayPeak) dayPeak = bal;
+      if (o.ddStop && dayPeak - bal >= dayPeak * o.ddStop / 100) { halted = true; haltDays++; break; }
       if (o.dayStop && bal - dayStart <= -dayStart * o.dayStop / 100) { halted = true; haltDays++; break; }
     }
   }

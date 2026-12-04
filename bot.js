@@ -4,7 +4,7 @@
 import fs from "fs";
 import path from "path";
 import { feeC, SLIP, ctxOf, passes, filterText } from "./strategy.js";
-import { normalize, DEF, KINDS } from "./backtest.js";
+import { normalize, inHours, DEF, KINDS } from "./backtest.js";
 
 const FILE = (id = "custom") => path.join(process.env.DATA_DIR || "./data", id === "custom" ? "bot.json" : "bot-" + id + ".json");
 const WINDOW = 25;           // seconds after a minute mark during which that part may still be bought
@@ -34,7 +34,7 @@ export function cleanCfg(o = {}, base = PRESETS.trend15.cfg) {
   const kp = {}; for (const k of new Set([...Object.keys(base.kp || {}), ...Object.keys(o.kp || {})])) kp[k] = { ...(base.kp || {})[k], ...(o.kp || {})[k] };
   const n = normalize({ ...base, ...o, kp, minutes: o.minutes ?? base.minutes });
   const st = { on: false, z: 1.8, pct: 5, ...(base.stack || {}), ...(o.stack || {}) }, c = (v, lo, hi, d) => { v = Number(v); return Number.isFinite(v) ? Math.max(lo, Math.min(hi, v)) : d; };
-  return { kinds: n.kinds, minutes: n.minutes, kp: n.kp, sides: n.sides, pct: n.pct, sizeMode: n.sizeMode, fixed: n.fixed, maxBet: n.maxBet, tp: n.tp, sl: n.sl, stack: { on: !!st.on, z: c(st.z, 0.1, 10, 1.8), pct: c(st.pct, 1, 100, 5) } };
+  return { kinds: n.kinds, minutes: n.minutes, kp: n.kp, sides: n.sides, pct: n.pct, sizeMode: n.sizeMode, fixed: n.fixed, maxBet: n.maxBet, tp: n.tp, sl: n.sl, stack: { on: !!st.on, z: c(st.z, 0.1, 10, 1.8), pct: c(st.pct, 1, 100, 5) }, hrFrom: n.hrFrom, hrTo: n.hrTo, ddStop: n.ddStop };
 }
 export function newState(start = 100, key = "trend15") {
   return { v: 1, mode: "preset", preset: key, cfg: cleanCfg({}, PRESETS[key].cfg), enabled: false, runDays: null, run: null, startBalance: start, cash: start, realized: 0, lots: [], trades: [], plans: {}, log: [], dailyLossPct: 10, day: { key: "", startEquity: start, pnl: 0, halted: false }, seq: 0 };
@@ -60,6 +60,8 @@ export function createBot({ recFor, onChange = () => {}, onEntry = () => {}, onT
     if (S.trades.length > 500) S.trades.length = 500;
     S.lots = S.lots.filter((l) => l !== lot);
     const limit = (S.day.startEquity * S.dailyLossPct) / 100;
+    S.day.peakPnl = Math.max(S.day.peakPnl || 0, S.day.pnl); const dd = S.cfg.ddStop || 0;
+    if (!S.day.halted && dd && S.day.peakPnl - S.day.pnl >= ((S.day.startEquity + S.day.peakPnl) * dd) / 100) { S.day.halted = true; note(now, "Drawdown auto-stop: down " + dd + "% from today's peak, no new entries today."); }
     if (!S.day.halted && S.day.pnl <= -limit) { S.day.halted = true; note(now, "Daily loss limit reached: no new entries today."); }
   }
 
@@ -133,6 +135,7 @@ export function createBot({ recFor, onChange = () => {}, onEntry = () => {}, onT
     }
     // 3. entries
     if (!S.enabled) return;
+    if (!inHours(S.cfg.hrFrom, S.cfg.hrTo, now)) return; // outside the chosen trading hours: open bets still settle
     const paused = canTrade(now); // a reason string when new entries are paused (for example a high-impact news day); open bets still settle
     if (paused) { if (S.day.pausedNote !== paused) { S.day.pausedNote = paused; note(now, "No new entries: " + paused + "."); } return; }
     if (S.mode === "preset") return presetEntries(now, mkt, left);

@@ -711,7 +711,7 @@ async function savedDelete(id){const m=S.bots[id]&&S.bots[id].meta;if(!m||!confi
  try{await fetch('/api/saved/delete',{method:'POST',headers:{...authHdr(),'content-type':'application/json'},body:JSON.stringify({id})})}catch(e){}if(S.bots)delete S.bots[id];await botFetch()}
 function savedToTester(id){const m=S.bots[id]&&S.bots[id].meta;if(!m)return;const t=m.tester;
  CFG.tCoin=t.coin||'BTC';CFG.tDays=t.days||30;CFG.tAmt=t.amount||100;CFG.tKinds=(t.kinds||[]).slice();CFG.tMins=(t.minutes||[4]).slice();CFG.tPct=t.pct||5;
- CFG.tA={sides:t.sides,sizeMode:t.sizeMode,fixed:t.fixed,maxBet:t.maxBet,slip:t.slip,sl:t.sl||0,dayStop:t.dayStop||0,kp:JSON.parse(JSON.stringify(t.kp||{})),stack:{...(t.stack||{on:false})}};
+ CFG.tA={sides:t.sides,sizeMode:t.sizeMode,fixed:t.fixed,maxBet:t.maxBet,slip:t.slip,sl:t.sl||0,dayStop:t.dayStop||0,ddStop:t.ddStop||0,hrFrom:t.hrFrom,hrTo:t.hrTo,kp:JSON.parse(JSON.stringify(t.kp||{})),stack:{...(t.stack||{on:false})}};
  if(t.tp!==null&&t.tp!==undefined)CFG.tA.tp=t.tp;saveCfg();closePresets();openCustom();$('tAmt').value=CFG.tAmt;tControls();tAdv();tHist();tGo(0);$('csheet').scrollTo(0,0)}
 // Save bot (bottom of the Custom Bot page): keeps everything set in the tester under a name
 let saveOpen=false,saveMsg='';
@@ -787,7 +787,7 @@ const T_KINDS=[['favorite','Favorite','Buy the side most likely to win (60-90¢)
 const tCoin=()=>(['BTC','ETH','SOL'].includes(CFG.tCoin)?CFG.tCoin:'BTC'),COINN={BTC:'Bitcoin',ETH:'Ethereum',SOL:'Solana'};
 const tcfg=()=>({coin:tCoin(),days:CFG.tDays||30,amt:CFG.tAmt||100,kinds:CFG.tKinds||['favorite','trend'],mins:CFG.tMins&&CFG.tMins.length?CFG.tMins:[CFG.tMin||4],pct:CFG.tPct||5});
 const TDEF={favorite:{lo:60,hi:90},longshot:{lo:10,hi:35},flip:{lo:40,hi:60},trend:{z:1,lo:5,hi:95},gap:{g:8,lo:3,hi:97}};
-function tPayload(){const c=tcfg(),a=CFG.tA||{};return {coin:c.coin,days:c.days,amount:c.amt,kinds:c.kinds,minutes:c.mins,pct:c.pct,sides:a.sides||'both',sizeMode:a.sizeMode||'pct',fixed:a.fixed,maxBet:a.maxBet,slip:a.slip,tp:a.tp===undefined?null:a.tp,sl:a.sl||0,dayStop:a.dayStop||0,kp:a.kp||{},stack:a.stack||{on:false},news:a.news||''}}
+function tPayload(){const c=tcfg(),a=CFG.tA||{};return {coin:c.coin,days:c.days,amount:c.amt,kinds:c.kinds,minutes:c.mins,pct:c.pct,sides:a.sides||'both',sizeMode:a.sizeMode||'pct',fixed:a.fixed,maxBet:a.maxBet,slip:a.slip,tp:a.tp===undefined?null:a.tp,sl:a.sl||0,dayStop:a.dayStop||0,ddStop:a.ddStop||0,hrFrom:a.hrFrom,hrTo:a.hrTo,kp:a.kp||{},stack:a.stack||{on:false},news:a.news||''}}
 function tSetA(k,v,re){const a=CFG.tA||(CFG.tA={});if(v===''||v===null||v===undefined||Number.isNaN(v))delete a[k];else a[k]=(typeof v==='string'&&isNaN(+v))?v:(typeof v==='string'?+v:v);saveCfg();if(re)tAdv();tGo()}
 function tSetK(kd,k,v){const a=CFG.tA||(CFG.tA={}),kp=a.kp||(a.kp={}),o=kp[kd]||(kp[kd]={});if(v==='')delete o[k];else o[k]=+v;saveCfg();tGo()}
 function tStack(o){const a=CFG.tA||(CFG.tA={});a.stack={on:false,z:1.8,pct:5,...(a.stack||{}),...o};saveCfg();tAdv();tGo()}
@@ -803,6 +803,9 @@ function tAdv(){const a=CFG.tA||{},c=tcfg(),chip=(on,fn,l)=>`<span class="chip $
  x+=row('Slippage per trade',`<div class="grid4" style="grid-template-columns:repeat(4,1fr)">${[0,1,2,3].map(k=>chip((a.slip===undefined?1:a.slip)===k,`tSetA('slip',${k},1)`,k+'¢')).join('')}</div>`,'How much worse than the quoted price you assume each fill is.');
  x+=row('Skip high-impact news days',`<div class="grid4" style="grid-template-columns:repeat(3,1fr)">${[['','Off'],['us','US news'],['all','All countries']].map(([k,l])=>chip((a.news||'')===k,`tSetA('news','${k}',1)`,l)).join('')}</div>`,'Leaves out every market on days with big releases (jobs, CPI, GDP, Fed). Compare the results with it on and off to see if it helps.');
  x+=row('Stop for the day after losing (%)',num(a.dayStop,'off',"tSetA('dayStop',this.value)"),'Leave empty for no daily limit.');
+ x+=row('Drawdown auto-stop (% from the day’s peak)',num(a.ddStop,'off',"tSetA('ddStop',this.value)"),'Pauses new bets for the rest of the day once the balance drops this far from its high point that day. Leave empty for none.');
+ const hrO=(v)=>'<option value="">Any</option>'+Array.from({length:24},(_,h)=>`<option value="${h}" ${v!==undefined&&+v===h&&v!==''?'selected':''}>${h===0?'12 AM':h<12?h+' AM':h===12?'12 PM':(h-12)+' PM'}</option>`).join('');
+ x+=row('Trading hours (Eastern time)',`<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px"><select class="mini" onchange="tSetA('hrFrom',this.value)">${hrO(a.hrFrom)}</select><select class="mini" onchange="tSetA('hrTo',this.value)">${hrO(a.hrTo)}</select></div>`,'Only places bets from the first time up to (not including) the second. Set both. Past midnight works, e.g. 8 PM to 6 AM. Open bets still settle outside the window.');
  const kp=a.kp||{};
  c.kinds.forEach(kd=>{const d=TDEF[kd],o=kp[kd]||{},nm=T_KINDS.find(t=>t[0]===kd)[1];
   x+=`<div class="q label" style="font-weight:650;margin-top:16px">${nm}: settings</div><div class="lab" style="margin-top:6px"><span class="small">Price of the side you buy, from ¢ to ¢</span></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">${num(o.lo,d.lo,`tSetK('${kd}','lo',this.value)`)}${num(o.hi,d.hi,`tSetK('${kd}','hi',this.value)`)}</div>`;
