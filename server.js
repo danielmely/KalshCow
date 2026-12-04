@@ -315,7 +315,7 @@ export const _setBtc = (o) => { btc = { ...btc, ...o }; }; // test hook
 const SAVED_FILE = path.join(process.env.DATA_DIR || "./data", "saved.json");
 export let saved = (() => { try { const j = JSON.parse(fs.readFileSync(SAVED_FILE, "utf8")); return Array.isArray(j) ? j : []; } catch { return []; } })();
 const saveSaved = () => { try { fs.mkdirSync(path.dirname(SAVED_FILE), { recursive: true }); fs.writeFileSync(SAVED_FILE, JSON.stringify(saved)); } catch {} };
-export const botIds = () => ["custom", ...Object.keys(botmod.PRESETS), ...saved.map((s) => s.id)];
+export const botIds = () => ["custom", ...Object.keys(botmod.PRESETS), ...saved.map((s) => s.id), ...Object.keys(bots).filter((k) => k.startsWith("c_"))];
 export const bots = {};
 const lives = new Map(); // userId -> that user's real-money controller (live.js)
 export function fanOut(botId, e) { for (const c of lives.values()) { if (c.state.armed && c.state.botId === botId) c.onEntry(botId, e).catch(() => {}); } }
@@ -332,13 +332,18 @@ function readTrades(id) {
 }
 const NEWS_FILE = () => path.join(process.env.DATA_DIR || "./data", "newsblock.json");
 let newsGlobal = (() => { try { const j = JSON.parse(fs.readFileSync(NEWS_FILE(), "utf8")); return { on: !!j.on, scope: j.scope === "all" ? "all" : "us" }; } catch { return { on: false, scope: "us" }; } })();
-const mkBot = (id, state) => (bots[id] = botmod.createBot({ canTrade: () => (botmod.PRESETS[id] ? null : cal.newsReason(newsGlobal)), recFor: (n) => strat.recommend(hist.getSamples(), { minutes: n, cat: hist.CATEGORY }), state, onTrade: (tr) => archiveTrade(id, tr), onChange: () => botmod.saveState(bots[id].state, id), onEntry: (e) => { fanOut(id, e); } }));
+const mkBot = (id, state, uid) => (bots[id] = botmod.createBot({ canTrade: () => (botmod.PRESETS[id] ? null : cal.newsReason(uid && !users.isOwner(uid) ? users.getNewsBlock(uid) : newsGlobal)), recFor: (n) => strat.recommend(hist.getSamples(), { minutes: n, cat: hist.CATEGORY }), state, onTrade: (tr) => archiveTrade(id, tr), onChange: () => botmod.saveState(bots[id].state, id), onEntry: (e) => { fanOut(id, e); } }));
 for (const id of ["custom", ...Object.keys(botmod.PRESETS)]) mkBot(id, botmod.loadState(id));
 for (const id of Object.keys(botmod.PRESETS)) { // one-time: save the trades the bot already holds into the never-trimmed archive
   try { const have = new Set(); try { for (const l of fs.readFileSync(path.join(REPORT_DIR(), id + ".ndjson"), "utf8").split("\n")) if (l) have.add(tkey(JSON.parse(l))); } catch {} for (const x of [...bots[id].state.trades].reverse()) if (!have.has(tkey(x))) archiveTrade(id, x); } catch {}
 }
-const mkSaved = (m) => { const st = botmod.loadState(m.id); st.mode = "preset"; st.preset = null; st.cfg = botmod.cleanCfg(m.tester, {}); return mkBot(m.id, st); }; // a saved bot always runs exactly what was saved
+const mkSaved = (m) => { const st = botmod.loadState(m.id); st.mode = "preset"; st.preset = null; st.cfg = botmod.cleanCfg(m.tester, {}); return mkBot(m.id, st, m.uid); }; // a saved bot always runs exactly what was saved
 for (const m of saved) mkSaved(m);
+// Everyone has their own private Custom paper bot and saved bots. The owner keeps the original "custom" bot and the saved bots made before accounts owned them (no uid).
+const savedOwned = (m, uid) => !!uid && (m.uid ? m.uid === uid : users.isOwner(uid));
+const customIid = (uid) => (users.isOwner(uid) ? "custom" : "c_" + String(uid).replace(/[^a-zA-Z0-9]/g, "").slice(0, 32));
+const ensureCustom = (uid) => { const id = customIid(uid); if (!bots[id]) mkBot(id, botmod.loadState(id), uid); return id; };
+for (const uid of users.allUserIds()) { const id = customIid(uid); if (id !== "custom" && fs.existsSync(path.join(process.env.DATA_DIR || "./data", "bot-" + id + ".json"))) ensureCustom(uid); } // bring back running custom bots after a restart
 export const bot = bots.custom;
 const botResults = {}, botAsked = {};
 export function currentBtcMarket(now = Date.now(), markets = live.markets) {
@@ -453,9 +458,9 @@ function liveFor(uid) {
 for (const uid of users.allUserIds()) liveFor(uid); // bring back everyone's saved real-bot state after a restart
 const liveBots = (uid) => [
   ...Object.keys(botmod.PRESETS).map((id) => ({ id, label: botmod.PRESETS[id].label || id, coin: assetFor(id) })),
-  ...(uid && users.isOwner(uid) ? [{ id: "custom", label: "My Custom bot", coin: assetFor("custom") }, ...saved.map((m) => ({ id: m.id, label: "Saved: " + m.name, coin: assetFor(m.id) }))] : []),
+  ...(uid && users.isOwner(uid) ? [{ id: "custom", label: "My Custom bot", coin: assetFor("custom") }, ...saved.filter((m) => savedOwned(m, uid)).map((m) => ({ id: m.id, label: "Saved: " + m.name, coin: assetFor(m.id) }))] : []),
 ];
-const followable = (uid, id) => !!botmod.PRESETS[id] || (users.isOwner(uid) && (id === "custom" || saved.some((m) => m.id === id)));
+const followable = (uid, id) => !!botmod.PRESETS[id] || (users.isOwner(uid) && (id === "custom" || saved.some((m) => m.id === id && savedOwned(m, uid))));
 const wrap = (fn) => async (req, res) => { try { await fn(req, res); } catch (e) { res.status(409).json({ error: String(e.message || e).slice(0, 200) }); } };
 app.get("/api/live", users.requireUser, wrap(async (req, res) => res.json({ ...(await liveFor(req.uid).view()), bots: liveBots(req.uid), keysEnabled: users.keysEnabled(), sub: { ...users.subInfo(req.uid), appToken: users.appToken(req.uid), price: "$4.99", period: "month", stripe: stripe.enabled() } })));
 const newsView = (uid) => { const c = users.getNewsBlock(uid); return { ...c, owner: users.isOwner(uid), today: cal.todayET(), reason: cal.newsReason({ on: true, scope: c.scope }), blockedNow: !!(c.on && cal.newsReason(c)) }; };
@@ -516,7 +521,11 @@ app.post("/api/auth/delete", users.requireUser, wrap(async (req, res) => {
   const c = lives.get(req.uid);
   if (!users.checkPassword(req.uid, req.body && req.body.password)) return res.status(401).json({ error: "Wrong password." });
   if (c) { try { await c.kill(); } catch {} lives.delete(req.uid); }
+  const cid = customIid(req.uid), mine = saved.filter((m) => m.uid === req.uid).map((m) => m.id); // erase this person's own paper bots and saved strategies with the account
   const r = users.deleteUser(req.uid, req.body && req.body.password); if (!r.ok) return res.status(401).json(r);
+  if (cid !== "custom") { delete bots[cid]; botmod.forgetState(cid); }
+  for (const id of mine) { const i = saved.findIndex((m) => m.id === id); if (i >= 0) saved.splice(i, 1); delete bots[id]; botmod.forgetState(id); }
+  if (mine.length) saveSaved();
   try { fs.rmSync(path.join(LIVE_DIR(), req.uid + ".json"), { force: true }); } catch {}
   res.json({ ok: true });
 }));
@@ -542,8 +551,14 @@ app.get("/api/backtest/history", (req, res) => res.json(hist.deepInfoFor(coinOf(
 app.get("/api/backtest/export", (req, res) => res.json(hist.deepExportFor(coinOf(req))));
 app.post("/api/backtest/import", express.json({ limit: "25mb" }), (req, res) => { const c = coinOf(req); res.json({ imported: hist.deepImportFor(c, req.body), ...hist.deepInfoFor(c) }); });
 // Custom and saved bots hold one person's strategies, and every bot's controls act on shared state, so only the owner may see Custom/saved bots or change any bot.
-const isPrivateBot = (id) => id === "custom" || saved.some((m) => m.id === id);
-const botFor = (req, write = false) => { const id = String((req.query && req.query.b) || (req.body && req.body.b) || "custom"); if (!bots[id]) return null; const own = users.reqIsOwner(req); if ((write || isPrivateBot(id)) && !own) return null; return { id, b: bots[id] }; };
+// What the client calls "custom" is the caller's own private bot; saved bots are visible only to who made them; preset bots are shared, so only the owner may change them.
+const botFor = (req, write = false) => {
+  const key = String((req.query && req.query.b) || (req.body && req.body.b) || "custom"), uid = users.optUid(req);
+  if (key === "custom") return uid ? { id: key, iid: ensureCustom(uid), b: bots[ensureCustom(uid)] } : null;
+  if (botmod.PRESETS[key]) return write && !(uid && users.isOwner(uid)) ? null : { id: key, iid: key, b: bots[key] };
+  const m = saved.find((x) => x.id === key);
+  return m && bots[key] && savedOwned(m, uid) ? { id: key, iid: key, b: bots[key] } : null;
+};
 const botOut = (b, id) => { const a = assetFor(id), m = a === "BTC" ? currentBtcMarket() : currentCoinMarket(a), o = b.summary(Date.now(), m && m.ticker), s = saved.find((x) => x.id === id); if (s) o.meta = { saved: true, name: s.name, tester: s.tester, test: s.test, created: s.created }; return o; };
 // ---- Reports: totals and every trade for the preset bots over any date range ----
 app.get("/api/report", (req, res) => {
@@ -568,29 +583,35 @@ app.get("/api/report", (req, res) => {
   out.totals = { trades: n, wins: w, losses: n - w, winRate: n ? w / n : null, pnl: p, wagered: c, roi: c ? p / c : null };
   res.json(out);
 });
-app.get("/api/bots", (req, res) => { const own = users.reqIsOwner(req); res.json(Object.fromEntries(botIds().filter((id) => own || !isPrivateBot(id)).map((id) => [id, botOut(bots[id], id)]))); });
-app.get("/api/bot", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); res.json(botOut(x.b, x.id)); });
-app.post("/api/bot/toggle", (req, res) => { const x = botFor(req, true); if (!x) return res.status(404).json({}); x.b.setEnabled(!!(req.body && req.body.enabled)); res.json(botOut(x.b, x.id)); });
-app.post("/api/bot/settings", (req, res) => { const x = botFor(req, true); if (!x) return res.status(404).json({}); const b = req.body || {}; x.b.setSettings({ startBalance: Number(b.startBalance), dailyLossPct: Number(b.dailyLossPct) }); res.json(botOut(x.b, x.id)); });
-app.post("/api/bot/strategy", (req, res) => { const x = botFor(req, true); if (!x || x.id !== "custom") return res.status(x ? 403 : 404).json({}); const b = req.body || {}; x.b.setStrategy({ mode: b.mode, preset: b.preset, cfg: b.cfg }); res.json(botOut(x.b, x.id)); }); // preset bots are fixed
-app.post("/api/bot/duration", (req, res) => { const x = botFor(req, true); if (!x) return res.status(404).json({}); x.b.setDuration(req.body && req.body.days); res.json(botOut(x.b, x.id)); });
-app.post("/api/bot/reset", (req, res) => { const x = botFor(req, true); if (!x) return res.status(404).json({}); x.b.reset(Number(req.body && req.body.startBalance)); res.json(botOut(x.b, x.id)); });
+app.get("/api/bots", (req, res) => {
+  const uid = users.optUid(req), out = {};
+  if (uid) { out.custom = botOut(bots[ensureCustom(uid)], customIid(uid)); out.custom.mine = true; out.custom.isOwner = users.isOwner(uid); }
+  for (const id of Object.keys(botmod.PRESETS)) out[id] = botOut(bots[id], id);
+  for (const m of saved) if (savedOwned(m, uid)) { out[m.id] = botOut(bots[m.id], m.id); out[m.id].mine = true; }
+  res.json(out);
+});
+app.get("/api/bot", (req, res) => { const x = botFor(req); if (!x) return res.status(404).json({}); res.json(botOut(x.b, x.iid)); });
+app.post("/api/bot/toggle", (req, res) => { const x = botFor(req, true); if (!x) return res.status(404).json({}); x.b.setEnabled(!!(req.body && req.body.enabled)); res.json(botOut(x.b, x.iid)); });
+app.post("/api/bot/settings", (req, res) => { const x = botFor(req, true); if (!x) return res.status(404).json({}); const b = req.body || {}; x.b.setSettings({ startBalance: Number(b.startBalance), dailyLossPct: Number(b.dailyLossPct) }); res.json(botOut(x.b, x.iid)); });
+app.post("/api/bot/strategy", (req, res) => { const x = botFor(req, true); if (!x || x.id !== "custom") return res.status(x ? 403 : 404).json({}); const b = req.body || {}; x.b.setStrategy({ mode: b.mode, preset: b.preset, cfg: b.cfg }); res.json(botOut(x.b, x.iid)); }); // preset bots are fixed
+app.post("/api/bot/duration", (req, res) => { const x = botFor(req, true); if (!x) return res.status(404).json({}); x.b.setDuration(req.body && req.body.days); res.json(botOut(x.b, x.iid)); });
+app.post("/api/bot/reset", (req, res) => { const x = botFor(req, true); if (!x) return res.status(404).json({}); x.b.reset(Number(req.body && req.body.startBalance)); res.json(botOut(x.b, x.iid)); });
 
 // ---- saved bots: whatever was set in the Custom Bot tester, kept under a name and run as its own paper bot ----
 const cleanName = (n) => String(n ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, 40);
 const testSummary = (t) => { try { const r = backtest(hist.samplesFor(hist.coinOk(t.coin) ? t.coin : "BTC"), t); return r.trades ? { days: r.days, span: Math.round(r.coverage.spanDays), trades: r.trades, win: Math.round(r.winRate * 1000) / 10, ret: Math.round(r.ret * 1000) / 10, drop: Math.round(r.maxDrawdown * 1000) / 10 } : null; } catch { return null; } };
-const ownerOnly = (req, res, next) => users.reqIsOwner(req) ? next() : res.status(403).json({ error: "Not available." });
-app.post("/api/saved", ownerOnly, (req, res) => {
-  if (saved.length >= 20) return res.status(400).json({ error: "You can keep up to 20 saved bots. Delete one first." });
+const mySaved = (req, res, next) => { const uid = users.optUid(req); if (!uid) return res.status(401).json({ error: "Sign in needed." }); req.uid = uid; next(); };
+app.post("/api/saved", mySaved, (req, res) => {
+  if (saved.filter((m) => savedOwned(m, req.uid)).length >= 20) return res.status(400).json({ error: "You can keep up to 20 saved bots. Delete one first." });
   const t = (req.body && req.body.tester) || {}, cfg = botmod.cleanCfg(t, {});
   if (!cfg.kinds.length) return res.status(400).json({ error: "Pick at least one kind of bet first." });
-  const m = { id: "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: cleanName(req.body.name) || "My bot", tester: { ...t, coin: hist.coinOk(t.coin) ? t.coin : "BTC", days: Math.round(Number(t.days)) || 30, amount: Number(t.amount) || 100 }, created: Date.now() };
+  const m = { id: "s" + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name: cleanName(req.body.name) || "My bot", tester: { ...t, coin: hist.coinOk(t.coin) ? t.coin : "BTC", days: Math.round(Number(t.days)) || 30, amount: Number(t.amount) || 100 }, created: Date.now(), uid: req.uid };
   m.test = testSummary(m.tester);
   saved.push(m); saveSaved(); mkSaved(m);
   res.json({ id: m.id, name: m.name });
 });
-app.post("/api/saved/rename", ownerOnly, (req, res) => { const m = saved.find((x) => x.id === (req.body && req.body.id)), n = cleanName(req.body && req.body.name); if (!m || !n) return res.status(400).json({}); m.name = n; saveSaved(); res.json({ id: m.id, name: m.name }); });
-app.post("/api/saved/delete", ownerOnly, (req, res) => { const i = saved.findIndex((x) => x.id === (req.body && req.body.id)); if (i < 0) return res.status(404).json({}); const [m] = saved.splice(i, 1); delete bots[m.id]; botmod.forgetState(m.id); saveSaved(); res.json({ ok: true }); });
+app.post("/api/saved/rename", mySaved, (req, res) => { const m = saved.find((x) => x.id === (req.body && req.body.id) && savedOwned(x, req.uid)), n = cleanName(req.body && req.body.name); if (!m || !n) return res.status(400).json({}); m.name = n; saveSaved(); res.json({ id: m.id, name: m.name }); });
+app.post("/api/saved/delete", mySaved, (req, res) => { const i = saved.findIndex((x) => x.id === (req.body && req.body.id) && savedOwned(x, req.uid)); if (i < 0) return res.status(404).json({}); const [m] = saved.splice(i, 1); delete bots[m.id]; botmod.forgetState(m.id); saveSaved(); res.json({ ok: true }); });
 
 // ---- API ----
 const asNum = (v) => { const n = Number(v); return Number.isFinite(n) ? n : NaN; };
