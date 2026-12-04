@@ -472,10 +472,10 @@ app.post("/api/me/newsblock", users.requireUser, (req, res) => {
   res.json(newsView(req.uid));
 });
 app.get("/api/me/balance", users.requireUser, wrap(async (req, res) => { // live balance + settled P&L for the menu; $0 until a Kalshi key is connected
-  if (!users.hasKalshiKey(req.uid)) return res.json({ connected: false, botId: null, balance: 0 });
+  if (!users.hasKalshiKey(req.uid)) return res.json({ connected: false, botId: null, balance: 0, owner: users.isOwner(req.uid) });
   const c = liveFor(req.uid), v = await c.view();
   let p = null; try { p = await c.pnl(); } catch (e) { p = null; }
-  res.json({ connected: true, botId: v.botId || null, botIds: v.botIds || [], armed: !!v.armed, balance: v.balance, stale: !!v.stale, error: v.error || null, pnl: p });
+  res.json({ connected: true, owner: users.isOwner(req.uid), botId: v.botId || null, botIds: v.botIds || [], armed: !!v.armed, balance: v.balance, stale: !!v.stale, error: v.error || null, pnl: p });
 }));
 app.post("/api/live/config", users.requireUser, wrap((req, res) => { const b = req.body || {}; for (const id of [...(Array.isArray(b.botIds) ? b.botIds : []), ...(b.botId ? [b.botId] : [])]) if (id && !followable(req.uid, id)) throw new Error("Pick only bots from the list."); liveFor(req.uid).config(b); res.json({ ok: true }); }));
 app.post("/api/live/arm", users.requireUser, wrap(async (req, res) => {
