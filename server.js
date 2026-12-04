@@ -557,7 +557,7 @@ app.get("/api/me/balance", users.requireUser, wrap(async (req, res) => { // live
   if (!users.hasKalshiKey(req.uid)) return res.json({ connected: false, botId: null, balance: 0, owner: users.isOwner(req.uid), live: false, paper: paperRunning(req.uid) });
   const c = liveFor(req.uid), v = await c.view();
   let p = null; try { p = await c.pnl(); } catch (e) { p = null; }
-  res.json({ connected: true, owner: users.isOwner(req.uid), live: !!v.armed, paper: paperRunning(req.uid), botId: v.botId || null, botIds: v.botIds || [], armed: !!v.armed, balance: v.balance, stale: !!v.stale, error: v.error || null, pnl: p });
+  res.json({ connected: true, owner: users.isOwner(req.uid), live: !!v.armed, inTrade: !!v.armed && Number(v.openCost) > 0, paper: paperRunning(req.uid), botId: v.botId || null, botIds: v.botIds || [], armed: !!v.armed, balance: v.balance, stale: !!v.stale, error: v.error || null, pnl: p });
 }));
 app.post("/api/live/config", users.requireUser, wrap((req, res) => { const b = req.body || {}; for (const id of [...(Array.isArray(b.botIds) ? b.botIds : []), ...(b.botId ? [b.botId] : [])]) if (id && !followable(req.uid, id)) throw new Error("Pick only bots from the list."); liveFor(req.uid).config(b); res.json({ ok: true }); }));
 app.post("/api/live/arm", users.requireUser, wrap(async (req, res) => {
