@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="en" data-theme="dark"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="viewport" content="width=device-width,initial-scale=1,minimum-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0f1113">
 <title>KashSniper</title>
 <style>
@@ -129,7 +129,7 @@ html,body{height:100%;overflow:hidden}body{height:100dvh;box-sizing:border-box}m
 #ptr{position:fixed;left:50%;top:calc(max(8px,env(safe-area-inset-top)) - 78px);width:66px;height:66px;margin-left:-33px;z-index:10001;pointer-events:none;opacity:0;transform:translateY(0);will-change:transform,opacity}#ptr::before{content:"";position:absolute;inset:-6px;border-radius:50%;background:var(--card);border:1px solid var(--bd);box-shadow:0 4px 14px rgba(0,0,0,.18)}#ptr img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}#ptr .g{opacity:.16;filter:grayscale(1)}#ptr .f{-webkit-mask-image:conic-gradient(from 0deg,#000 var(--p,0deg),transparent 0);mask-image:conic-gradient(from 0deg,#000 var(--p,0deg),transparent 0)}#ptr.spin .f{--p:360deg;-webkit-mask-image:none;mask-image:none;animation:ptrspin .8s linear infinite}@keyframes ptrspin{to{transform:rotate(360deg)}}
 .sw.kill{background:rgba(255,59,48,.38)}.sw.kill.on{background:var(--r)}.ks{position:relative;height:42px;border-radius:999px;border:1.5px solid var(--r);background:var(--rbg);overflow:hidden;touch-action:none;user-select:none;-webkit-user-select:none;margin:-2px 0 12px}.ks .kst{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;padding:0 48px 0 12px;color:var(--r);font-weight:800;font-size:clamp(9.5px,3vw,12.5px);white-space:nowrap;pointer-events:none}.ks .ksh{position:absolute;top:2px;right:2px;width:34px;height:34px;border-radius:50%;background:var(--r);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:16px;cursor:grab;touch-action:none}.ks.done .kst{color:var(--r)}
 /* Wide screens (iPad, desktop): same look, scaled up and filling the window */
-html,body{min-height:100%;background:var(--bg)}
+html,body{min-height:100%;background:var(--bg);touch-action:pan-x pan-y}
 @media (min-width:700px){main,.sheet .pane{max-width:860px}.sheet .pane{padding-left:24px;padding-right:24px}.pane .hd{margin-left:-24px;margin-right:-24px;padding-left:24px;padding-right:24px}#drawer .drawer{max-width:420px}}
 @media (min-width:1100px){main,.sheet .pane{max-width:1040px}}
 </style></head><body><div class="agr" id="agree" role="dialog" aria-modal="true" aria-label="Agreement"><div class="in"><h2>Before you continue</h2><ul><li><b>Educational and informational only.</b> Nothing here is financial, investment or trading advice.</li><li><b>Paper results are simulated</b> and do not predict real results.</li><li><b>Live trading is optional and at your own risk.</b> You can lose all the money you put in. Never trade money you cannot afford to lose.</li><li>We are <b>not affiliated with Kalshi</b>, and the app is provided "as is" with no guarantees. To the extent the law allows, we are not liable for any losses.</li><li>You are an adult allowed to use Kalshi where you live.</li></ul><div class="sm">By tapping I agree you accept the <a href="#" onclick="openLegal('terms');return false">Terms of Use</a> and <a href="#" onclick="openLegal('privacy');return false">Privacy Policy</a>.</div><button class="big" id="agreeBtn" onclick="agreeGo()" disabled>I agree (3)</button></div></div><main>
@@ -1200,4 +1200,9 @@ loadCfg();ntDraw();nbDraw();nbLoad();acctPoll();dlPoll(1);initTester();$('money'
   else{place(0,0,true);setTimeout(()=>el.style.setProperty('--p','0deg'),230)}};
  addEventListener('touchend',end,{passive:true});addEventListener('touchcancel',end,{passive:true});
 })();
+
+// No pinch zoom and no double-tap zoom on any page (iOS ignores some of the viewport settings, so block the gestures too).
+['gesturestart','gesturechange','gestureend'].forEach(t=>document.addEventListener(t,e=>e.preventDefault(),{passive:false}));
+document.addEventListener('touchmove',e=>{if(e.touches&&e.touches.length>1&&e.cancelable)e.preventDefault()},{passive:false});
+let _lt=0;document.addEventListener('touchend',e=>{const n=Date.now();if(n-_lt<320&&e.cancelable&&!(e.target.closest&&e.target.closest('input,textarea,select,a,button,summary')))e.preventDefault();_lt=n},{passive:false});
 </script></body></html>
