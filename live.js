@@ -84,6 +84,7 @@ export function createLive({ api, getKeySet, ledger = () => {}, guard = { check:
       } catch (err) {
         const m = String(err.message || err); rec.status = "error"; rec.error = m.slice(0, 160);
         if (/HTTP 409/.test(m)) { rec.status = "duplicate"; ev(`Order for ${e.ticker} ${e.tier} already placed (kept one).`); }
+        else if (/insufficient_shard_balance|insufficient.{0,20}balance/i.test(m)) { ev("Order failed: Kalshi says this account has no cash available to trade."); disarm("Kalshi says there is no cash available to trade in this account. Add funds on Kalshi (and wait for the deposit to clear), then turn the bot on again."); }
         else if (/HTTP 40[13]/.test(m)) disarm("Kalshi refused the order. The API key may not have trading permission: " + m.slice(0, 100));
         else { ev("Order failed: " + m.slice(0, 140)); S.fails = (S.fails || 0) + 1; if (S.fails >= 3) { S.fails = 0; disarm("3 orders in a row failed, so it stopped itself: " + m.slice(0, 100)); } }
       }
