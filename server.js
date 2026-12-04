@@ -85,6 +85,7 @@ async function seedTrace() {
   } catch {}
 }
 // Fast refresh (3s) of just the open 15-minute Bitcoin markets, so the live panel prices stay fresh.
+const pastC = { ETH: [], SOL: [] };
 async function pastLoop() {
   for (;;) {
     try {
@@ -95,6 +96,16 @@ async function pastLoop() {
       const rows = (j.markets || []).filter((m) => m.result === "yes" || m.result === "no").map((m) => ({ ticker: m.ticker, close: Date.parse(m.close_time), result: m.result })).sort((a, b) => a.close - b.close);
       if (rows.length) { past.length = 0; past.push(...rows.slice(-6)); }
     } catch {}
+    for (const a of ["ETH", "SOL"]) { // the same recent-results strip for the other two coins
+      try {
+        const u = new URL(BASE + "/markets");
+        u.searchParams.set("series_ticker", "KXXXX15M".replace("XXX", a)); u.searchParams.set("status", "settled"); u.searchParams.set("limit", "8");
+        u.searchParams.set("min_close_ts", String(Math.floor(Date.now() / 1000) - 3 * 3600));
+        const j = await getJson(u.toString());
+        const rows = (j.markets || []).filter((m) => m.result === "yes" || m.result === "no").map((m) => ({ ticker: m.ticker, close: Date.parse(m.close_time), result: m.result })).sort((x, y) => x.close - y.close);
+        if (rows.length) pastC[a] = rows.slice(-6);
+      } catch {}
+    }
     await new Promise((r) => setTimeout(r, 20000));
   }
 }
@@ -118,6 +129,24 @@ async function crypto15Loop() {
     await new Promise((r) => setTimeout(r, 10000));
   }
 }
+// ---- Charts page: the three live Kalshi crypto 15-minute markets (Bitcoin, Ethereum, Solana) ----
+const CHART_COINS = { BTC: "Bitcoin", ETH: "Ethereum", SOL: "Solana" };
+function chartData(coin, { trace = true, since = 65 * 60000 } = {}) {
+  const now = Date.now();
+  if (coin === "BTC") {
+    const j = liveBtc({ withTrace: trace }), m = j.market;
+    return { coin, name: CHART_COINS.BTC, now, src: j.src, spot: j.spot, spotTs: j.spotTs, vol: j.vol, past: j.past || [], trace: (j.trace || []).filter((p) => p[0] >= now - since),
+      market: m ? { ticker: m.ticker, title: m.title, target: m.target, close: m.close, secondsLeft: Math.max(0, Math.round((Date.parse(m.close) - now) / 1000)), yes: m.yes, no: m.no, fairYes: m.fairYes, vol24: m.vol24, avgSoFar: m.avgSoFar, settling: !!m.settling } : null };
+  }
+  const f = feedsC[coin], mk = f.mk && now - f.mkTs < 15000 && f.mk.close > now ? f.mk : null;
+  let fair = null;
+  if (mk && f.spot) { const fy = strat.fairYes(f.spot, f.vol, (mk.close - now) / 3600000, { stype: "greater", floor: mk.target }, null); if (fy !== null) fair = Math.round(fy * 100); }
+  return { coin, name: CHART_COINS[coin], now, src: "Coinbase", spot: f.spot, spotTs: f.ts, vol: f.vol, past: pastC[coin] || [],
+    trace: trace ? traceC[coin].filter((p) => p.t >= now - since).map((p) => [p.t, p.spot, p.yes]) : [],
+    market: mk ? { ticker: mk.ticker, target: mk.target, close: new Date(mk.close).toISOString(), secondsLeft: Math.max(0, Math.round((mk.close - now) / 1000)), yes: mk.yesAsk, no: mk.noAsk, fairYes: fair } : null };
+}
+app.get("/api/charts", (_req, res) => res.json({ now: Date.now(), coins: Object.fromEntries(Object.keys(CHART_COINS).map((c) => [c, chartData(c, { since: 16 * 60000 })])) }));
+app.get("/api/charts/:coin", (req, res) => { const c = String(req.params.coin).toUpperCase(); if (!CHART_COINS[c]) return res.status(404).json({ error: "Unknown coin." }); res.json(chartData(c, { trace: req.query.trace !== "0" })); });
 app.get("/api/crypto15", (req, res) => res.json({ ...c15, feeds: Object.fromEntries(Object.entries(feedsC).map(([k, f]) => [k, { spot: f.spot, vol: f.vol, spotAgoMs: f.ts ? Date.now() - f.ts : null, market: f.mk ? { ticker: f.mk.ticker, yesAsk: f.mk.yesAsk, noAsk: f.mk.noAsk, target: f.mk.target } : null }])) }));
 async function btcMarketLoop() {
   for (;;) {
@@ -352,10 +381,11 @@ export function currentBtcMarket(now = Date.now(), markets = live.markets) {
 }
 // Other coins (ETH, SOL): each has its own spot price, 30-minute volatility and current 15-minute market, for the paper bots that trade them
 const feedsC = { ETH: { series: "KXETH15M", product: "ETH-USD", spot: null, vol: 0.6, ts: 0, mk: null, mkTs: 0 }, SOL: { series: "KXSOL15M", product: "SOL-USD", spot: null, vol: 0.8, ts: 0, mk: null, mkTs: 0 } };
+const traceC = { ETH: [], SOL: [] };
 async function coinLoop(a) {
   const f = feedsC[a]; let lastVol = 0, lastMk = 0;
   for (;;) {
-    try { let s = 0; try { s = Number((await getJson("https://api.exchange.coinbase.com/products/" + f.product + "/ticker")).price); } catch {} if (!(s > 0)) s = Number((await getJson("https://api.coinbase.com/v2/prices/" + f.product + "/spot")).data.amount); if (s > 0) { f.spot = s; f.ts = Date.now(); } } catch {}
+    try { let s = 0; try { s = Number((await getJson("https://api.exchange.coinbase.com/products/" + f.product + "/ticker")).price); } catch {} if (!(s > 0)) s = Number((await getJson("https://api.coinbase.com/v2/prices/" + f.product + "/spot")).data.amount); if (s > 0) { f.spot = s; f.ts = Date.now(); const tr = traceC[a]; tr.push({ t: f.ts, spot: s, yes: f.mk ? f.mk.yesAsk : null }); if (tr.length > 1900) tr.splice(0, tr.length - 1900); } } catch {}
     if (Date.now() - lastVol > 60000) {
       try {
         const c = (await getJson("https://api.exchange.coinbase.com/products/" + f.product + "/candles?granularity=60")).map((x) => x[4]).reverse();
