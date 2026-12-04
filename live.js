@@ -74,7 +74,7 @@ export function createLive({ api, tell = () => {}, getKeySet, botTickers = null,
     if (!S.day || S.day.key !== k) { S.day = { key: k, equity0: snap.equity }; save(); }
     return Math.max(0, S.day.equity0 - snap.equity);
   }
-  function disarm(why) { acct = null; S.endAfter = false; if (S.armed) { S.armed = false; ev("Real bot switched OFF: " + why); try { tell("stop", "🛑 Real bot stopped: " + why); } catch {} } else save(); }
+  function disarm(why) { acct = null; S.endAfter = false; if (S.armed) { S.armed = false; ev("Real bot switched OFF: " + why); try { tell("stop", "🛑 Bot stopped: " + String(why).split(/[.:(]/)[0].slice(0, 60)); } catch {} } else save(); }
   // Account state kept in memory so an entry does not have to ask Kalshi first: balance, open money and the crypto-shard cash, in cents. Refreshed in the background
   // every few seconds while armed (which also keeps the connection to Kalshi warm) and corrected after every order. Each entry reserves its cost at once.
   let acct = null; const ACCT_MAX_AGE = 15000;
@@ -116,7 +116,7 @@ export function createLive({ api, tell = () => {}, getKeySet, botTickers = null,
         Object.assign(rec, { id: o.order_id, status: filled > 0 ? (left > 0 ? "partial" : "filled") : "no fill", filled, cost: filled > 0 && Number.isFinite(avg) ? Math.round(filled * (e.side === "yes" ? avg : 1 - avg) * 100) : 0 });
         S.fails = 0; held = Math.max(0, held - (rec.cost || 0));
         ev(`Real order: ${count} ${e.side.toUpperCase()} on ${e.ticker} at up to ${limit}¢ → ${rec.status}, filled ${rec.filled}. Speed: ${rec.prepMs} ms checks + ${rec.orderMs} ms order.`);
-        if (rec.filled > 0) { try { (S.tgOpen ||= {})[e.ticker] = now(); save(); tell("trade", `🟢 Bought ${rec.filled} ${e.side.toUpperCase()} on ${e.ticker} for $${(rec.cost / 100).toFixed(2)}`); } catch {} }
+        if (rec.filled > 0) { try { (S.tgOpen ||= {})[e.ticker] = now(); save(); tell("trade", `🟢 ${e.side.toUpperCase()} $${(rec.cost / 100).toFixed(2)}`); } catch {} }
       } catch (err) {
         const m = String(err.message || err); rec.status = "error"; rec.error = m.slice(0, 160);
         if (/HTTP 409/.test(m)) { rec.status = "duplicate"; ev(`Order for ${e.ticker} ${e.tier} already placed (kept one).`); }
@@ -185,7 +185,7 @@ export function createLive({ api, tell = () => {}, getKeySet, botTickers = null,
       const t0 = open[r.ticker]; if (!t0) continue;
       if (num(r.market_exposure_dollars) !== 0 || !(Date.parse(r.last_updated_ts || r.settled_time) > t0)) continue;
       const p = Math.round((num(r.realized_pnl_dollars) - num(r.fees_paid_dollars)) * 100) / 100; delete open[r.ticker]; save();
-      tell("settle", `${p >= 0 ? "✅ Won" : "❌ Lost"} ${p >= 0 ? "+" : "-"}$${Math.abs(p).toFixed(2)} on ${r.ticker}`);
+      tell("settle", `${p >= 0 ? "✅ +" : "❌ -"}$${Math.abs(p).toFixed(2)}`);
     }
   }
   async function tick() { // called every few seconds by the server

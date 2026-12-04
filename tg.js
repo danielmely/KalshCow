@@ -45,8 +45,8 @@ export async function poll() {
         const mt = m.text.trim().match(/^\/start(?:@\w+)?(?:\s+(\w+))?/);
         if (mt) {
           const c = mt[1] && d.codes[mt[1]];
-          if (c && c.exp > Date.now()) { d.users[c.uid] = { chat: m.chat.id, prefs: { ...DEFAULT_PREFS }, t: Date.now() }; delete d.codes[mt[1]]; save(); await api("sendMessage", { chat_id: m.chat.id, text: "✅ KashCow alerts are on. You'll get messages for trades, results and bot stops. Change what you get in KashCow → Settings → Telegram." }).catch(() => {}); }
-          else await api("sendMessage", { chat_id: m.chat.id, text: "To connect, open KashCow → Settings → Telegram and tap Connect." }).catch(() => {});
+          if (c && c.exp > Date.now()) { d.users[c.uid] = { chat: m.chat.id, prefs: { ...DEFAULT_PREFS }, t: Date.now() }; delete d.codes[mt[1]]; save(); await api("sendMessage", { chat_id: m.chat.id, text: "✅ Alerts on. Change them in KashCow → Settings → Alerts." }).catch(() => {}); }
+          else await api("sendMessage", { chat_id: m.chat.id, text: "Open KashCow → Settings → Alerts → Connect." }).catch(() => {});
         }
       }
       save();

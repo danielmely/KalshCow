@@ -683,7 +683,7 @@ async function alertLoop() {
       for (const m of users.userList()) {
         if (!m.hasKey || m.banned) continue;
         const v = await speedFor(m.uid, 1, 240000).catch(() => null); if (!v) continue;
-        const add = (kind, text) => { const k = m.uid + "|" + kind; seen.add(k); if (!alertsNow.has(k)) { alertsNow.set(k, { uid: m.uid, email: m.email, nick: m.nick || "", kind, text, since: Date.now() }); for (const o of users.userList()) if (users.isOwner(o.uid)) tg.send(o.uid, "key", "⚠️ " + (m.nick || m.email) + ": " + text); if (kind === "key") tg.send(m.uid, "key", "⚠️ " + text); } else alertsNow.get(k).text = text; };
+        const add = (kind, text) => { const k = m.uid + "|" + kind; seen.add(k); if (!alertsNow.has(k)) { alertsNow.set(k, { uid: m.uid, email: m.email, nick: m.nick || "", kind, text, since: Date.now() }); for (const o of users.userList()) if (users.isOwner(o.uid)) tg.send(o.uid, "key", "⚠️ " + (m.nick || m.email) + ": " + text.slice(0, 80)); if (kind === "key") tg.send(m.uid, "key", "⚠️ Kalshi key problem"); } else alertsNow.get(k).text = text; };
         const bad = v.error && !v.rttMs && !/HTTP 429|timeout|network|fetch failed|ECONN/i.test(v.error); keyStreak.set(m.uid, bad ? (keyStreak.get(m.uid) || 0) + 1 : 0); if (keyStreak.get(m.uid) >= 2) add("key", "Kalshi key problem: " + v.error);
         const sl = v.rttMs != null && v.rttMs > 700; slowStreak.set(m.uid, sl ? (slowStreak.get(m.uid) || 0) + 1 : 0);
         if (slowStreak.get(m.uid) >= 2) add("slow", "Slow connection to Kalshi: " + Math.round(v.rttMs) + " ms");
@@ -736,7 +736,7 @@ app.get("/api/me/telegram", users.requireUser, (req, res) => res.json(tg.status(
 app.post("/api/me/telegram/link", users.requireUser, (req, res) => { const r = tg.makeCode(req.uid); res.status(r.ok ? 200 : 400).json(r); });
 app.post("/api/me/telegram/unlink", users.requireUser, (req, res) => { tg.unlink(req.uid); res.json(tg.status(req.uid)); });
 app.post("/api/me/telegram/prefs", users.requireUser, (req, res) => { const r = tg.setPrefs(req.uid, req.body || {}); res.status(r.ok ? 200 : 400).json({ ...r, ...tg.status(req.uid) }); });
-app.post("/api/me/telegram/test", users.requireUser, wrap(async (req, res) => { const ok = await tg.send(req.uid, null, "🐮 KashCow test message — alerts are working."); res.json({ ok }); }));
+app.post("/api/me/telegram/test", users.requireUser, wrap(async (req, res) => { const ok = await tg.send(req.uid, null, "🐮 Test OK"); res.json({ ok }); }));
 app.get("/api/me/inbox", users.requireUser, (req, res) => res.json({ unread: dm.unread(req.uid), msgs: dm.list(req.uid, 30) }));
 app.post("/api/me/inbox/read", users.requireUser, (req, res) => res.json({ ok: true, marked: dm.markRead(req.uid) }));
 app.post("/api/admin/nick", users.requireOwner, (req, res) => { const b = req.body || {}; if (!users.setNick(String(b.uid || ""), b.nick)) return res.status(404).json({ error: "No such user." }); res.json({ ok: true }); });
