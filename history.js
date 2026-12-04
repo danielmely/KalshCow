@@ -355,6 +355,7 @@ export async function keepCoin(a) {
   } catch (e) { k.status = "error"; k.error = String(e.message || e).slice(0, 200); }
   return true;
 }
+export const forceDeepCheck = () => { for (const c of ["BTC", "ETH", "SOL"]) KS(c).lastDeep = 0; }; // next keeper pass adds the new day(s) to the year of history
 export const keepInfo = (a) => ({ ...KS(a), count: XS(a).samples.length });
 
 // ---- Bitcoin keeper: the last 60 days of every market are now saved too, and topped up every hour (same as Ethereum and Solana) ----

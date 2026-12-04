@@ -1161,6 +1161,26 @@ function rpCopy(btn){if(!RP)return;const t='KASHROCKET REPORT\n\nTOTALS BY BOT\n
  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(t).then(done,fb);else fb()}
 
 // ---- agreement shown every time the app opens, plus Terms / Privacy viewer ----
+// Price history sync: on start, and again after every midnight, make sure a full year (365 days) of data is saved for BTC, ETH and SOL. Only days not already saved are downloaded.
+const HS_COINS=['BTC','ETH','SOL'],hsKey=c=>c==='BTC'?'kalshcow_deep':'kalshcow_deep_'+c,hsDay=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate()};
+let hsBusy=false,hsTimer=0;
+const hsGet=async c=>{try{return await (await fetch('/api/backtest/history?coin='+c)).json()}catch(e){return null}};
+async function hsWait(c){for(let i=0;i<600;i++){const d=await hsGet(c);if(!d||d.status!=='running')return d;await new Promise(r=>setTimeout(r,3000))}return null}
+async function histSync(){if(hsBusy)return;hsBusy=true;
+ try{for(const c of HS_COINS){
+  let d=await hsGet(c);if(!d)continue;
+  if(d.status==='running')d=await hsWait(c);
+  if(d&&!d.count){try{const t=localStorage.getItem(hsKey(c));if(t)await fetch('/api/backtest/import?coin='+c,{method:'POST',headers:{'Content-Type':'application/json'},body:t});d=await hsGet(c)}catch(e){}}
+  const dayStart=new Date();dayStart.setHours(0,0,0,0);
+  if(d&&(!d.count||(d.days||0)<365||!d.finished||d.finished<dayStart.getTime())){
+   try{await fetch('/api/backtest/history',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({days:365,coin:c})})}catch(e){continue}
+   await new Promise(r=>setTimeout(r,1500));d=await hsWait(c)}
+  try{const j=await (await fetch('/api/backtest/export?coin='+c)).json();if(j&&j.s&&j.s.length)localStorage.setItem(hsKey(c),JSON.stringify(j))}catch(e){}
+ }localStorage.setItem('kc_histsync',hsDay())}catch(e){}
+ hsBusy=false}
+function hsSchedule(){clearTimeout(hsTimer);const n=new Date(),m=new Date(n.getFullYear(),n.getMonth(),n.getDate()+1,0,0,30);hsTimer=setTimeout(()=>{histSync().finally(hsSchedule)},m-n)}
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&localStorage.getItem('kc_histsync')!==hsDay()){histSync();hsSchedule()}});
+setTimeout(()=>{histSync();hsSchedule()},3500);
 function agreeGo(){const b=$('agreeBtn');if(b&&b.disabled)return;const a=$('agree');if(a)a.remove()}
 (function(){const skip=()=>{const a=$('agree');if(a)a.remove()};let own=false,ss=true;try{own=localStorage.getItem('kc_owner')==='1';ss=(JSON.parse(localStorage.getItem('kalshcow')||'{}').skipStart!==false)}catch(e){}if(own&&ss)skip();
  if(kcTok())pfetch('me','/api/auth/me',{headers:authHdr()}).then(r=>r.ok?r.json():null).then(m=>{try{if(m&&m.owner){localStorage.setItem('kc_owner','1');if(ss)skip()}else localStorage.removeItem('kc_owner')}catch(e){}}).catch(()=>{});
