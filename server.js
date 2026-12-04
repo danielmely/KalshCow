@@ -2,6 +2,8 @@ import "./env.js";
 import express from "express";
 import crypto from "crypto";
 import WS from "ws";
+import { Agent, setGlobalDispatcher } from "undici";
+setGlobalDispatcher(new Agent({ keepAliveTimeout: 60000, keepAliveMaxTimeout: 600000, connections: 32, pipelining: 1 })); // keep connections to Kalshi/Coinbase open, so an order never pays for a new TLS handshake
 import * as botmod from "./bot.js";
 import * as hist from "./history.js";
 import * as strat from "./strategy.js";
@@ -280,6 +282,28 @@ export async function refreshAccount(opts) {
   return account;
 }
 async function accountLoop() { for (;;) { await refreshAccount(); await new Promise((r) => setTimeout(r, account.on ? 20000 : 60000)); } }
+// Live Kalshi quotes (ticker channel) for the current 15-minute markets. They overlay the once-a-second REST poll whenever they are newer.
+const qt = {}; // ticker -> { ya, na, ts } in cents
+let qWs = null, qSid = null, qSubbed = false; const qWanted = new Set();
+export function parseTicker(raw) {
+  try {
+    const d = JSON.parse(raw);
+    if (d.type === "subscribed" && d.msg && d.msg.channel === "ticker") return { sid: d.msg.sid };
+    if (d.type !== "ticker" || !d.msg || !d.msg.market_ticker) return null;
+    const m = d.msg, ya = Math.round(parseFloat(m.yes_ask_dollars) * 100), yb = Math.round(parseFloat(m.yes_bid_dollars) * 100);
+    if (!(ya > 0 && ya < 100 && yb > 0 && yb < 100)) return { ticker: m.market_ticker, skip: true };
+    return { ticker: m.market_ticker, ya, na: 100 - yb };
+  } catch { return null; }
+}
+export function qNote(t) { if (t && t.ticker && !t.skip) { qt[t.ticker] = { ya: t.ya, na: t.na, ts: Date.now() }; return true; } return false; }
+function qWatch(ticker) {
+  if (!ticker || qWanted.has(ticker)) return; qWanted.add(ticker);
+  while (qWanted.size > 8) qWanted.delete(qWanted.values().next().value); // only the markets that are current now or were a moment ago
+  if (!qWs || qWs.readyState !== 1) return;
+  try { qWs.send(JSON.stringify(qSid ? { id: Date.now() % 1e9, cmd: "update_subscription", params: { sids: [qSid], market_tickers: [ticker], action: "add_markets" } } : { id: 2, cmd: "subscribe", params: { channels: ["ticker"], market_tickers: [...qWanted] } })); } catch {}
+}
+// A quote from the stream wins over the REST poll only if it arrived after that poll.
+const qOver = (ticker, yes, no, restTs) => { const q = qt[ticker]; return q && q.ts > restTs && Date.now() - q.ts < 15000 ? { yes: q.ya, no: q.na } : { yes, no }; };
 export function parseBrti(raw) {
   try { const d = JSON.parse(raw); if (d.type === "cfbenchmarks_value_5hz" && d.msg && d.msg.index_id === "BRTI") { const v = Number(d.msg.value_usd); if (v > 0) return v; } if (d.type === "error") return { error: JSON.stringify(d.msg || d).slice(0, 200) }; } catch {}
   return null;
@@ -294,10 +318,11 @@ function startBrti() {
     const ts = String(Date.now()), path = new URL(url).pathname;
     ws = new WS(url, { headers: { "KALSHI-ACCESS-KEY": id, "KALSHI-ACCESS-SIGNATURE": signKalshi(pem, ts + "GET" + path), "KALSHI-ACCESS-TIMESTAMP": ts } });
   } catch (e) { brti.err = "key problem: " + String(e.message).slice(0, 120) + " (the value of KALSHI_PRIVATE_KEY is not a readable private key; length " + String(pemRaw).length + ")"; return; }
-  ws.on("open", () => { brti.on = true; brti.err = null; ws.send(JSON.stringify({ id: 1, cmd: "subscribe", params: { channels: ["cfbenchmarks_value_5hz"], index_ids: ["BRTI"] } })); });
+  ws.on("open", () => { brti.on = true; brti.err = null; qWs = ws; qSid = null; ws.send(JSON.stringify({ id: 1, cmd: "subscribe", params: { channels: ["cfbenchmarks_value_5hz"], index_ids: ["BRTI"] } })); if (qWanted.size) ws.send(JSON.stringify({ id: 2, cmd: "subscribe", params: { channels: ["ticker"], market_tickers: [...qWanted] } })); });
   ws.on("message", (raw) => {
+    { const tk = parseTicker(String(raw)); if (tk) { if (tk.sid) qSid = tk.sid; else if (qNote(tk)) kickBots(); return; } }
     const v = parseBrti(String(raw));
-    if (typeof v === "number") { brti.ts = Date.now(); brti.msgs++; pushTick(brTicks, v); hist.noteBrti(v); biasNow(); btc = { ...btc, spot: v, ts: brti.ts, src: "Kalshi index (BRTI)" }; }
+    if (typeof v === "number") { brti.ts = Date.now(); brti.msgs++; kickBots(); pushTick(brTicks, v); hist.noteBrti(v); biasNow(); btc = { ...btc, spot: v, ts: brti.ts, src: "Kalshi index (BRTI)" }; }
     else if (v && v.error) brti.err = v.error;
   });
   const again = () => { brti.on = false; setTimeout(startBrti, brti.err && /401|403|key/i.test(brti.err) ? 60000 : 3000); };
@@ -314,7 +339,7 @@ function startFeed() {
   ws.on("open", () => { feedErr = null; feedLast = Date.now(); ws.send(JSON.stringify({ type: "subscribe", product_ids: ["BTC-USD", "ETH-USD", "SOL-USD"], channels: ["ticker"] })); });
   ws.on("message", (raw) => {
     feedLast = Date.now();
-    try { const d = JSON.parse(String(raw)); const p = Number(d.price); if (d.type === "ticker" && p > 0 && d.product_id && d.product_id !== "BTC-USD") { const f = feedsC[d.product_id.slice(0, 3)]; if (f) { f.spot = p; f.ts = Date.now(); } } else if (d.type === "ticker" && p > 0) { feedAlive = true; pushTick(cbTicks, p); biasNow(); if (!brtiFresh()) btc = { ...btc, spot: p, ts: Date.now(), src: "Coinbase" }; } } catch {}
+    try { const d = JSON.parse(String(raw)); const p = Number(d.price); if (d.type === "ticker" && p > 0 && d.product_id && d.product_id !== "BTC-USD") { const f = feedsC[d.product_id.slice(0, 3)]; if (f) { f.spot = p; f.ts = Date.now(); kickBots(); } } else if (d.type === "ticker" && p > 0) { feedAlive = true; pushTick(cbTicks, p); biasNow(); kickBots(); if (!brtiFresh()) btc = { ...btc, spot: p, ts: Date.now(), src: "Coinbase" }; } } catch {}
   });
   const wd = setInterval(() => { if (Date.now() - feedLast > 10000) { try { ws.terminate(); } catch {} } }, 3000); // silent connection: reconnect
   let done = false;
@@ -385,7 +410,9 @@ export const bot = bots.custom;
 const botResults = {}, botAsked = {};
 export function currentBtcMarket(now = Date.now(), markets = live.markets) {
   const m = markets.filter((x) => /^KXBTC15M/.test(x.ticker) && x.close && Date.parse(x.close) > now).sort((a, b) => Date.parse(a.close) - Date.parse(b.close))[0];
-  return m ? { ticker: m.ticker, close: Date.parse(m.close), yesAsk: m.yes, noAsk: m.no, target: m.floor, spot: adjBtc(btc).spot, vol: btc.vol30 || btc.vol } : null;
+  if (m) qWatch(m.ticker);
+  const q = m ? qOver(m.ticker, m.yes, m.no, live.ts) : null;
+  return m ? { ticker: m.ticker, close: Date.parse(m.close), yesAsk: q.yes, noAsk: q.no, target: m.floor, spot: adjBtc(btc).spot, vol: btc.vol30 || btc.vol } : null;
 }
 // Other coins (ETH, SOL): each has its own spot price, 30-minute volatility and current 15-minute market, for the paper bots that trade them
 const feedsC = { ETH: { series: "KXETH15M", product: "ETH-USD", spot: null, vol: 0.6, ts: 0, mk: null, mkTs: 0 }, SOL: { series: "KXSOL15M", product: "SOL-USD", spot: null, vol: 0.8, ts: 0, mk: null, mkTs: 0 } };
@@ -416,7 +443,9 @@ async function coinLoop(a) {
 export function currentCoinMarket(a, now = Date.now()) {
   const f = feedsC[a]; if (!f) return null;
   const m = f.mk;
-  return m && now - f.mkTs < 15000 && now - f.ts < 15000 && f.spot && m.close > now ? { ...m, spot: f.spot, vol: f.vol } : null;
+  if (m) qWatch(m.ticker);
+  const q = m ? qOver(m.ticker, m.yesAsk, m.noAsk, f.mkTs) : null;
+  return m && now - f.mkTs < 15000 && now - f.ts < 15000 && f.spot && m.close > now ? { ...m, yesAsk: q.yes, noAsk: q.no, spot: f.spot, vol: f.vol } : null;
 }
 const assetFor = (id0) => { const id = ppMeta[id0] || id0; return botmod.assetOf(id) !== "BTC" ? botmod.assetOf(id) : ((saved.find((s) => s.id === id) || {}).tester || {}).coin || "BTC"; };
 const assetForOld = (id) => botmod.assetOf(id) !== "BTC" ? botmod.assetOf(id) : ((saved.find((s) => s.id === id) || {}).tester || {}).coin || "BTC";
@@ -433,26 +462,33 @@ const assetForOld = (id) => botmod.assetOf(id) !== "BTC" ? botmod.assetOf(id) : 
     fs.writeFileSync(flag, new Date().toISOString() + " reset " + ids.size + " paper bots\n"); console.log("paper reset: restarted " + ids.size + " non-owner paper bots");
   } catch (e) { console.error("paper reset failed:", e.message || e); }
 })();
+// The bots check for entries on every price update (Coinbase, Kalshi index, Kalshi quotes), at most ~25 times a second, and at least four times a second even when the feeds are quiet.
+let lastStepAt = 0, stepTimer = 0;
+function botStepNow() {
+  lastStepAt = Date.now();
+  try {
+    const now = lastStepAt;
+    const lots = botIds().flatMap((id) => bots[id].state.lots);
+    for (const l of lots) { // ask Kalshi who won, for markets that have closed (in the background, so it never delays an entry)
+      if (now < l.close + 3000 || botResults[l.ticker] || now - (botAsked[l.ticker] || 0) < 5000) continue;
+      botAsked[l.ticker] = now;
+      getJson(BASE + "/markets/" + encodeURIComponent(l.ticker)).then((j) => { const r = j.market && j.market.result; if (r === "yes" || r === "no") botResults[l.ticker] = r; }).catch(() => {});
+    }
+    const mkts = { BTC: live.ts && now - live.ts < 15000 ? currentBtcMarket(now) : null, ETH: currentCoinMarket("ETH", now), SOL: currentCoinMarket("SOL", now) };
+    for (const id of botIds()) {
+      const mkt = mkts[assetFor(id)];
+      const b = bots[id], sig = () => b.state.trades.length + b.state.lots.length + b.state.log.length + b.state.cash, before = sig();
+      b.step(now, mkt, botResults);
+      if (sig() !== before) botmod.saveState(b.state, id);
+    }
+  } catch (e) { console.error("bot:", e.message || e); }
+}
+function kickBots() {
+  const d = Date.now() - lastStepAt;
+  if (d >= 40) botStepNow(); else if (!stepTimer) stepTimer = setTimeout(() => { stepTimer = 0; botStepNow(); }, 40 - d);
+}
 async function botLoop() {
-  for (;;) {
-    try {
-      const now = Date.now();
-      const lots = botIds().flatMap((id) => bots[id].state.lots);
-      for (const l of lots) { // ask Kalshi who won, for markets that have closed
-        if (now < l.close + 3000 || botResults[l.ticker] || now - (botAsked[l.ticker] || 0) < 5000) continue;
-        botAsked[l.ticker] = now;
-        try { const j = await getJson(BASE + "/markets/" + encodeURIComponent(l.ticker)); const r = j.market && j.market.result; if (r === "yes" || r === "no") botResults[l.ticker] = r; } catch {}
-      }
-      const mkts = { BTC: live.ts && now - live.ts < 15000 ? currentBtcMarket(now) : null, ETH: currentCoinMarket("ETH", now), SOL: currentCoinMarket("SOL", now) };
-      for (const id of botIds()) {
-        const mkt = mkts[assetFor(id)];
-        const b = bots[id], sig = () => b.state.trades.length + b.state.lots.length + b.state.log.length + b.state.cash, before = sig();
-        b.step(now, mkt, botResults);
-        if (sig() !== before) botmod.saveState(b.state, id);
-      }
-    } catch (e) { console.error("bot:", e.message || e); }
-    await new Promise((r) => setTimeout(r, 250)); // signal check four times a second
-  }
+  for (;;) { botStepNow(); await new Promise((r) => setTimeout(r, 250)); }
 }
 app.use((req, res, next) => (req.path === "/api/backtest/import" || req.path === "/api/stripe/webhook" ? next() : express.json()(req, res, next)));
 import { backtest, KINDS } from "./backtest.js";
@@ -977,7 +1013,8 @@ if (process.argv[1]?.endsWith("server.js")) {
   // Ethereum and Solana get the same history as Bitcoin (60 days of every market + a year sampled), downloaded once and saved in DATA_DIR. After Bitcoin has loaded, one coin at a time
   // (to stay inside Kalshi's rate limit); then every hour the new markets are added, and once a day the new days of the year.
   const keeper = async () => { for (const c of ["BTC", "ETH", "SOL"]) { try { await (c === "BTC" ? hist.keepBtc() : hist.keepCoin(c)); } catch (e) { console.error("keeper", c, e.message || e); } } };
-  setInterval(() => { for (const c of lives.values()) c.tick().catch(() => {}); }, 15000); // finish "end session" requests once the open trade has settled
+  setInterval(() => { for (const c of lives.values()) c.tick().catch(() => {}); }, 15000);
+  setInterval(() => { for (const c of lives.values()) c.warm().catch(() => {}); }, 5000); // armed accounts: keep balance/open money fresh in memory and the Kalshi connection warm // finish "end session" requests once the open trade has settled
   const startKeeper = () => { if (!hist.state.finished && hist.state.status !== "done") return setTimeout(startKeeper, 30000); keeper(); setInterval(keeper, 3600000); };
   setTimeout(startKeeper, 20000);
   // Every day just after midnight (US Eastern, same day boundary as the P/L tiles) look for the new day's markets and add them to the year of history for all three coins.

@@ -74,23 +74,31 @@ export function createLive({ api, getKeySet, botTickers = null, ledger = () => {
     if (!S.day || S.day.key !== k) { S.day = { key: k, equity0: snap.equity }; save(); }
     return Math.max(0, S.day.equity0 - snap.equity);
   }
-  function disarm(why) { S.endAfter = false; if (S.armed) { S.armed = false; ev("Real bot switched OFF: " + why); } else save(); }
+  function disarm(why) { acct = null; S.endAfter = false; if (S.armed) { S.armed = false; ev("Real bot switched OFF: " + why); } else save(); }
+  // Account state kept in memory so an entry does not have to ask Kalshi first: balance, open money and the crypto-shard cash, in cents. Refreshed in the background
+  // every few seconds while armed (which also keeps the connection to Kalshi warm) and corrected after every order. Each entry reserves its cost at once.
+  let acct = null; const ACCT_MAX_AGE = 15000;
+  const shardOf = (raw) => { const br = raw && Array.isArray(raw.balance_breakdown) ? raw.balance_breakdown : null; if (!br) return null; const x = br.find((y) => Number(y.exchange_index) === CRYPTO_SHARD); return Math.round(Number((x || {}).balance || 0) * 100); };
+  async function acctRefresh() { const snap = await snapshot(); snapCache = { t: now(), snap }; acct = { ...snap, t: now(), shard: shardOf(snap.raw) }; return acct; }
+  async function warm() { if (!S.armed || (acct && now() - acct.t < 4000)) return; try { await acctRefresh(); } catch {} }
   async function onEntry(botId, e) { // e: {ticker, side, ask, tier, close}
     if (!S.armed || !S.botIds.includes(botId)) return { skipped: "not armed for this bot" };
     if (S.endAfter) return { skipped: "ending session" }; // finishing the trades already open, no new ones
     const nb = newsBlocked(); if (nb) { if (S.newsNote !== nb) { S.newsNote = nb; ev("Skipped: " + nb + "."); } return { skipped: "news day" }; }
     if (!entitled()) return disarm("your subscription is not active"), { skipped: "no subscription" };
     const t0 = now();
+    let held = 0, A = null;
     try {
       if (!getKeySet()) return disarm("no Kalshi key"), { skipped: "no key" };
       if (!(e.close > now() + 10000)) return { skipped: "market closing" };
-      const snap = await snapshot(); snapCache = { t: now(), snap }; const loss = await dayLoss(snap);
+      const wasCached = !!(acct && now() - acct.t < ACCT_MAX_AGE), snap = wasCached ? acct : await acctRefresh(); A = snap; const loss = await dayLoss(snap);
       if (loss >= S.dailyLossLimit * 100) return disarm(`daily loss limit reached ($${(loss / 100).toFixed(2)} down today)`), { skipped: "daily loss limit" };
       const limit = Math.min(99, Math.round(e.ask) + 1);
       const room = Math.min(S.perBetCap * 100, snap.balance, S.maxOpen * 100 - snap.open);
       const count = Math.floor(room / limit);
       if (count < 1) { ev(`Skipped ${e.ticker}: not enough room (balance $${(snap.balance / 100).toFixed(2)}, open $${(snap.open / 100).toFixed(2)}).`); return { skipped: "no room" }; }
-      { const fr = await fundCrypto(count * limit + 100, snap.raw); if (fr.slow || fr.error) ev("Could not move cash to Kalshi's crypto balance yet" + (fr.error ? ": " + fr.error : "") + ". Trying the order anyway."); }
+      held = count * limit; snap.balance -= held; snap.open += held; if (snap.shard != null) snap.shard -= held; // reserve this order's cost right away, so entries at the same moment cannot spend the same money
+      { const need = count * limit + 100; if (!(snap.shard != null && snap.shard + held >= need)) { const fr = await fundCrypto(need, snap.raw); acct = null; if (fr.slow || fr.error) ev("Could not move cash to Kalshi's crypto balance yet" + (fr.error ? ": " + fr.error : "") + ". Trying the order anyway."); } }
       { const gr = guard.check(count * limit); if (gr) { if (S.guardNote !== gr) { S.guardNote = gr; ev("Skipped: " + gr + "."); } return { skipped: "platform protection" }; } S.guardNote = null; } // platform-wide safety rails (total exposure cap, Kalshi error pause)
       // Kalshi retired POST /portfolio/orders (HTTP 410). V2 quotes everything on the YES leg: buying YES = a "bid" at the YES price; buying NO at n cents = an "ask" (sell YES) at 100-n cents.
       const yesPrice = e.side === "yes" ? limit : 100 - limit;
@@ -103,9 +111,10 @@ export function createLive({ api, getKeySet, botTickers = null, ledger = () => {
         const tSend = now(); rec.prepMs = tSend - t0;
         const o = (await api.post("/portfolio/events/orders", body)) || {};
         rec.orderMs = now() - tSend;
+        rec.cached = wasCached;
         const filled = Number(o.fill_count) || 0, left = Number(o.remaining_count) || 0, avg = Number(o.average_fill_price);
         Object.assign(rec, { id: o.order_id, status: filled > 0 ? (left > 0 ? "partial" : "filled") : "no fill", filled, cost: filled > 0 && Number.isFinite(avg) ? Math.round(filled * (e.side === "yes" ? avg : 1 - avg) * 100) : 0 });
-        S.fails = 0;
+        S.fails = 0; held = Math.max(0, held - (rec.cost || 0));
         ev(`Real order: ${count} ${e.side.toUpperCase()} on ${e.ticker} at up to ${limit}¢ → ${rec.status}, filled ${rec.filled}. Speed: ${rec.prepMs} ms checks + ${rec.orderMs} ms order.`);
       } catch (err) {
         const m = String(err.message || err); rec.status = "error"; rec.error = m.slice(0, 160);
@@ -114,8 +123,9 @@ export function createLive({ api, getKeySet, botTickers = null, ledger = () => {
         else if (/HTTP 40[13]/.test(m)) disarm("Kalshi refused the order. The API key may not have trading permission: " + m.slice(0, 100));
         else { ev("Order failed: " + m.slice(0, 140)); S.fails = (S.fails || 0) + 1; if (S.fails >= 3) { S.fails = 0; disarm("3 orders in a row failed, so it stopped itself: " + m.slice(0, 100)); } }
       }
-      save(); try { ledger({ ...rec }); } catch {} return rec;
+      save(); try { ledger({ ...rec }); } catch {} { const tm = setTimeout(() => { if (S.armed) acctRefresh().catch(() => {}); }, 1500); if (tm.unref) tm.unref(); } return rec;
     } catch (err) { ev("Real bot check failed, no order placed: " + String(err.message || err).slice(0, 120)); return { skipped: "error" }; }
+    finally { if (held && A && A === acct) { A.balance += held; A.open -= held; if (A.shard != null) A.shard += held; } }
   }
   function config(c) {
     if (S.armed) throw new Error("Switch the real bot off before changing settings.");
@@ -190,5 +200,5 @@ export function createLive({ api, getKeySet, botTickers = null, ledger = () => {
   }
   let rowsCache = null;
   async function settled() { await pnl(); return rowsCache || []; } // every market the account has traded, with realized P&L and fees
-  return { onEntry, config, arm, kill, view, disarm, pnl, settled, endAfter, tick, openCents: () => (snapCache ? snapCache.snap.open : 0), state: S };
+  return { onEntry, config, arm, kill, view, disarm, pnl, settled, endAfter, tick, warm, openCents: () => (snapCache ? snapCache.snap.open : 0), state: S };
 }
