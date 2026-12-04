@@ -1042,7 +1042,7 @@ async function openLegal(w){$('lgsheet').classList.add('on');document.body.style
 function closeLegal(){$('lgsheet').classList.remove('on');if(!document.querySelector('.sheet.on'))document.body.style.overflow=''}
 function showBots(){document.querySelectorAll('.sheet.on').forEach(e=>e.classList.remove('on'));document.body.style.overflow='';window.scrollTo(0,0)}
 
-function adMenu(on){const ex=$('adMi');if(!on){if(ex)ex.remove();return}if(ex)return;const b=document.createElement('button');b.className='mi';b.id='adMi';b.onclick=()=>{closeMenu();openAdmin()};b.innerHTML='<span class="mie"></span><span>Users</span>';const c=[...document.querySelectorAll('#drawer .mi')].find(x=>/Calendar/.test(x.textContent));if(c)c.before(b)}
+function adMenu(on){const ex=$('adMi');if(!on){if(ex)ex.remove();return}if(ex)return;const b=document.createElement('button');b.className='mi';b.id='adMi';b.onclick=()=>{closeMenu();openAdmin()};b.innerHTML='<span class="mie">🪖</span><span>Users</span>';const c=[...document.querySelectorAll('#drawer .mi')].find(x=>/Settings/.test(x.textContent));if(c)c.before(b)}
 const AD={users:[],t:null,edit:null};
 const adM=n=>(n<0?'-':'')+'$'+Math.abs(n).toFixed(2);
 function openAdmin(){$('adsheet').classList.add('on');document.body.style.overflow='hidden';adLoad();clearInterval(AD.t);AD.t=setInterval(()=>{if($('adsheet').classList.contains('on')&&!AD.edit)adLoad();else clearInterval(AD.t)},15000)}
