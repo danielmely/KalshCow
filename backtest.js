@@ -66,7 +66,8 @@ export function normalize(o = {}) {
 export function backtest(samples, opts = {}) {
   const now = opts.now || Date.now(), o = normalize(opts), { days, amount, kinds, minutes } = o;
   const all = prep(samples), from = now / 1000 - days * DAY;
-  const win = all.filter((s) => s.close >= from && s.close <= now / 1000);
+  let win = all.filter((s) => s.close >= from && s.close <= now / 1000), newsSkipped = 0; const newsDays = new Set();
+  if (typeof opts.skipDay === "function") { const keep = []; for (const s of win) { if (opts.skipDay(s.close)) { newsSkipped++; newsDays.add(Math.floor(s.close / DAY)); } else keep.push(s); } win = keep; } // optional: leave out high-impact news days
   const cov = { eligible: all.length, markets: win.length, oldest: all.length ? all[0].close * 1000 : null, newest: all.length ? all[all.length - 1].close * 1000 : null };
   cov.spanDays = cov.oldest ? Math.max(0, (Math.min(now, cov.newest) - Math.max(cov.oldest, from * 1000)) / (DAY * 1000)) : 0;
   const per = Object.fromEntries(kinds.map((k) => [k, { kind: k, label: KINDS[k].label, trades: 0, wins: 0, pnl: 0, staked: 0 }]));
@@ -94,5 +95,5 @@ export function backtest(samples, opts = {}) {
     }
   }
   const step = Math.max(1, Math.ceil(curve.length / 160)), cv = curve.filter((_, i) => i % step === 0 || i === curve.length - 1);
-  return { days, amount, minutes: minutes[0], minutesList: minutes, pct: o.pct, opts: o, haltDays, kinds, coverage: cov, start: amount, end: bal, pnl: bal - amount, ret: (bal - amount) / amount, trades, winRate: trades ? wins / trades : null, avgBet: trades ? staked / trades : null, maxDrawdown: maxDd, perKind: kinds.map((k) => ({ ...per[k], winRate: per[k].trades ? per[k].wins / per[k].trades : null })), curve: cv };
+  return { news: opts.skipDay ? { skippedMarkets: newsSkipped, newsDays: newsDays.size } : null, days, amount, minutes: minutes[0], minutesList: minutes, pct: o.pct, opts: o, haltDays, kinds, coverage: cov, start: amount, end: bal, pnl: bal - amount, ret: (bal - amount) / amount, trades, winRate: trades ? wins / trades : null, avgBet: trades ? staked / trades : null, maxDrawdown: maxDd, perKind: kinds.map((k) => ({ ...per[k], winRate: per[k].trades ? per[k].wins / per[k].trades : null })), curve: cv };
 }
