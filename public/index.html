@@ -126,7 +126,7 @@ html,body{height:100%;overflow:hidden}body{height:100dvh;box-sizing:border-box}m
 #drawer .drawer .mi{min-height:52px!important}.dh h1.logo{font-size:clamp(11px,3.4vw,14px)!important}.dh .brand .lgi{height:34px}#agreeBtn:disabled{opacity:.45;cursor:not-allowed}@media (max-height:640px){#drawer .drawer .mi{min-height:38px!important;font-size:18px!important}#drawer .drawer .mi .mie{font-size:24px!important}.bal .bv{font-size:28px}}
 .nrow{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:46px;font-weight:650;font-size:15px}.nrow+.nrow{border-top:1px solid var(--bd)}.toasts{position:fixed;left:0;right:0;top:max(8px,env(safe-area-inset-top));z-index:99999;display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none;padding:0 12px}.toast{pointer-events:auto;width:100%;max-width:420px;box-sizing:border-box;padding:11px 14px;border-radius:14px;background:var(--card);color:var(--tx);border:1.5px solid var(--bd);box-shadow:0 6px 22px rgba(0,0,0,.35);font-size:14px;line-height:1.3;animation:tin .22s ease}.toast b{display:block;font-size:15px}.toast.w{border-color:var(--g)}.toast.l{border-color:var(--r)}.toast.e{border-color:#5b8def}@keyframes tin{from{opacity:0;transform:translateY(-10px)}}
 .cnav{display:flex;align-items:center;justify-content:space-between;gap:8px;margin:2px 0 8px}.cnav b{font-size:18px}.cgrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}.cwd{margin-bottom:4px}.cwd span{text-align:center;font-size:11px;font-weight:700;color:var(--mut);text-transform:uppercase}.cday{position:relative;aspect-ratio:1/1.05;min-height:44px;border-radius:10px;border:1.5px solid var(--bd);background:var(--card);color:var(--tx);font:inherit;font-size:14px;font-weight:650;padding:4px 2px 3px;cursor:pointer;display:flex;flex-direction:column;align-items:center;justify-content:space-between}.cday.out{visibility:hidden}.cday.hi{border:2px solid #ff3b30}.cday.td{box-shadow:0 0 0 2px var(--g)}.cday.sel{outline:2.5px solid var(--tx);outline-offset:1px}.cday .dots{display:flex;gap:3px;height:7px}.cd{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px}.cd.h{background:#ff3b30}.cd.m{background:#ffd60a}.cd.l{background:var(--mut)}.clg{display:flex;flex-wrap:wrap;gap:4px 14px;align-items:center;margin:10px 2px;font-size:12.5px;font-weight:600}.clg .small{margin-left:auto}.cev{display:grid;grid-template-columns:62px minmax(0,1fr);gap:4px 10px;padding:10px 0;border-top:1px solid var(--bd)}.cev:first-of-type{border-top:0}.cev .tm{font-size:13px;font-weight:700;font-variant-numeric:tabular-nums;color:var(--mut)}.cev .tt{font-weight:650;font-size:15px;line-height:1.25;overflow-wrap:anywhere}.cev .fp{font-size:12.5px;color:var(--mut);margin-top:2px}.pill{display:inline-block;font-size:10.5px;font-weight:800;letter-spacing:.4px;text-transform:uppercase;padding:2px 7px;border-radius:6px;margin-right:6px;vertical-align:1px}.pill.h{background:rgba(255,59,48,.16);color:#ff3b30}.pill.m{background:rgba(255,214,10,.22);color:#a37f00}:root[data-theme=dark] .pill.m{color:#ffd60a}.pill.l{background:var(--soft);color:var(--mut)}
-</style></head><body><div class="agr" id="agree" role="dialog" aria-modal="true" aria-label="Agreement"><div class="in"><h2>Before you continue</h2><ul><li><b>Educational and informational only.</b> Nothing here is financial, investment or trading advice.</li><li><b>Paper results are simulated</b> and do not predict real results.</li><li><b>Live trading is optional and at your own risk.</b> You can lose all the money you put in. Never trade money you cannot afford to lose.</li><li>We are <b>not affiliated with Kalshi</b>, and the app is provided "as is" with no guarantees. To the extent the law allows, we are not liable for any losses.</li><li>You are an adult allowed to use Kalshi where you live.</li></ul><div class="sm">By tapping I agree you accept the <a href="#" onclick="openLegal('terms');return false">Terms of Use</a> and <a href="#" onclick="openLegal('privacy');return false">Privacy Policy</a>.</div><button class="big" id="agreeBtn" onclick="agreeGo()" disabled>I agree (3)</button></div></div><main>
+#ptr{position:fixed;left:50%;top:calc(max(8px,env(safe-area-inset-top)) - 78px);width:66px;height:66px;margin-left:-33px;z-index:10001;pointer-events:none;opacity:0;transform:translateY(0);will-change:transform,opacity}#ptr::before{content:"";position:absolute;inset:-6px;border-radius:50%;background:var(--card);border:1px solid var(--bd);box-shadow:0 4px 14px rgba(0,0,0,.18)}#ptr img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}#ptr .g{opacity:.16;filter:grayscale(1)}#ptr .f{-webkit-mask-image:conic-gradient(from 0deg,#000 var(--p,0deg),transparent 0);mask-image:conic-gradient(from 0deg,#000 var(--p,0deg),transparent 0)}#ptr.spin .f{--p:360deg;-webkit-mask-image:none;mask-image:none;animation:ptrspin .8s linear infinite}@keyframes ptrspin{to{transform:rotate(360deg)}}</style></head><body><div class="agr" id="agree" role="dialog" aria-modal="true" aria-label="Agreement"><div class="in"><h2>Before you continue</h2><ul><li><b>Educational and informational only.</b> Nothing here is financial, investment or trading advice.</li><li><b>Paper results are simulated</b> and do not predict real results.</li><li><b>Live trading is optional and at your own risk.</b> You can lose all the money you put in. Never trade money you cannot afford to lose.</li><li>We are <b>not affiliated with Kalshi</b>, and the app is provided "as is" with no guarantees. To the extent the law allows, we are not liable for any losses.</li><li>You are an adult allowed to use Kalshi where you live.</li></ul><div class="sm">By tapping I agree you accept the <a href="#" onclick="openLegal('terms');return false">Terms of Use</a> and <a href="#" onclick="openLegal('privacy');return false">Privacy Policy</a>.</div><button class="big" id="agreeBtn" onclick="agreeGo()" disabled>I agree (3)</button></div></div><main>
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <header class="top"><button class="menub" id="btnMenu" onclick="openMenu()" aria-label="Open menu" aria-haspopup="dialog"><i></i><i></i><i></i></button><h1 class="logo"><span class="brand"><span class="lk">Ka<span class="sd">$</span>h</span><img class="lgi" src="/logo.png" alt="" width="40" height="37"><span class="lc">Sniper</span></span></h1></header>
 <section id="home" aria-label="Bots">
@@ -1129,5 +1129,39 @@ loadCfg();ntDraw();nbDraw();nbLoad();acctPoll();dlPoll(1);initTester();$('money'
    const e=Math.min(1,p.y/80,(H-p.y)/80);x.fillStyle='rgba(25,184,106,'+(p.a*Math.max(0,e)).toFixed(3)+')';x.fillText(p.t,p.x,p.y)}
  }
  size();addEventListener('resize',size);requestAnimationFrame(tick);
+})();
+
+// Pull to refresh on every page: drag down from the top; the logo draws itself clockwise as you pull, and refreshes once you have pulled 70% of the screen height.
+(function(){
+ const el=document.createElement('div');el.id='ptr';el.setAttribute('aria-hidden','true');el.innerHTML='<img class="g" src="/logo.png" alt=""><img class="f" src="/logo.png" alt="">';document.body.appendChild(el);
+ let y0=0,x0=0,dy=0,sc=null,act=false,track=false,busy=false;
+ const thr=()=>Math.round(innerHeight*.7);
+ const topSheet=()=>{let b=null,bz=-1;document.querySelectorAll('.sheet.on').forEach(e=>{const z=parseInt(getComputedStyle(e).zIndex)||0;if(z>=bz){bz=z;b=e}});return b};
+ const place=(y,o,anim)=>{el.style.transition=anim?'transform .22s ease,opacity .22s ease':'none';el.style.transform='translateY('+y+'px)';el.style.opacity=o};
+ function refreshAll(){const t=(f)=>{try{f()}catch(e){}};
+  t(()=>botFetch());t(()=>balPoll());t(()=>acctPoll());t(()=>go());t(()=>nbLoad());t(()=>loadOv());
+  const on=id=>document.getElementById(id)&&document.getElementById(id).classList.contains('on');
+  if(on('rsheet'))t(()=>drawReal(null,true));if(on('rpsheet'))t(()=>rpQuick(rpQ));if(on('casheet'))t(()=>calLoad());if(on('sheet'))t(()=>usrDraw());if(on('csheet')||on('presheet')||on('psheet'))t(()=>{botFetch();dlPoll(0)})}
+ addEventListener('touchstart',e=>{
+  act=false;track=false;if(busy||e.touches.length!==1)return;
+  if(document.getElementById('agree')||document.querySelector('#drawer.on,#mdrawer.on'))return;
+  const t=e.target;if(t.closest&&t.closest('input,select,textarea,[contenteditable],[data-nopull]'))return;
+  const sh=topSheet();if(sh){if(!sh.contains(t))return;sc=sh}else sc=null;
+  if(sc&&sc.scrollTop>0)return;
+  y0=e.touches[0].clientY;x0=e.touches[0].clientX;dy=0;act=true},{passive:true});
+ addEventListener('touchmove',e=>{
+  if(!act)return;const t=e.touches[0],d=t.clientY-y0;
+  if(sc&&sc.scrollTop>0){act=false;track=false;place(0,0,true);return}
+  if(!track){if(Math.abs(t.clientX-x0)>Math.abs(d)&&Math.abs(t.clientX-x0)>10){act=false;return}if(d<-6){act=false;return}if(d<10)return;track=true}
+  if(d<=0){place(0,0,false);return}
+  e.preventDefault();dy=d;const p=Math.min(1,dy/thr());
+  el.style.setProperty('--p',(p*360).toFixed(1)+'deg');el.classList.remove('spin');
+  place(Math.min(dy*.32,150)+78,Math.min(1,dy/70),false)},{passive:false});
+ const end=()=>{
+  if(!act||!track){act=false;track=false;return}
+  const full=dy>=thr();act=false;track=false;
+  if(full&&!busy){busy=true;el.classList.add('spin');place(150,1,true);refreshAll();setTimeout(()=>{place(0,0,true);setTimeout(()=>{el.classList.remove('spin');el.style.setProperty('--p','0deg');busy=false},250)},900)}
+  else{place(0,0,true);setTimeout(()=>el.style.setProperty('--p','0deg'),230)}};
+ addEventListener('touchend',end,{passive:true});addEventListener('touchcancel',end,{passive:true});
 })();
 </script></body></html>
