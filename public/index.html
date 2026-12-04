@@ -1039,7 +1039,7 @@ $('defMoney').addEventListener('input',()=>{const v=parseFloat($('defMoney').val
 // ---- header logo on every page + live Kalshi balance in the menu ----
 function fitBrand(){document.querySelectorAll('.brand').forEach(b=>{const k=b.querySelector('.lk'),c=b.querySelector('.lc');if(!k||!c||!b.offsetWidth)return;k.style.letterSpacing='0';k.style.marginRight='0';const d=c.getBoundingClientRect().width-k.getBoundingClientRect().width;if(d>0){const ls=d/(k.textContent.length-1);k.style.letterSpacing=ls.toFixed(2)+'px';k.style.marginRight=(-ls).toFixed(2)+'px'}})}
 addEventListener('resize',fitBrand);try{document.fonts.ready.then(fitBrand)}catch(e){}setTimeout(fitBrand,300);
-function brand(root){(root||document).querySelectorAll('.pane .hd').forEach(h=>{if(!h.querySelector('.hbrand')){const d=document.createElement('div');d.className='hbrand';d.setAttribute('aria-hidden','true');d.innerHTML='<span class="brand"><span class="lk">Ka<span class="sd">$</span>h</span><img class="lgi" src="/logo.png" alt=""><span class="lc">Sniper</span></span>';h.insertBefore(d,h.firstChild)}});fitBrand()}
+function brand(root){/* the logo now shows only on the home screen */}
 const bsg=v=>(v>=0?'+':'−')+'$'+Math.abs(v).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
 let balJ=null;const BP=[['day','Day'],['week','7D'],['month','30D'],['year','Year'],['all','All']];
 function balPer(k){CFG.balPer=k;saveCfg();balDraw(balJ)}
