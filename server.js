@@ -463,8 +463,9 @@ const assetForOld = (id) => botmod.assetOf(id) !== "BTC" ? botmod.assetOf(id) : 
 })();
 // The bots check for entries on every price update (Coinbase, Kalshi index, Kalshi quotes), at most ~25 times a second, and at least four times a second even when the feeds are quiet.
 let lastStepAt = 0, stepTimer = 0;
+const stepTs = []; let lastStepMs = 0;
 function botStepNow() {
-  lastStepAt = Date.now();
+  lastStepAt = Date.now(); stepTs.push(lastStepAt); if (stepTs.length > 300) stepTs.shift();
   try {
     const now = lastStepAt;
     const lots = botIds().flatMap((id) => bots[id].state.lots);
@@ -481,6 +482,7 @@ function botStepNow() {
       if (sig() !== before) botmod.saveState(b.state, id);
     }
   } catch (e) { console.error("bot:", e.message || e); }
+  lastStepMs = Date.now() - lastStepAt;
 }
 function kickBots() {
   const d = Date.now() - lastStepAt;
@@ -655,6 +657,35 @@ app.post("/api/admin/resetpw", users.requireOwner, (req, res) => {
   res.json(r);
 });
 app.post("/api/me/password", users.requireUser, (req, res) => { const b = req.body || {}, r = users.changePassword(req.uid, b.current, b.next); res.status(r.ok ? 200 : 400).json(r); });
+// ---- speed checks: Kalshi round trip per user (re-measured at most every 60 s) and a full server check for the admin ----
+const speedCache = new Map();
+const median = (a) => { const x = [...a].sort((p, q) => p - q); return x.length ? x[Math.floor(x.length / 2)] : null; };
+async function pingKalshi(key, n = 3) {
+  const ms = [];
+  for (let i = 0; i < n; i++) { const t = Date.now(); try { await kalshiGet("/portfolio/balance", { id: key.id, pem: key.pem }); ms.push(Date.now() - t); } catch (e) { return { ms, error: String(e.message || e).slice(0, 100) }; } }
+  return { ms };
+}
+async function speedFor(uid) {
+  const c = speedCache.get(uid); if (c && Date.now() - c.t < 55000) return c.v;
+  const v = { t: Date.now(), connected: users.hasKalshiKey(uid) }, S = liveFor(uid).state, lo = (S.orders || []).find((o) => o.orderMs != null);
+  if (lo) v.lastOrder = { t: lo.t, prepMs: lo.prepMs, orderMs: lo.orderMs, cached: !!lo.cached };
+  if (v.connected) { const key = users.getKalshiKey(uid); const r = key ? await pingKalshi(key, 3) : { ms: [], error: "no key" }; if (r.ms.length) { v.rttMs = median(r.ms); v.minMs = Math.min(...r.ms); } if (r.error) v.error = r.error; }
+  speedCache.set(uid, { t: Date.now(), v }); return v;
+}
+app.post("/api/admin/speedcheck", users.requireOwner, wrap(async (req, res) => {
+  const time = async (f) => { const t = Date.now(); try { await f(); return Date.now() - t; } catch { return null; } };
+  const kal = [], cbs = [], now = Date.now();
+  for (let i = 0; i < 3; i++) kal.push(await time(() => getJson(BASE + "/markets?series_ticker=KXBTC15M&status=open&limit=1")));
+  for (let i = 0; i < 3; i++) cbs.push(await time(() => getJson("https://api.exchange.coinbase.com/products/BTC-USD/ticker")));
+  const key = users.getKalshiKey(req.uid), mine = key ? await pingKalshi(key, 3) : null;
+  const lagT = Date.now(); await new Promise((r) => setImmediate(r)); const lag = Date.now() - lagT;
+  const lastCb = cbTicks.length ? cbTicks[cbTicks.length - 1][0] : 0, qNew = Math.max(0, ...Object.values(qt).map((q) => q.ts));
+  const recent = stepTs.filter((t) => now - t < 5000).length;
+  res.json({ t: now, kalshiMs: median(kal.filter((x) => x !== null)), coinbaseMs: median(cbs.filter((x) => x !== null)), yourKalshiMs: mine && mine.ms.length ? median(mine.ms) : null, yourKalshiError: mine ? mine.error || null : "no Kalshi key connected for this account",
+    feeds: { coinbaseStreamAgeMs: lastCb ? now - lastCb : null, indexAgeMs: brti.ts ? now - brti.ts : null, indexOn: !!brti.on, quoteStream: !!(qWs && qWs.readyState === 1), quoteAgeMs: qNew ? now - qNew : null, quoteMarkets: qWanted.size,
+      ethSpotAgeMs: feedsC.ETH.ts ? now - feedsC.ETH.ts : null, solSpotAgeMs: feedsC.SOL.ts ? now - feedsC.SOL.ts : null, restQuoteAgeMs: live.ts ? now - live.ts : null },
+    bots: { stepsPerSec: Math.round((recent / 5) * 10) / 10, stepMs: lastStepMs, count: botIds().length }, eventLoopLagMs: lag });
+}));
 app.get("/api/admin/user/:uid", users.requireOwner, wrap(async (req, res) => {
   const uid = String(req.params.uid), m = users.userList().find((u) => u.uid === uid);
   if (!m) return res.status(404).json({ error: "No such user." });
@@ -663,7 +694,7 @@ app.get("/api/admin/user/:uid", users.requireOwner, wrap(async (req, res) => {
   try { for (const line of fs.readFileSync(LEDGER(), "utf8").split("\n")) { if (line) try { const r = JSON.parse(line); if (r.uid === uid) add(r); } catch {} } } catch {}
   for (const o of S.orders || []) add({ uid, ...o });
   const paper = [customIid(uid), ...saved.filter((x) => savedOwned(x, uid)).map((x) => x.id), ...ppIdsFor(uid)].filter((id) => bots[id]).map((id) => { const st = bots[id].state; return { id, label: nm[id] || (ppMeta[id] && botmod.PRESETS[ppMeta[id]].label) || id, enabled: !!st.enabled, startBalance: st.startBalance, cash: st.cash, realized: st.realized, openLots: (st.lots || []).length, trades: (st.trades || []).slice(0, 100), log: (st.log || []).slice(0, 40) }; });
-  res.json({ ...row, tester: users.testerPw(uid), me: users.me(uid), live: { armed: !!S.armed, endAfter: !!S.endAfter, stopNote: S.stopNote || null, botIds: S.botIds || [], botNames: (S.botIds || []).map((id) => nm[id] || id), perBetCap: S.perBetCap, dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, events: (S.events || []).slice(0, 60) },
+  res.json({ ...row, speed: await speedFor(uid), tester: users.testerPw(uid), me: users.me(uid), live: { armed: !!S.armed, endAfter: !!S.endAfter, stopNote: S.stopNote || null, botIds: S.botIds || [], botNames: (S.botIds || []).map((id) => nm[id] || id), perBetCap: S.perBetCap, dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, events: (S.events || []).slice(0, 60) },
     orders: [...rows.values()].sort((a, b) => b.t - a.t).slice(0, 500), paper });
 }));
 app.post("/api/admin/nick", users.requireOwner, (req, res) => { const b = req.body || {}; if (!users.setNick(String(b.uid || ""), b.nick)) return res.status(404).json({ error: "No such user." }); res.json({ ok: true }); });
