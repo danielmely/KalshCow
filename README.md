@@ -1,6 +1,6 @@
-# KashSniper
+# KashRocket
 
-Enter your money and the time left on a bet. KashSniper gives ONE strategy: which side to buy, at what price range, how much of your money to put in, and when to cash out.
+Enter your money and the time left on a bet. KashRocket gives ONE strategy: which side to buy, at what price range, how much of your money to put in, and when to cash out.
 
 - `history.js` reads Kalshi's public settled-market history (hourly prices for the last 72h of each market).
 - `strategy.js` tries every side / price band / cash-out rule, charges Kalshi's fee and 1c slippage, picks on the older 70% of markets, confirms on the newest 30%, and sizes at a quarter of Kelly (cap 10%).
@@ -89,7 +89,7 @@ The **LIVE** page (the start page) is the real-money bot, and it is per user:
 
 ### Subscription ($4.99 / month, Apple In-App Purchase)
 Arming the live bot needs an active subscription (the bot auto-disarms if it lapses or is refunded).
-- Purchase happens in the iPhone app (`ios/KashSniperStore.swift`, StoreKit 2). The app POSTs Apple's **signed transaction** to `/api/sub/apple`; `apple.js` verifies the signature and certificate chain itself (pinned Apple Root CA G3). Each account has an `appToken` used as the purchase's `appAccountToken`, so a receipt can't be shared between accounts.
+- Purchase happens in the iPhone app (`ios/KashRocketStore.swift`, StoreKit 2). The app POSTs Apple's **signed transaction** to `/api/sub/apple`; `apple.js` verifies the signature and certificate chain itself (pinned Apple Root CA G3). Each account has an `appToken` used as the purchase's `appAccountToken`, so a receipt can't be shared between accounts.
 - Renewals, cancellations and refunds arrive at `/api/apple/notify` (App Store Server Notifications V2). Set that URL in App Store Connect for production and sandbox.
 - Env: `APPLE_BUNDLE_ID` (your app's bundle id), `APPLE_PRODUCT_ID` (must match the Swift `productID` and App Store Connect), `FREE_EMAILS` (comma-separated emails that never need a subscription, e.g. the owner), `SUBSCRIPTION_REQUIRED=off` (disables the gate; for testing only).
 - Web (non-iOS) users have no payment path; they see a note to subscribe in the iPhone app.
@@ -109,7 +109,7 @@ Bots menu → **Reports 📈**: pick dates (Today / 7 days / 30 days / All time 
 - Railway variables to fill in: `COMPANY_NAME` (your LLC's exact name), `SUPPORT_EMAIL`, optional `LEGAL_DATE`. Have a Florida business attorney review the wording before relying on it.
 
 ### Name
-The app is called **KashSniper**. A few internal identifiers still use the old name on purpose, because changing them would wipe saved data: the key-encryption salt in `users.js`, the browser storage keys `kalshcow` / `kalshcow_deep`, and the old Railway host name `kalshcow-production`, which no longer exists (the app now lives at kashsniper-beta.up.railway.app).
+The app is called **KashRocket** (previously KashRocket, before that KalshCow). A few internal identifiers still use the old name on purpose, because changing them would wipe saved data: the key-encryption salt in `users.js`, the browser storage keys `kalshcow` / `kalshcow_deep`, and the old Railway host name `kalshcow-production`, which no longer exists (the app now lives at kashsniper-beta.up.railway.app).
 
 ### Following your own bots on LIVE
 Every signed-in user has their own private **Custom** paper bot and **Saved** bots; nobody can see or change anyone else's (the server checks ownership on every request, and deleting an account erases them). Signed-out visitors get only the stateless Custom backtest tester. Exactly one account is the **owner**: the email in `OWNER_EMAIL`, or else the FIRST email in `FREE_EMAILS` (put yours first). The owner keeps the original Custom bot and saved bots made before accounts, can change the shared preset bots (everyone else sees them read-only, because live trades follow them), and is the only one who can follow Custom/saved bots with real money. Other `FREE_EMAILS` just skip the subscription.
@@ -121,7 +121,7 @@ The side menu now starts with your live Kalshi balance (refreshes every 20 secon
 `public/logo.png` (transparent). Every page header shows "Kash", the logo, then "Sniper".
 
 ## Notifications
-Settings has a Notifications card with three switches (Market entered, Trade won, Trade lost) and a choice between all running bots or only the bot you follow live. Alerts appear as banners inside the app. On iPhone, add `ios/KashSniperNotify.swift` (instructions at the top of the file) and they become real iOS notifications. They fire while the app is running; alerts while it is fully closed would need Apple push (APNs) and a server change. The page only watches changes after it opens, so it never replays old trades.
+Settings has a Notifications card with three switches (Market entered, Trade won, Trade lost) and a choice between all running bots or only the bot you follow live. Alerts appear as banners inside the app. On iPhone, add `ios/KashRocketNotify.swift` (instructions at the top of the file) and they become real iOS notifications. They fire while the app is running; alerts while it is fully closed would need Apple push (APNs) and a server change. The page only watches changes after it opens, so it never replays old trades.
 
 ## Economic calendar
 Menu > Calendar shows a month grid. Days with high-impact news are highlighted red; dots show High, Medium and Low events. Tap a day to see every event that day (time in US Eastern, forecast and previous when known).
