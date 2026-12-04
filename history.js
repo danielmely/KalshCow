@@ -262,7 +262,7 @@ const XS = (a) => xs[a] || (xs[a] = { samples: [], deep: { status: "idle", days:
 const buildCoin = (map, closeSec) => { const b = new Float32Array(B_LEN); let n = 0; for (let k = 0; k < B_LEN; k++) { const v = map.get(closeSec - k * 60 - 60); if (v > 0) { b[k] = v; n++; } } return n >= 20 && b[1] > 0 && b[2] > 0 ? b : null; };
 const xFile = (a) => path.join(process.env.DATA_DIR || "./data", "deep-" + a + ".json");
 export const samplesFor = (a) => (a === "BTC" || !coinOk(a) ? samples : XS(a).samples);
-export const deepInfoFor = (a) => { if (a === "BTC" || !coinOk(a)) return deepInfo(); const s = XS(a); return { ...s.deep, count: s.samples.length, oldest: s.samples.length ? Math.min(...s.samples.map((x) => x.close)) * 1000 : null }; };
+export const deepInfoFor = (a) => { if (a === "BTC" || !coinOk(a)) return deepInfo(); const s = XS(a); return { ...s.deep, keeper: keep[a] || null, count: s.samples.length, oldest: s.samples.length ? Math.min(...s.samples.map((x) => x.close)) * 1000 : null }; };
 export function deepExportFor(a) { if (a === "BTC" || !coinOk(a)) return deepExport(); const s = XS(a); return { v: 1, coin: a, days: s.deep.days, at: s.deep.finished || Date.now(), s: s.samples.map(encS) }; }
 export function deepImportFor(a, j, force = false) {
   if (a === "BTC" || !coinOk(a)) return deepImport(j, force);
@@ -276,9 +276,9 @@ export function deepImportFor(a, j, force = false) {
 }
 export function saveDeepFor(a) { if (a === "BTC" || !coinOk(a)) return saveDeep(); try { fs.mkdirSync(path.dirname(xFile(a)), { recursive: true }); fs.writeFileSync(xFile(a), JSON.stringify(deepExportFor(a))); } catch {} }
 export function loadDeepFor(a) { if (a === "BTC" || !coinOk(a)) return loadDeep(); try { return deepImportFor(a, JSON.parse(fs.readFileSync(xFile(a), "utf8"))); } catch { return 0; } }
-export async function deepRunFor(a, days, perDay = 12) {
+export async function deepRunFor(a, days, perDay = 12, viaKeeper = false) {
   if (a === "BTC" || !coinOk(a)) return deepRun(days, perDay);
-  const S = XS(a), d = S.deep; if (d.status === "running") return false;
+  const S = XS(a), d = S.deep; if (d.status === "running" || (!viaKeeper && keep[a] && keep[a].status === "running")) return false;
   days = Math.max(1, Math.min(365, Math.round(days) || 30));
   const { series, product } = COINS[a];
   Object.assign(d, { status: "running", days, phase: "Listing past markets", done: 0, total: 0, added: 0, started: Date.now(), finished: 0, error: null, warn: null });
@@ -286,7 +286,8 @@ export async function deepRunFor(a, days, perDay = 12) {
     const byDay = new Map();
     const { markets, warn } = await listSettled(series, Date.now() / 1000 - days * 86400, (t) => { d.phase = "Listing past markets (" + t + ")"; });
     if (warn) d.warn = warn;
-    for (const m of markets) { const k = Math.floor(m.close / 86400); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(m); }
+    const held = new Set(S.samples.map((x) => x.close)); // already saved: never downloaded twice
+    for (const m of markets) { if (held.has(m.close)) continue; const k = Math.floor(m.close / 86400); if (!byDay.has(k)) byDay.set(k, []); byDay.get(k).push(m); }
     const queue = [];
     for (const arr of byDay.values()) { arr.sort((x, y) => x.close - y.close); const n = Math.min(perDay, arr.length); for (let i = 0; i < n; i++) queue.push(arr[Math.floor(((i + 0.5) * arr.length) / n)]); }
     d.total = queue.length; d.phase = "Reading prices"; const fresh = [];
@@ -299,9 +300,58 @@ export async function deepRunFor(a, days, perDay = 12) {
       d.phase = "Reading " + COINS[a].label + " prices";
       const lo = Math.min(...fresh.map((s) => s.close)) - B_LEN * 60 - 120, hi = Math.max(...fresh.map((s) => s.close)) + 60, map = await fetchBtcMinutes(lo, hi, product);
       for (const s of fresh) s.b = buildCoin(map, s.close);
-      const ok = fresh.filter((s) => s.b); if (ok.length) S.samples = ok; d.added = ok.length; saveDeepFor(a);
+      const ok = fresh.filter((s) => s.b); if (ok.length) addSamples(a, ok); d.added = ok.length; saveDeepFor(a);
     }
     d.status = "done"; d.finished = Date.now();
   } catch (e) { d.status = "error"; d.error = String(e.message || e).slice(0, 200); }
   return true;
 }
+
+// ---- Keeper: Ethereum and Solana get the same history as Bitcoin, downloaded once and saved ----
+// Bitcoin has (1) every settled market of the last 60 days and (2) a year of sampled markets. Each coin below gets the same two sets, with the same Coinbase minute prices
+// for the distance-to-target strategies. Everything is merged by market close time into one list and saved in DATA_DIR (deep-ETH.json, deep-SOL.json), so a restart or a
+// redeploy only downloads what is new. Every hour the keeper looks for markets that settled since the last check; once a day it adds the new days to the year of history.
+export function addSamples(a, rows) {
+  const S = XS(a), m = new Map(S.samples.map((x) => [x.close, x]));
+  for (const r of rows) if (!m.has(r.close)) m.set(r.close, { ...r, asset: a });
+  const cut = Date.now() / 1000 - 400 * 86400; // keep a bit over a year
+  S.samples = [...m.values()].filter((x) => x.close >= cut).sort((x, y) => x.close - y.close); // a new array, so cached strategies are recomputed
+}
+export const keep = {}; // coin -> { status, phase, done, total, lastCheck, lastDeep, added, error }
+const KS = (a) => keep[a] || (keep[a] = { status: "idle", phase: "", done: 0, total: 0, lastCheck: 0, lastDeep: 0, added: 0, error: null });
+// Every settled market of the last `days` that is not saved yet (all of them, not a sample).
+export async function recentFor(a, days = 60, budgetMs = 40 * 60 * 1000) {
+  if (!coinOk(a) || a === "BTC") return 0;
+  const S = XS(a), k = KS(a), { series, product } = COINS[a];
+  const { markets, warn } = await listSettled(series, Date.now() / 1000 - days * 86400, (t) => { k.phase = "Listing " + COINS[a].label + " markets (" + t + ")"; });
+  if (warn) k.error = warn;
+  const held = new Set(S.samples.map((x) => x.close)), queue = markets.filter((m) => !held.has(m.close)).sort((x, y) => y.close - x.close);
+  k.total = queue.length; k.done = 0; k.phase = "Reading " + COINS[a].label + " prices"; const t0 = Date.now(), fresh = [];
+  const worker = async () => { for (;;) { const m = queue.shift(); if (!m) return;
+    try { const { path: p, valid } = await readPath(series, m); if (valid >= 1) fresh.push({ cat: CATEGORY, asset: a, close: m.close, won: m.won, ev: m.ev, tg: m.tg, b: null, p, deep: false }); } catch (e) { k.error = String(e.message || e).slice(0, 160); }
+    k.done++; if (Date.now() - t0 > budgetMs) { queue.length = 0; return; } await sleep(paceMs); } };
+  await Promise.all(Array.from({ length: 3 }, worker));
+  if (!fresh.length) return 0;
+  k.phase = "Reading " + COINS[a].label + " spot prices";
+  const lo = Math.min(...fresh.map((x) => x.close)) - B_LEN * 60 - 120, hi = Math.max(...fresh.map((x) => x.close)) + 60, map = await fetchBtcMinutes(lo, hi, product);
+  const ok = fresh.filter((x) => (x.b = buildCoin(map, x.close)));
+  if (ok.length) { addSamples(a, ok); saveDeepFor(a); }
+  return ok.length;
+}
+// One pass for one coin: first time everything (60 days of every market + a year sampled), afterwards only what is new.
+export async function keepCoin(a) {
+  if (!coinOk(a) || a === "BTC") return false;
+  const S = XS(a), k = KS(a); if (k.status === "running" || S.deep.status === "running") return false;
+  Object.assign(k, { status: "running", error: null, added: 0 });
+  try {
+    const first = !S.samples.length;
+    k.added += await recentFor(a, first ? 60 : 3);
+    if (first || Date.now() - k.lastDeep > 23 * 3600 * 1000) { // a year of sampled markets; later passes only add the days that are new
+      k.phase = "Reading " + COINS[a].label + " year of history"; const n0 = S.samples.length;
+      S.deep.status = "idle"; await deepRunFor(a, 365, 12, true); k.added += Math.max(0, S.samples.length - n0); k.lastDeep = Date.now();
+    }
+    k.status = "done"; k.phase = ""; k.lastCheck = Date.now();
+  } catch (e) { k.status = "error"; k.error = String(e.message || e).slice(0, 200); }
+  return true;
+}
+export const keepInfo = (a) => ({ ...KS(a), count: XS(a).samples.length });

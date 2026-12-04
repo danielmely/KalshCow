@@ -762,4 +762,9 @@ if (process.argv[1]?.endsWith("server.js")) {
   const loadHistory = async () => { await hist.run(); if (!hist.state.finished) setTimeout(loadHistory, 60000); };
   setTimeout(loadHistory, 3000);
   hist.loadDeep(); hist.loadBrti(); setInterval(() => { hist.saveBrti(); if (biasEma !== null) hist.setBtcBias(biasEma); }, 60000); startFeed(); startBrti(); accountLoop(); botLoop(); pastLoop(); crawlLoop(); btcLoop(); btcMarketLoop(); crypto15Loop(); coinLoop("ETH"); coinLoop("SOL"); hist.loadDeepFor("ETH"); hist.loadDeepFor("SOL"); seedTrace();
+  // Ethereum and Solana get the same history as Bitcoin (60 days of every market + a year sampled), downloaded once and saved in DATA_DIR. After Bitcoin has loaded, one coin at a time
+  // (to stay inside Kalshi's rate limit); then every hour the new markets are added, and once a day the new days of the year.
+  const keeper = async () => { for (const c of ["ETH", "SOL"]) { try { await hist.keepCoin(c); } catch (e) { console.error("keeper", c, e.message || e); } } };
+  const startKeeper = () => { if (!hist.state.finished && hist.state.status !== "done") return setTimeout(startKeeper, 30000); keeper(); setInterval(keeper, 3600000); };
+  setTimeout(startKeeper, 20000);
 }
