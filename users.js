@@ -87,13 +87,16 @@ export const lastSeen = (uid) => Math.max(seen.get(uid) || 0, (load().users[uid]
 export const requireUser = (req, res, next) => { const uid = authFromToken(tokenFromReq(req)); if (!uid) return res.status(401).json({ error: "Sign in needed." }); touch(uid); req.uid = uid; next(); };
 export const requireOwner = (req, res, next) => requireUser(req, res, () => (isOwner(req.uid) ? next() : res.status(403).json({ error: "Admin only." })));
 export const userList = () => Object.values(load().users).map((u) => ({ uid: u.id, email: u.email, nick: u.nick || "", created: u.created || null, lastSeen: lastSeen(u.id), hasKey: !!u.kalshi, tester: !!u.testerView, banned: !!u.banned }));
-export const chatProfile = (uid) => { const u = load().users[uid]; return u ? { name: u.chatName || "", since: u.created || null } : null; };
+const NAME_WAIT = 90 * 86400000; // everyone but the admin: one name change every 90 days
+export const chatProfile = (uid) => { const u = load().users[uid]; return u ? { name: u.chatName || "", since: u.created || null, canChangeAt: isOwner(uid) || !u.chatNameAt ? 0 : u.chatNameAt + NAME_WAIT } : null; };
 export function setChatName(uid, name) {
   const u = load().users[uid]; if (!u) return { error: "Sign in needed." };
   const n = String(name || "").trim();
   if (!/^[A-Za-z0-9_.-]{3,20}$/.test(n)) return { error: "Use 3–20 letters, numbers, _ . or -" };
   if (Object.values(load().users).some((x) => x.id !== uid && String(x.chatName || "").toLowerCase() === n.toLowerCase())) return { error: "That name is taken." };
-  u.chatName = n; save(); return { name: n };
+  if (u.chatName && u.chatName === n) return { name: n };
+  if (u.chatName && !isOwner(uid) && u.chatNameAt && Date.now() - u.chatNameAt < NAME_WAIT) { const d = new Date(u.chatNameAt + NAME_WAIT).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "America/New_York" }); return { error: "You can change your name again on " + d + ".", canChangeAt: u.chatNameAt + NAME_WAIT }; }
+  u.chatName = n; u.chatNameAt = Date.now(); save(); return { name: n, canChangeAt: isOwner(uid) ? 0 : u.chatNameAt + NAME_WAIT };
 }
 export const lbState = (uid) => { const u = load().users[uid]; return u ? { on: !!u.lbOn, name: u.chatName || "" } : null; };
 export function setLb(uid, on) {
