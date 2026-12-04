@@ -482,7 +482,7 @@ const adminStatus = (uid, seen) => { // what the admin sees next to each user
   return { key: ago >= 60 * MIN ? "offline" : "idle", liveOn, paperOn };
 };
 const adminRow = async (m) => {
-  const row = { uid: m.uid, email: m.email, nick: m.nick, status: adminStatus(m.uid, m.lastSeen).key, liveOn: adminStatus(m.uid, m.lastSeen).liveOn, paperOn: adminStatus(m.uid, m.lastSeen).paperOn, lastSeen: m.lastSeen || null, joined: m.created, connected: m.hasKey, sub: users.subInfo(m.uid), balance: null, wins: 0, losses: 0, trades: 0, pnl: 0 };
+  const row = { uid: m.uid, email: m.email, nick: m.nick, status: adminStatus(m.uid, m.lastSeen).key, liveOn: adminStatus(m.uid, m.lastSeen).liveOn, paperOn: adminStatus(m.uid, m.lastSeen).paperOn, lastSeen: m.lastSeen || null, joined: m.created, connected: m.hasKey, sub: users.subInfo(m.uid), subKey: (() => { const i = users.subInfo(m.uid) || {}; return i.comped ? "free" : i.subscribed ? "sub" : "none"; })(), balance: null, wins: 0, losses: 0, trades: 0, pnl: 0 };
   if (!m.hasKey) return row;
   try { const c = liveFor(m.uid), [v, p] = await Promise.all([c.view(), c.pnl(120000).catch(() => null)]); row.balance = v.balance ?? null; row.armed = !!v.armed; if (p) { row.wins = p.wins || 0; row.losses = p.losses || 0; row.trades = p.n || 0; row.pnl = p.all || 0; } } catch (e) { row.error = String(e.message || e).slice(0, 80); }
   return row;
@@ -490,6 +490,19 @@ const adminRow = async (m) => {
 app.get("/api/admin/users", users.requireOwner, wrap(async (req, res) => {
   const list = users.userList().filter((m) => m.uid !== req.uid).sort((a, b) => a.email.localeCompare(b.email));
   res.json({ users: await Promise.all(list.map(adminRow)), at: Date.now() });
+}));
+app.post("/api/admin/delete", users.requireOwner, wrap(async (req, res) => {
+  const uid = String((req.body || {}).uid || ""), c = lives.get(uid);
+  if (uid === req.uid) return res.status(400).json({ error: "You cannot delete your own account here." });
+  if (c) { try { await c.kill(); } catch {} } // stop their real bot and close its positions first
+  const cid = customIid(uid), mine = saved.filter((m) => m.uid === uid).map((m) => m.id);
+  const r = users.adminDelete(uid); if (!r.ok) return res.status(400).json(r);
+  lives.delete(uid);
+  if (cid !== "custom") { delete bots[cid]; botmod.forgetState(cid); }
+  for (const id of mine) { const i = saved.findIndex((m) => m.id === id); if (i >= 0) saved.splice(i, 1); delete bots[id]; botmod.forgetState(id); }
+  if (mine.length) saveSaved();
+  try { fs.rmSync(path.join(LIVE_DIR(), uid + ".json"), { force: true }); } catch {}
+  res.json({ ok: true });
 }));
 app.post("/api/admin/nick", users.requireOwner, (req, res) => { const b = req.body || {}; if (!users.setNick(String(b.uid || ""), b.nick)) return res.status(404).json({ error: "No such user." }); res.json({ ok: true }); });
 app.get("/api/me/balance", users.requireUser, wrap(async (req, res) => { // live balance + settled P&L for the menu; $0 until a Kalshi key is connected

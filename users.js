@@ -103,6 +103,8 @@ export function deleteUser(uid, password) {
   return { ok: true };
 }
 
+export function adminDelete(uid) { if (isOwner(uid)) return { ok: false, error: "The admin account cannot be deleted." }; const db = load(); if (!db.users[uid]) return { ok: false, error: "No such account." }; delete db.users[uid]; save(); return { ok: true }; }
+
 // --- encrypted Kalshi key ---
 export const keysEnabled = () => typeof process.env.KEY_ENC_SECRET === "string" && process.env.KEY_ENC_SECRET.length >= 16;
 // NOTE: the salt string below keeps the app's ORIGINAL name on purpose. Changing it would make every stored Kalshi key unreadable.
