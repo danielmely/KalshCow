@@ -173,6 +173,7 @@ button,input,select,textarea{font-family:inherit}
 <button class="mi" onclick="closeMenu();openCal()" data-oc="255,149,0"><span class="mie">📅</span><span>Calendar</span></button>
 <button class="mi" onclick="closeMenu();openCharts()" data-oc="52,199,89"><span class="mie">📊</span><span>Charts</span></button>
 <button class="mi" onclick="closeMenu();openChat()" data-oc="174,174,178"><span class="mie">💬</span><span>Chat</span></button>
+<button class="mi" onclick="closeMenu();openLb()" data-oc="255,204,0"><span class="mie">🏆</span><span>Leaderboard</span></button>
 <button class="mi" onclick="closeMenu();openSettings('account')" data-oc="50,100,230"><span class="mie">👤</span><span>Account</span></button>
 <button class="mi" onclick="closeMenu();openSettings('settings')" data-oc="130,130,136"><span class="mie">⚙️</span><span>Settings</span></button>
 <button class="mi gap" onclick="closeMenu();openHelp()" data-oc="175,82,222"><span class="mie">📖</span><span>How To: Set Up</span></button>
@@ -216,6 +217,9 @@ button,input,select,textarea{font-family:inherit}
 <div class="sheet" id="chatsheet"><div class="pane" role="dialog" aria-label="Chat">
 <div class="hd"><button class="backb" onclick="chatBack()" aria-label="Back"><i>‹</i>Back</button><b id="cmTitle">Chat 💬</b></div>
 <div id="cmBody"></div></div></div>
+<div class="sheet" id="lbsheet"><div class="pane" role="dialog" aria-label="Leaderboard">
+<div class="hd"><button class="backb" onclick="closeLb()" aria-label="Back"><i>‹</i>Back</button><b>Leaderboard <span class="te">🏆</span></b></div>
+<div id="lbBody"></div></div></div>
 <div class="sheet" id="chsheet"><div class="pane" role="dialog" aria-label="Charts">
 <div class="hd"><button class="backb" onclick="closeCharts()" aria-label="Back"><i>‹</i>Back</button><b>Charts 📊</b></div>
 <div id="chList"></div><div class="hint" style="margin:6px 2px 14px">Live Kalshi 15-minute crypto markets. Tap one for its full page.</div></div></div>
@@ -1393,6 +1397,19 @@ const CM={room:null,after:0,msgs:[],me:'',prof:null,t:null,busy:false};
 const cmBl=()=>{try{return JSON.parse(localStorage.getItem('kc_blocked')||'[]')}catch(e){return[]}};
 const cmMember=t=>{if(!t)return'';const d=Math.floor((Date.now()-t)/864e5);if(d<1)return'New member';if(d<30)return'Member '+d+' day'+(d===1?'':'s');const m=Math.floor(d/30);if(m<12)return'Member '+m+' mo';const y=Math.floor(d/365);return'Member '+y+' yr'+(y===1?'':'s')};
 async function cmApi(path,body){try{const r=await fetch('/api/chat/'+path,{method:body?'POST':'GET',headers:{...authHdr(),'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});return{ok:r.ok,j:await r.json().catch(()=>({}))}}catch(e){return{ok:false,j:{error:'No connection.'}}}}
+let LB={per:'week'};
+async function openLb(){if(!kcTok()){cmToast('Sign in to see the Leaderboard.');return}$('lbsheet').classList.add('on');document.body.style.overflow='hidden';$('lbsheet').scrollTop=0;$('lbBody').innerHTML='<div class="hint">Loading…</div>';await lbLoad()}
+function closeLb(){$('lbsheet').classList.remove('on');document.body.style.overflow=''}
+async function lbLoad(){let j=null;try{const r=await fetch('/api/leaderboard',{headers:authHdr()});j=r.ok?await r.json():null}catch(e){}LB.j=j;lbDraw()}
+function lbDraw(){const el=$('lbBody'),j=LB.j;if(!el)return;if(!j){el.innerHTML='<div class="card"><div class="hint">Could not load the Leaderboard. Try again in a moment.</div></div>';return}
+ const k=LB.per,rows=[...j.rows].sort((a,b)=>(b[k]||0)-(a[k]||0)),me=j.me||{},medal=i=>i===0?'🥇':i===1?'🥈':i===2?'🥉':(i+1)+'.';
+ const per=[['week','7 days'],['month','30 days'],['all','All time']].map(([q,l])=>`<span class="chip ${k===q?'on':''}" onclick="LB.per='${q}';lbDraw()">${l}</span>`).join('');
+ el.innerHTML=`<div class="card"><div class="grid4" style="grid-template-columns:repeat(3,1fr)">${per}</div>
+ <div style="margin-top:10px">${rows.length?rows.map((r,i)=>`<div style="display:flex;align-items:center;gap:8px;padding:9px 0;border-top:${i?'1px solid var(--bd,rgba(128,128,128,.25))':'0'}"><span style="width:30px;text-align:center">${medal(i)}</span><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:${r.name===me.name?700:500}">${esc(r.name)}</span><span class="small">${r.n?Math.round(r.winRate*100)+'% · '+r.n:''}</span><b class="${r[k]>=0?'up':'dn'}" style="min-width:76px;text-align:right">${sgn(r[k]||0)}</b></div>`).join(''):'<div class="hint">Nobody has joined yet. Be the first!</div>'}</div></div>
+ <div class="card"><div class="q label" style="font-weight:650">Show me on the Leaderboard</div><div class="hint">Optional. Your chat name${me.name?' (<b>'+esc(me.name)+'</b>)':''} and your real-money profit, win rate and trade count become visible to other KashCow users. Your email and balance stay private. You can leave any time.</div>
+ <div style="display:flex;justify-content:space-between;align-items:center;margin-top:10px"><span class="small">${me.on?'You are on the board':'You are hidden'}</span><button class="sw ${me.on?'on':''}" role="switch" aria-checked="${!!me.on}" aria-label="Show me on the Leaderboard" onclick="lbJoin(${!me.on})"></button></div><div id="lbMsg" class="small" style="margin-top:6px;color:var(--r)"></div></div>
+ <div class="hint" style="margin:6px 2px 14px">Real-money results only, from Kalshi. Past results do not predict future results. Updated every few minutes.</div>`}
+async function lbJoin(on){let j={};try{const r=await fetch('/api/leaderboard/join',{method:'POST',headers:{'Content-Type':'application/json',...authHdr()},body:JSON.stringify({on})});j=await r.json()}catch(e){j={error:'Could not reach the server.'}}if(j.error){lbDraw();const m=$('lbMsg');if(m)m.textContent=j.error;return}await lbLoad()}
 function openChat(){if(!kcTok()){cmToast('Sign in to use Chat.');return}CM.room=null;$('chatsheet').classList.add('on');document.body.style.overflow='hidden';$('chatsheet').scrollTop=0;cmLobbies();clearInterval(CM.t);CM.t=setInterval(()=>{if(document.hidden||!$('chatsheet').classList.contains('on'))return;CM.room?cmPoll():cmLobbies(true)},3500)}
 function chatBack(){if(CM.room){CM.room=null;cmLobbies();return}$('chatsheet').classList.remove('on');clearInterval(CM.t);document.body.style.overflow=''}
 async function cmLobbies(quiet){if(!quiet)$('cmBody').innerHTML='<div class="card small">Loading…</div>';const r=await cmApi('rooms');if(CM.room)return;if(!r.ok){$('cmBody').innerHTML='<div class="card">'+esc(r.j.error||'Could not load Chat.')+'</div>';return}CM.prof=r.j.profile||{name:''};$('cmTitle').textContent='Chat 💬';

@@ -639,6 +639,21 @@ app.post("/api/apple/notify", (req, res) => { // App Store Server Notifications 
 // ---- accounts ----
 app.post("/api/auth/signup", (req, res) => { const r = users.signup(req.body && req.body.email, req.body && req.body.password, req.ip); res.status(r.ok ? 200 : 400).json(r); });
 import { verifyIdentityToken } from "./appleauth.js";
+// ---- leaderboard: opt-in, real-money results under the chat name; refreshed from each user's cached P&L at most every 5 minutes
+let lbCache = { t: 0, rows: [], busy: null };
+async function lbRows() {
+  if (Date.now() - lbCache.t < 300000) return lbCache.rows;
+  if (!lbCache.busy) lbCache.busy = (async () => {
+    const rows = [];
+    for (const m of users.lbUsers().slice(0, 60)) {
+      try { const p = await liveFor(m.uid).pnl(300000); if (p) rows.push({ name: m.name, week: p.week, month: p.month, all: p.all, n: p.n, winRate: p.n ? p.wins / p.n : null }); } catch {}
+    }
+    lbCache = { t: Date.now(), rows, busy: null };
+  })().catch(() => { lbCache.busy = null; });
+  await lbCache.busy; return lbCache.rows;
+}
+app.get("/api/leaderboard", users.requireUser, wrap(async (req, res) => { const rows = await lbRows(); res.json({ me: users.lbState(req.uid), rows }); }));
+app.post("/api/leaderboard/join", users.requireUser, wrap(async (req, res) => { const r = users.setLb(req.uid, !!(req.body && req.body.on)); if (r.error) return res.status(400).json(r); lbCache.t = 0; res.json(r); }));
 app.post("/api/auth/apple", wrap(async (req, res) => {
   const b = req.body || {}, v = await verifyIdentityToken(b.identityToken, { nonce: b.nonce });
   if (!v.ok) return res.status(401).json(v);

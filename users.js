@@ -93,6 +93,14 @@ export function setChatName(uid, name) {
   if (Object.values(load().users).some((x) => x.id !== uid && String(x.chatName || "").toLowerCase() === n.toLowerCase())) return { error: "That name is taken." };
   u.chatName = n; save(); return { name: n };
 }
+export const lbState = (uid) => { const u = load().users[uid]; return u ? { on: !!u.lbOn, name: u.chatName || "" } : null; };
+export function setLb(uid, on) {
+  const u = load().users[uid]; if (!u) return { error: "Sign in needed." };
+  if (on && !u.chatName) return { error: "Pick a chat name first (Chat page).", needName: true };
+  if (on && !u.kalshi) return { error: "Connect your Kalshi account first." };
+  if (on) u.lbOn = true; else delete u.lbOn; save(); return { on: !!on };
+}
+export const lbUsers = () => Object.values(load().users).filter((u) => u.lbOn && u.chatName && u.kalshi).map((u) => ({ uid: u.id, name: u.chatName }));
 export function setNick(uid, nick) { const u = load().users[uid]; if (!u) return false; const n = String(nick || "").trim().slice(0, 40); if (n) u.nick = n; else delete u.nick; save(); return true; }
 
 export function logout(token) {
