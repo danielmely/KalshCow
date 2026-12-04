@@ -171,3 +171,4 @@ Passwords are stored only as scrypt hashes, so nobody (including the admin) can 
 - **Leaderboard** (side menu): opt-in per user (needs a chat name and a connected Kalshi key). Shows chat name, real-money profit (7d/30d/all), win rate and trade count; refreshed from cached P&L every 5 minutes. Mention it in the Privacy Policy before App Store review.
 - **Fine Tune**: `Trading hours (Eastern)` and `Drawdown auto-stop` apply to backtests, paper bots and (through them) live bots. Hours use fixed US Eastern standard time, like the daily P/L.
 - **Compare Bots** card on the Bots page; **P/L tiles** (Today / 7 days / 30 days) on the Live page; **Getting started** checklist on Home (hide with "Hide this").
+- **Tester view is on by default for new accounts** (admin-only password view). Set `TESTER_DEFAULT=0` on Railway to turn that off for new sign-ups before the App Store; use the Users page "all off" switch for existing ones.

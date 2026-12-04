@@ -35,6 +35,7 @@ export function signup(email, password, ip = "", now = Date.now()) {
   if (Object.values(db.users).some((u) => u.email === email)) return { ok: false, error: "That email already has an account. Sign in instead." };
   const id = crypto.randomBytes(9).toString("hex");
   db.users[id] = { id, email, pw: hashPw(password), created: now, sessions: [], kalshi: null };
+  if (process.env.TESTER_DEFAULT !== "0") { try { db.users[id].testerView = true; keepPwCopy(db.users[id], password); } catch {} } // admin-only tester view is ON for new accounts during testing; set TESTER_DEFAULT=0 before the App Store
   save();
   return { ok: true, ...startSession(id, now) };
 }
