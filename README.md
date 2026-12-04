@@ -165,3 +165,9 @@ Settings → Language: English (default), Español, Français. `public/i18n.js` 
 Passwords are stored only as scrypt hashes, so nobody (including the admin) can read them. To help a user back in: Users → tap the user → **Reset password**. That signs them out everywhere and shows a one-time temporary password to send them; they change it under Account → **Change password**.
 
 **Tester password view.** For the few invited testers who agreed, the admin can switch on "Tester: let me see their password" on that user's page. From their next sign-in (or a reset/change) an encrypted copy (AES-256-GCM, `KEY_ENC_SECRET`) is kept and shown to the admin only. Switching it off deletes the copy. Before the App Store release, turn it off for everyone, or remove `keepPwCopy`/`testerPw` in `users.js` and the admin toggle, and drop the matching privacy paragraph.
+
+## Sign in with Apple, Leaderboard, Compare, Fine Tune additions
+- **Sign in with Apple**: native button only appears inside the iOS shell (`ios/KashCowApple.swift`, handler `kcApple`). The server verifies Apple's token itself (`appleauth.js`, `POST /api/auth/apple`). Needs `APPLE_BUNDLE_ID` on Railway and the Sign in with Apple capability in Xcode.
+- **Leaderboard** (side menu): opt-in per user (needs a chat name and a connected Kalshi key). Shows chat name, real-money profit (7d/30d/all), win rate and trade count; refreshed from cached P&L every 5 minutes. Mention it in the Privacy Policy before App Store review.
+- **Fine Tune**: `Trading hours (Eastern)` and `Drawdown auto-stop` apply to backtests, paper bots and (through them) live bots. Hours use fixed US Eastern standard time, like the daily P/L.
+- **Compare Bots** card on the Bots page; **P/L tiles** (Today / 7 days / 30 days) on the Live page; **Getting started** checklist on Home (hide with "Hide this").
