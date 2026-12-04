@@ -109,10 +109,10 @@ export function createLive({ api, getKeySet, guard = { check: () => null }, enti
     const snap = await snapshot(); // proves the key works and starts today's loss tracking from here
     if (snap.balance < 100) throw new Error("Kalshi balance is under $1.");
     if (!S.day || S.day.key !== dayKey(now())) S.day = { key: dayKey(now()), equity0: snap.equity }; // re-arming the same day keeps the day's starting point, so the loss limit cannot be reset by toggling
-    S.armed = true; ev(`Real bot ARMED on ${S.botIds.join(", ")}: up to $${S.perBetCap} a bet, stops at $${S.dailyLossLimit} down today.`);
+    S.stopNote = null; S.armed = true; ev(`Real bot ARMED on ${S.botIds.join(", ")}: up to $${S.perBetCap} a bet, stops at $${S.dailyLossLimit} down today.`);
   }
   async function kill() {
-    disarm("kill switch");
+    disarm("kill switch"); S.stopNote = "kill"; save();
     let cancelled = 0, err = null;
     try { const r = await api.get("/portfolio/orders?status=resting&limit=100"); for (const o of r.orders || []) { try { await api.del("/portfolio/events/orders/" + o.order_id); cancelled++; } catch (e) { err = String(e.message || e).slice(0, 100); } } } catch (e) { err = String(e.message || e).slice(0, 100); }
     // Then exit every open position: sell YES = an "ask" at 1¢, sell NO = a "bid" at 99¢ (V2 quotes the YES leg), immediate-or-cancel so it takes whatever the book offers right now.
@@ -144,7 +144,7 @@ export function createLive({ api, getKeySet, guard = { check: () => null }, enti
     if (snap.open <= 0) disarm("session ended after the open trade finished");
   }
   async function view() {
-    const o = { armed: S.armed, botId: S.botId, botIds: S.botIds, endAfter: !!S.endAfter, perBetCap: S.perBetCap, dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, hard: HARD, keySet: !!getKeySet(), orders: S.orders.slice(0, 20), events: S.events.slice(0, 60), balance: null, openCost: null, todayPnl: null };
+    const o = { armed: S.armed, botId: S.botId, botIds: S.botIds, endAfter: !!S.endAfter, stopNote: S.stopNote || null, perBetCap: S.perBetCap, dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, hard: HARD, keySet: !!getKeySet(), orders: S.orders.slice(0, 20), events: S.events.slice(0, 60), balance: null, openCost: null, todayPnl: null };
     if (o.keySet) try { const { snap, stale } = await cachedSnapshot(); if (stale) o.stale = true; o.balance = snap.balance / 100; o.openCost = snap.open / 100; if (S.day && S.day.key === dayKey(now())) o.todayPnl = (snap.equity - S.day.equity0) / 100; } catch (e) { o.error = String(e.message || e).slice(0, 140); }
     if (o.keySet && !o.error) { try { const p = await pnl(); if (p && Number.isFinite(p.day)) o.todayPnl = p.day; } catch {} } // Today = what settled today, the same number the menu shows
     return o;
