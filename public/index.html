@@ -135,6 +135,7 @@ html,body{min-height:100%;background:var(--bg);touch-action:pan-x pan-y}
 @media (min-width:700px){main,.sheet .pane{max-width:860px}.sheet .pane{padding-left:24px;padding-right:24px}.pane .hd{margin-left:-24px;margin-right:-24px;padding-left:24px;padding-right:24px}#drawer .drawer{max-width:420px}}
 @media (min-width:1100px){main,.sheet .pane{max-width:1040px}}
 </style><script src="/i18n.js"></script><style id="fontOverride">
+.brand.solo{display:flex!important;justify-content:center;width:100%}.brand.solo>*{justify-self:center}.dfoot{text-align:center;padding:2px 0 6px}.brand.mini{background:none!important;border:0!important;box-shadow:none!important;padding:0!important;display:inline-flex!important;width:auto!important;align-items:center;gap:7px!important;font:900 20px/1 Nunito,system-ui,sans-serif}.brand.mini .lgi{height:28px!important;margin:0!important;width:auto}
 #drawer .drawer .mi,#drawer .drawer .mi>span{font-weight:500!important}#drawer .drawer .mi[data-oc="255,59,48"],#drawer .drawer .mi[data-oc="255,59,48"]>span{font-weight:900!important}
 .te{font-weight:400}
 .sw.rev::after{left:23px}.sw.rev.on::after{left:3px}
@@ -147,7 +148,7 @@ button,input,select,textarea{font-family:inherit}
 </style>
 </head><body><div class="agr" id="agree" role="dialog" aria-modal="true" aria-label="Agreement"><div class="in"><h2>Before you continue</h2><ul><li><b>Educational and informational only.</b> Nothing here is financial, investment or trading advice.</li><li><b>Paper results are simulated</b> and do not predict real results.</li><li><b>Live trading is optional and at your own risk.</b> You can lose all the money you put in. Never trade money you cannot afford to lose.</li><li>We are <b>not affiliated with Kalshi</b>, and the app is provided "as is" with no guarantees. To the extent the law allows, we are not liable for any losses.</li><li>You are an adult allowed to use Kalshi where you live.</li></ul><div class="sm">By tapping I agree you accept the <a href="#" onclick="openLegal('terms');return false">Terms of Use</a> and <a href="#" onclick="openLegal('privacy');return false">Privacy Policy</a>.</div><button class="big" id="agreeBtn" onclick="agreeGo()" disabled>I agree (3)</button></div></div><main>
 <div class="toasts" id="toasts" aria-live="polite"></div>
-<header class="top"><button class="menub" id="btnMenu" onclick="openMenu()" aria-label="Open menu" aria-haspopup="dialog"><i></i><i></i><i></i></button><h1 class="logo"><span class="brand"><span class="lk">Ka<span class="sd">$</span>h</span><img class="lgi" src="/logo.png" alt="" width="42" height="42"><span class="lc">Cow</span></span></h1></header>
+<header class="top"><button class="menub" id="btnMenu" onclick="openMenu()" aria-label="Open menu" aria-haspopup="dialog"><i></i><i></i><i></i></button><h1 class="logo"><span class="brand solo"><img class="lgi" src="/logo.png" alt="KashCow" width="42" height="42"></span></h1></header>
 <section id="home" aria-label="Bots">
 <button class="bigc pre" onclick="openPresets()"><span class="bi" aria-hidden="true">💸</span><b class="bt">Presets</b><span class="bd">Ready-made bots tested on a year of real Kalshi history.</span><span class="bs" id="hubP">Ready-made and saved bots</span><span class="bgo" aria-hidden="true">Open ›</span></button>
 <button class="bigc cus" onclick="openCustom()"><span class="bi" aria-hidden="true">🤖</span><b class="bt">Custom</b><span class="bd">Pick a coin, build your own strategy and test it on past data. Save it as a bot.</span><span class="bs" id="hubC">Build your own and test it on past data</span><span class="bgo" aria-hidden="true">Open ›</span></button>
@@ -177,6 +178,7 @@ button,input,select,textarea{font-family:inherit}
 <button class="mi gap" onclick="closeMenu();openHelp()" data-oc="175,82,222"><span class="mie">📖</span><span>How To: Set Up</span></button>
 <button class="mi" onclick="closeMenu();openLegal('terms')" data-oc="255,105,180"><span class="mie">⚖️</span><span>Terms &amp; Privacy</span></button>
 <div id="refCode" role="button" tabindex="0" onclick="copyRef(this)" style="text-align:center;font-size:13px;color:var(--mut);padding:10px 0 4px;cursor:pointer">Free $25 referral code: <b style="color:var(--tx);letter-spacing:.5px">gp0qnskj</b> · tap to copy</div>
+<div class="dfoot" aria-hidden="true"><span class="brand mini"><span class="lk">Ka<span class="sd">$</span>h</span><img class="lgi" src="/logo.png" alt="" width="28" height="28"><span class="lc">Cow</span></span></div>
 </nav></div>
 <div class="sheet" id="hsheet"><div class="pane" role="dialog" aria-label="How to set up the live bot">
 <div class="hd"><button class="backb" onclick="closeHelp()" aria-label="Back"><i>‹</i>Back</button><b>How to set up 📖</b></div>
