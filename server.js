@@ -739,6 +739,23 @@ app.post("/api/me/telegram/link", users.requireUser, (req, res) => { const r = t
 app.post("/api/me/telegram/unlink", users.requireUser, (req, res) => { tg.unlink(req.uid); res.json(tg.status(req.uid)); });
 app.post("/api/me/telegram/prefs", users.requireUser, (req, res) => { const r = tg.setPrefs(req.uid, req.body || {}); res.status(r.ok ? 200 : 400).json({ ...r, ...tg.status(req.uid) }); });
 app.post("/api/me/telegram/test", users.requireUser, wrap(async (req, res) => { const ok = await tg.send(req.uid, null, "🐮 Test OK"); res.json({ ok }); }));
+// Admin only: when Railway deploys a new version, drop a note in the admin's inbox (what changed, why, when, who). The "Why:" line comes from the commit message.
+function deployNote() {
+  try {
+    const E = process.env, id = E.RAILWAY_DEPLOYMENT_ID || E.RAILWAY_GIT_COMMIT_SHA; if (!id) return;
+    const f = path.join(process.env.DATA_DIR || "./data", "deploy.json"); let last = {}; try { last = JSON.parse(fs.readFileSync(f, "utf8")); } catch {}
+    if (last.id === id) return;
+    fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, JSON.stringify({ id, sha: E.RAILWAY_GIT_COMMIT_SHA || "", t: Date.now() }));
+    if (!last.id) return; // first run on a fresh data folder: nothing to compare with
+    const owner = users.userList().find((u) => users.isOwner(u.uid)); if (!owner) return;
+    const msg = String(E.RAILWAY_GIT_COMMIT_MESSAGE || ""), lines = msg.split("\n"), subject = (lines[0] || "").trim(), why = (lines.find((l) => /^why:/i.test(l.trim())) || "").replace(/^why:\s*/i, "").trim();
+    const withAi = /co-authored-by:\s*claude/i.test(msg), author = E.RAILWAY_GIT_AUTHOR || "unknown";
+    const when = new Date().toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) + " ET";
+    const sameCode = last.sha && last.sha === (E.RAILWAY_GIT_COMMIT_SHA || "");
+    const text = sameCode ? `🚀 Redeployed ${when} · same code (settings or variables changed, or a manual redeploy).` : `🚀 Update live ${when}\nWhat: ${subject || "(no description)"}\nWhy: ${why || "not stated"}\nWho: ${author}${withAi ? " (with Claude)" : ""}${E.RAILWAY_GIT_COMMIT_SHA ? " · " + E.RAILWAY_GIT_COMMIT_SHA.slice(0, 7) : ""}`;
+    dm.send(owner.uid, text, { from: "Deploys", quiet: true, long: true });
+  } catch (e) { console.error("deploy note:", e.message || e); }
+}
 app.get("/api/me/mail", users.requireUser, (req, res) => { const a = dm.unread(req.uid), b = feed.unread(req.uid); res.json({ inbox: a, app: b, unread: a + b }); });
 app.get("/api/me/feed", users.requireUser, (req, res) => res.json({ unread: feed.unread(req.uid), msgs: feed.list(req.uid, 100) }));
 app.post("/api/me/feed/read", users.requireUser, (req, res) => res.json({ ok: true, marked: feed.markRead(req.uid) }));
@@ -1117,6 +1134,7 @@ if (process.argv[1]?.endsWith("server.js")) {
   const startKeeper = () => { if (!hist.state.finished && hist.state.status !== "done") return setTimeout(startKeeper, 30000); keeper(); setInterval(keeper, 3600000); };
   setTimeout(startKeeper, 20000);
   setTimeout(alertLoop, 30000);
+  setTimeout(deployNote, 15000);
   tg.poll();
   // Every day just after midnight (US Eastern, same day boundary as the P/L tiles) look for the new day's markets and add them to the year of history for all three coins.
   const midnightKeeper = () => { const D = 86400000, n = Date.now(), nxt = Math.ceil((n - 5 * 3600000) / D) * D + 5 * 3600000 + 60000; setTimeout(() => { try { hist.forceDeepCheck(); } catch {} keeper(); midnightKeeper(); }, Math.max(60000, nxt - n)); };
