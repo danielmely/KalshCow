@@ -154,22 +154,25 @@ button,input,select,textarea{font-family:inherit}
 </head><body><div id="splash" aria-hidden="true"><div class="spw"><img class="spg" src="/logo.png?v=2" alt=""><img class="spc" id="spc" src="/logo.png?v=2" alt=""></div><div id="spp">0%</div></div>
 <script>
 // Startup preloader: the logo fills with green as the things the app needs are really ready. Fetches started here are reused by the app (pfetch) so nothing is requested twice.
-window.__pre={};window.pfetch=function(k,u,o){var p=window.__pre[k];if(p){window.__pre[k]=null;return p.catch(function(){return fetch(u,o)})}return fetch(u,o)};
+window.__pre={};window.pfetch=function(k,u,o){var p=window.__pre[k];if(p){window.__pre[k]=null;if(Date.now()-p._t<25000)return p.catch(function(){return fetch(u,o)})}return fetch(u,o)};window.preGo=function(k,u,o){var p=fetch(u,o);p._t=Date.now();window.__pre[k]=p;return p};
 (function(){
  var tok='';try{tok=localStorage.getItem('kc_session')||''}catch(e){}var H=tok?{Authorization:'Bearer '+tok}:{},T=[],done=0;
- function add(p){T.push(1);Promise.resolve(p).then(function(){done++},function(){done++})}
+ var tm=[];function add(p){var i=T.length;T.push(1);var t=Date.now();Promise.resolve(p).then(function(){done++;tm[i]=Date.now()-t},function(){done++;tm[i]=-1});}window.__spt=function(){return tm.join(',')}
  var F=['400','600','700','800','900'];
  try{F.forEach(function(w){add(document.fonts.load(w+' 16px Nunito'))});add(document.fonts.load('16px "Press Start 2P"'))}catch(e){add(0)}
  ['/logo.png?v=2','/logo-full.png'].forEach(function(u){add(new Promise(function(r){var i=new Image();i.onload=i.onerror=r;i.src=u}))});
- window.__pre.ov=fetch('/api/overview');add(window.__pre.ov);
- if(tok){window.__pre.bots=fetch('/api/bots',{headers:H});add(window.__pre.bots);window.__pre.bal=fetch('/api/me/balance',{headers:H});add(window.__pre.bal)}
+ add(preGo('ov','/api/overview'));add(preGo('acct','/api/account'));
+ if(tok){add(preGo('bots','/api/bots',{headers:H}));add(preGo('bal','/api/me/balance',{headers:H}));add(preGo('live','/api/live',{headers:H}));add(preGo('me','/api/auth/me',{headers:H}));add(preGo('nb','/api/me/newsblock',{headers:H}))}
+ add(new Promise(function(r){try{var es=new EventSource('/api/stream');window.__es=es;es.onmessage=function(){r()};es.onerror=function(){r()};setTimeout(r,1200);setTimeout(function(){if(window.__es===es&&!es._used){es.close();window.__es=null}},12000)}catch(e){r()}}));
  add(new Promise(function(r){if(document.readyState==='complete')r();else addEventListener('load',r)}));
  var shown=0,t0=Date.now(),fin=false,c=document.getElementById('spc'),pp=document.getElementById('spp'),sp=document.getElementById('splash');
  function paint(){var v=Math.min(100,Math.round(shown));c.style.clipPath='inset('+(100-shown)+'% 0 0 0)';pp.textContent=v+'%'}
  function step(){if(fin)return;var real=done/T.length*100;if(Date.now()-t0>7000)real=100;
-  shown=Math.min(real,shown+Math.max(0.6,(real-shown)*0.12));paint();
-  if(shown>=99.9&&real>=100&&Date.now()-t0>500){fin=true;shown=100;paint();setTimeout(function(){sp.classList.add('off');setTimeout(function(){sp.remove()},600)},250);return}
+  shown=Math.min(real,shown+Math.max(2.2,(real-shown)*0.2));paint();
+  if(shown>=99.9&&real>=100&&Date.now()-t0>500){fin=true;shown=100;paint();window.__splashMs=Date.now()-t0;try{performance.mark('splash-done')}catch(e){}setTimeout(function(){sp.classList.add('off');setTimeout(function(){sp.remove()},600)},250);setTimeout(bg,500);return}
   requestAnimationFrame(step)}
+ function bg(){ // quiet warm-up of the pages people open next (not Calendar); each first open reuses these
+  preGo('charts','/api/charts');if(tok){preGo('lb','/api/leaderboard',{headers:H});preGo('chat','/api/chat/rooms',{headers:H});try{if(localStorage.getItem('kc_owner')==='1')preGo('adm','/api/admin/users',{headers:H})}catch(e){}}}
  paint();requestAnimationFrame(step);
 })();
 </script><div class="agr" id="agree" role="dialog" aria-modal="true" aria-label="Agreement"><div class="in"><img class="agl" src="/logo.png?v=2" alt="Ka$h Cow"><h2>Before you continue</h2><ul><li><b>Educational and informational only.</b> Nothing here is financial, investment or trading advice.</li><li><b>Paper results are simulated</b> and do not predict real results.</li><li><b>Live trading is optional and at your own risk.</b> You can lose all the money you put in. Never trade money you cannot afford to lose.</li><li>We are <b>not affiliated with Kalshi</b>, and the app is provided "as is" with no guarantees. To the extent the law allows, we are not liable for any losses.</li><li>You are an adult allowed to use Kalshi where you live.</li></ul><div class="sm">By tapping I agree you accept the <a href="#" onclick="openLegal('terms');return false">Terms of Use</a> and <a href="#" onclick="openLegal('privacy');return false">Privacy Policy</a>.</div><button class="big" id="agreeBtn" onclick="agreeGo()">I agree</button></div></div><main>
@@ -376,7 +379,7 @@ let es=null,esBackoff=1000;
 function connectStream(){
  if(!window.EventSource)return;
  try{if(es)es.close()}catch(_){}
- es=new EventSource('/api/stream');
+ if(window.__es&&window.__es.readyState<2){es=window.__es;es._used=1;window.__es=null}else es=new EventSource('/api/stream');
  es.onmessage=e=>{try{const d=JSON.parse(e.data);esBackoff=1000;
   smoothOff(d.now-Date.now(),0.05);S.lastTick=Date.now();S.srcAge=d.now-d.ts;if(d.src)S.src=d.src;
   const last=S.ticks[S.ticks.length-1];if(!last||d.ts>last[0])S.ticks.push([d.ts,d.spot]);
@@ -685,7 +688,7 @@ const sgn=v=>(v>=0?"+":"−")+"$"+Math.abs(v).toLocaleString(undefined,{minimumF
 const tm=t=>new Date(t).toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});
 let botSync=false;
 function roSet(){const c=S.bots&&S.bots.custom;document.body.classList.toggle('ro',!(c&&c.isOwner));document.body.classList.toggle('nocust',!c)}
-async function botGet(){try{S.bots=await (await pfetch('bots','/api/bots',{headers:authHdr()})).json();S.bot=S.bots.custom;roSet();try{obDraw()}catch(e){}ntCheck(S.bots);if(!botSync){botSync=true;CFG.botOn=!!(S.bot&&S.bot.enabled)} /* the server runs the bots and is the source of truth: opening the app never switches one on */drawBot();drawPresets()}catch(e){}setTimeout(botGet,3000)}
+async function botGet(){try{S.bots=await (await pfetch('bots','/api/bots',{headers:authHdr()})).json();S.bot=S.bots.custom;cacheSave('bots',S.bots);roSet();try{obDraw()}catch(e){}ntCheck(S.bots);if(!botSync){botSync=true;CFG.botOn=!!(S.bot&&S.bot.enabled)} /* the server runs the bots and is the source of truth: opening the app never switches one on */drawBot();drawPresets()}catch(e){}setTimeout(botGet,3000)}
 async function botFetch(){try{S.bots=await (await fetch('/api/bots',{headers:authHdr()})).json();S.bot=S.bots.custom;roSet();drawBot();drawPresets()}catch(e){}}
 async function botPost(path,body,id='custom'){if(path==='/toggle'&&id==='custom'){CFG.botOn=!!(body&&body.enabled);saveCfg()}try{const r=await (await fetch('/api/bot'+path+'?b='+id,{method:'POST',headers:{...authHdr(),'content-type':'application/json'},body:JSON.stringify(body||{})})).json();(S.bots||(S.bots={}))[id]=r;if(id==='custom')S.bot=r;drawBot();drawPresets()}catch(e){}}
 // the stats, open positions, trades, log and settings of one paper bot (shared by the custom bot and every preset bot)
@@ -953,7 +956,7 @@ function acctDraw(a){const e=$('acct');if(!e)return;const u2=v=>'$'+(+v).toLocal
  setIf('acct',x)}
 function acctUse(){const a=S.acct;if(!a||!a.on||!(a.balance>=1))return;$('money').value=a.balance;saveBal();updBal();chips()}
 function acctSync(){const a=S.acct;if(CFG.balSync&&a&&a.on&&a.balance>=1&&Math.abs((+CFG.money||0)-a.balance)>=0.005){$('money').value=a.balance;saveBal();updBal();chips()}}
-async function acctPoll(){try{S.acct=await (await fetch('/api/account')).json();acctSync();acctDraw(S.acct)}catch(e){}setTimeout(acctPoll,15000)}
+async function acctPoll(){try{S.acct=await (await pfetch('acct','/api/account')).json();acctSync();acctDraw(S.acct)}catch(e){}setTimeout(acctPoll,15000)}
 function toggleBot(){CFG.botOpen=!CFG.botOpen;saveCfg();drawBot()}
 
 function applyTheme(){const d=isDark();if(CFG.chart==='tv'&&S.built){S.built=null;setTimeout(()=>drawLive(),0)}document.documentElement.dataset.theme=d?'dark':'light';colors();document.querySelector('meta[name=theme-color]').setAttribute('content',d?'#0f1113':'#fafaf7');drawLive();if(S.lastOut)draw(S.lastOut)}
@@ -987,7 +990,7 @@ function redrawAuth(msg){drawReal(msg||null,true);usrDraw(msg)}
 async function authGo(w){const email=$('auEmail_'+w).value,password=$('auPw_'+w).value;let j={};try{const r=await fetch('/api/auth/'+(authMode==='signup'?'signup':'login'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password})});j=await r.json()}catch(e){j={error:'Could not reach the server.'}}
  if(j.ok){try{localStorage.setItem('kc_session',j.token)}catch(e){}redrawAuth()}else redrawAuth(j.error||'Could not sign in.')}
 async function acctPw(){const e=$('pwErr');e.style.color='var(--r)';e.textContent='';try{const r=await fetch('/api/me/password',{method:'POST',headers:{...authHdr(),'Content-Type':'application/json'},body:JSON.stringify({current:$('pwCur').value,next:$('pwNew').value})}),j=await r.json();if(!r.ok){e.textContent=j.error||'Could not change it.';return}e.style.color='var(--g)';e.textContent='Password changed.';$('pwCur').value='';$('pwNew').value=''}catch(x){e.textContent='No connection.'}}
-async function authOut(){try{await fetch('/api/auth/logout',{method:'POST',headers:authHdr()})}catch(e){}try{localStorage.removeItem('kc_session');localStorage.removeItem('kc_owner')}catch(e){}adMenu(false);redrawAuth()}
+async function authOut(){try{localStorage.removeItem('kc_cache')}catch(e){}try{await fetch('/api/auth/logout',{method:'POST',headers:authHdr()})}catch(e){}try{localStorage.removeItem('kc_session');localStorage.removeItem('kc_owner')}catch(e){}adMenu(false);redrawAuth()}
 function connectHtml(j,msg){if(j&&j.keysEnabled===false)return '<div class="card"><div class="q label" style="font-weight:650">Connect your Kalshi account</div><div class="small" style="margin-top:6px">Real-money trading is not switched on for this server yet.</div></div>';
  return `<div class="card"><div class="q label" style="font-weight:650">Connect your Kalshi account</div><div class="hint">About 2 minutes. This lets KashCow place orders for you, only within the limits you set. You can disconnect any time.</div>
 <div class="hstep" style="margin:10px 0 0;padding:0;border:0;background:none"><div class="hn">1</div><div><p style="margin-top:3px">Open <a href="https://kalshi.com/account/profile" target="_blank" rel="noopener">kalshi.com/account/profile</a>, scroll to <b>API Keys</b> and tap <b>Create New API Key</b>. Name it <b>KashCow</b>.</p></div></div>
@@ -1023,7 +1026,7 @@ async function acctDelete(){const btn=$('delGo'),er=$('delErr'),password=$('delP
  btn.disabled=false;btn.textContent='Delete my account'}
 let realTimer=null,realCfgDirty=false;
 const money=n=>n==null?'–':(n<0?'-':'')+'$'+Math.abs(n).toFixed(2);
-async function realApi(path,body){const r=await fetch('/api/live'+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...authHdr()},body:body===undefined?undefined:JSON.stringify(body)});let j={};try{j=await r.json()}catch(e){}return {ok:r.ok,status:r.status,j}}
+async function realApi(path,body){const r=await ((path===''&&body===undefined)?pfetch('live','/api/live',{headers:{'Content-Type':'application/json',...authHdr()}}):fetch('/api/live'+path,{method:body===undefined?'GET':'POST',headers:{'Content-Type':'application/json',...authHdr()},body:body===undefined?undefined:JSON.stringify(body)}));let j={};try{j=await r.json()}catch(e){}return {ok:r.ok,status:r.status,j}}
 const LVC={BTC:'Bitcoin',ETH:'Ethereum',SOL:'Solana',XRP:'XRP',DOGE:'Dogecoin'};
 function lvName(t){const m=String(t).match(/^KX([A-Z]+?)(?:15M|D)?-/);return m?(LVC[m[1]]||m[1])+' · 15 min':t}
 function lvFeed(j){const o=(j.openTrades||[]).filter(x=>x.close>Date.now());if(!j.armed||!o.length)return'';
@@ -1157,7 +1160,7 @@ function rpCopy(btn){if(!RP)return;const t='KASHROCKET REPORT\n\nTOTALS BY BOT\n
 // ---- agreement shown every time the app opens, plus Terms / Privacy viewer ----
 function agreeGo(){const b=$('agreeBtn');if(b&&b.disabled)return;const a=$('agree');if(a)a.remove()}
 (function(){const skip=()=>{const a=$('agree');if(a)a.remove()};let own=false,ss=true;try{own=localStorage.getItem('kc_owner')==='1';ss=(JSON.parse(localStorage.getItem('kalshcow')||'{}').skipStart!==false)}catch(e){}if(own&&ss)skip();
- if(kcTok())fetch('/api/auth/me',{headers:authHdr()}).then(r=>r.ok?r.json():null).then(m=>{try{if(m&&m.owner){localStorage.setItem('kc_owner','1');if(ss)skip()}else localStorage.removeItem('kc_owner')}catch(e){}}).catch(()=>{});
+ if(kcTok())pfetch('me','/api/auth/me',{headers:authHdr()}).then(r=>r.ok?r.json():null).then(m=>{try{if(m&&m.owner){localStorage.setItem('kc_owner','1');if(ss)skip()}else localStorage.removeItem('kc_owner')}catch(e){}}).catch(()=>{});
  })();
 async function openLegal(w){$('lgsheet').classList.add('on');document.body.style.overflow='hidden';$('lgT').classList.toggle('on',w==='terms');$('lgP').classList.toggle('on',w==='privacy');$('lgTitle').innerHTML=w==='terms'?'Terms of Use <span class="te">⚖️</span>':'Privacy Policy <span class="te">🔒</span>';$('lgBody').textContent='Loading…';$('lgsheet').scrollTop=0;
  try{$('lgBody').innerHTML=await (await fetch('/'+w+'?bare=1')).text()}catch(e){$('lgBody').textContent='Could not load. Check your connection.'}}
@@ -1171,7 +1174,7 @@ const AD={users:[],t:null,edit:null,del:null};
 const adM=n=>(n<0?'-':'')+'$'+Math.abs(n).toFixed(2);
 function openAdmin(){$('adsheet').classList.add('on');document.body.style.overflow='hidden';adLoad();clearInterval(AD.t);AD.t=setInterval(()=>{if($('adsheet').classList.contains('on')&&!AD.edit)adLoad();else clearInterval(AD.t)},15000)}
 function closeAdmin(){$('adsheet').classList.remove('on');document.body.style.overflow='';clearInterval(AD.t)}
-async function adLoad(){try{const r=await fetch('/api/admin/users',{headers:authHdr()}),j=await r.json();if(!r.ok){$('adList').innerHTML='<div class="card">'+esc(j.error||'Could not load.')+'</div>';return}AD.users=j.users;AD.pr=j.protect||null;adDraw();adTstDraw()}catch(e){$('adList').innerHTML='<div class="card">Could not load users.</div>'}}
+async function adLoad(){try{const r=await pfetch('adm','/api/admin/users',{headers:authHdr()}),j=await r.json();if(!r.ok){$('adList').innerHTML='<div class="card">'+esc(j.error||'Could not load.')+'</div>';return}AD.users=j.users;AD.pr=j.protect||null;adDraw();adTstDraw()}catch(e){$('adList').innerHTML='<div class="card">Could not load users.</div>'}}
 function adDraw(){const k=$('adSort').value,u=AD.users.slice(),lab=x=>(x.nick||x.email).toLowerCase();
  u.sort((a,b)=>k==='nick'?lab(a).localeCompare(lab(b)):k==='pnl'?b.pnl-a.pnl:k==='bal'?(b.balance||0)-(a.balance||0):k==='sub'?(AD_SUB[a.subKey][2]-AD_SUB[b.subKey][2])||a.email.localeCompare(b.email):k==='online'?(AD_ST[a.status][2]-AD_ST[b.status][2])||a.email.localeCompare(b.email):a.email.localeCompare(b.email));
  const on=u.filter(x=>x.status==='online').length,tp=u.reduce((a,x)=>a+x.pnl,0),tw=u.reduce((a,x)=>a+x.wins,0),tl=u.reduce((a,x)=>a+x.losses,0),tt=u.reduce((a,x)=>a+x.trades,0);
@@ -1209,12 +1212,14 @@ function balPer(k){CFG.balPer=k;saveCfg();balDraw(balJ)}
 let LPN=null;const LFS=new Set();let LFI=false;
 function liveNotify(j){const p=j&&j.connected&&j.pnl;if(!p){return}const cur={w:p.wins||0,l:p.losses||0,a:p.all||0};if(LPN){const dw=cur.w-LPN.w,dl=cur.l-LPN.l,da=cur.a-LPN.a,m=v=>'$'+Math.abs(v).toFixed(2);if(dw>0&&dl<=0&&ntOn('nWin'))notify('w','Live trade won','+'+m(da)+' real money'+(dw>1?' ('+dw+' trades)':''));else if(dl>0&&dw<=0&&ntOn('nLoss'))notify('l','Live trade lost','−'+m(da)+' real money'+(dl>1?' ('+dl+' trades)':''));else if(dw>0&&dl>0&&ntOn('nWin'))notify(da>=0?'w':'l','Live trades settled',(da>=0?'+':'−')+m(da)+' real money ('+(dw+dl)+' trades)')}LPN=cur}
 function liveFills(j){if(!j||!j.connected||!Array.isArray(j.fills))return;const nw=j.fills.filter(f=>!LFS.has(f.t+'|'+f.ticker));j.fills.forEach(f=>LFS.add(f.t+'|'+f.ticker));if(!LFI){LFI=true;return}if(nw.length&&ntOn('nEnter')){const f=nw[0],n=nw.reduce((a,x)=>a+x.filled,0);notify('e','Live order filled',String(f.side).toUpperCase()+' · '+n+' contract'+(n===1?'':'s')+' · real money')}}
-function balDraw(j){balJ=j;try{liveNotify(j);liveFills(j)}catch(e){}try{obDraw()}catch(e){}S.liveBot=j&&j.botId||null;S.liveBots=(j&&j.botIds)||[];{adMenu(!!(j&&j.owner));adSetDraw()}{const pt=$('plTiles');if(pt){const n=document.createElement('div');n.innerHTML=plTiles();if(n.firstElementChild)pt.replaceWith(n.firstElementChild)}}const t=$('balTxt'),g=$('balPg');if(!t||!g)return;const c=j&&j.connected,k=BP.some(x=>x[0]===CFG.balPer)?CFG.balPer:'day';
+let _cS=0;function cacheSave(k,v){try{const t=kcTok();if(!t||(k==='bots'&&Date.now()-_cS<15000))return;if(k==='bots')_cS=Date.now();const c=JSON.parse(localStorage.getItem('kc_cache')||'{}');if(c.t!==t.slice(0,12)){for(const x of ['bots','bal'])delete c[x];c.t=t.slice(0,12)}c[k]=v;localStorage.setItem('kc_cache',JSON.stringify(c))}catch(e){}}
+function cacheRestore(){try{const t=kcTok();if(!t)return;const c=JSON.parse(localStorage.getItem('kc_cache')||'{}');if(c.t!==t.slice(0,12))return;if(c.bots&&!S.bots){S.bots=c.bots;S.bot=c.bots.custom;roSet()}if(c.bal)balDraw({...c.bal,_c:1})}catch(e){}}
+function balDraw(j){balJ=j;if(j&&!j._c&&j.connected)cacheSave('bal',j);try{if(!j||!j._c){liveNotify(j);liveFills(j)}}catch(e){}try{obDraw()}catch(e){}S.liveBot=j&&j.botId||null;S.liveBots=(j&&j.botIds)||[];{adMenu(!!(j&&j.owner));adSetDraw()}{const pt=$('plTiles');if(pt){const n=document.createElement('div');n.innerHTML=plTiles();if(n.firstElementChild)pt.replaceWith(n.firstElementChild)}}const t=$('balTxt'),g=$('balPg');if(!t||!g)return;const c=j&&j.connected,k=BP.some(x=>x[0]===CFG.balPer)?CFG.balPer:'day';
  t.textContent='$'+((c&&j.balance>=0)?(+j.balance).toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2}):'0');
  const v=c&&j.pnl?j.pnl[k]:null,txt=!c?'$0':v==null?'–':v===0?'$0':bsg(v),cl=!c||v==null||v===0?'z':v>0?'up':'dn';
  const st=j&&j.live?(j.inTrade?'<span style="color:#ff9500;font-weight:700">In a trade</span>':'<span style="color:#d4a800;font-weight:700">Looking for Entry</span>'):j&&j.paper?'<span style="color:var(--b);font-weight:700">Paper Trading</span>':'';g.innerHTML=`<div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px"><div class="pv ${cl}" style="margin:0">${txt}</div>${st}</div>`;const sl=$('balSel');if(sl){if(!sl.options.length)sl.innerHTML=BP.map(([q,l])=>`<option value="${q}">${l}</option>`).join('');if(sl.value!==k)sl.value=k}}
 let balT=0;async function balPoll(){clearTimeout(balT);try{if(!document.hidden){const r=await pfetch('bal','/api/me/balance',{headers:authHdr()});balDraw(r.ok?await r.json():null)}}catch(e){}balT=setTimeout(balPoll,20000)}
-brand();balDraw(null);balPoll();
+brand();balDraw(null);cacheRestore();balPoll();
 
 // ---- notifications: market entered / trade won / trade lost ----
 const NT=[['nEnter','Market entered'],['nWin','Trade won'],['nLoss','Trade lost']];
@@ -1267,7 +1272,7 @@ function calDay(by){const k=CAL.sel,L=(by||{})[k]||[],el=$('calDay');if(!k){el.i
 
 // ---- no trading on high-impact news days ----
 const NB={on:false,scope:'us',signed:false,reason:null,blockedNow:false};
-async function nbLoad(){try{const r=await fetch('/api/me/newsblock',{headers:authHdr()});if(r.ok){const j=await r.json();Object.assign(NB,{on:j.on,scope:j.scope,signed:true,reason:j.reason,blockedNow:j.blockedNow,owner:j.owner,paid:j.paid});CFG.nsScope=j.scope;saveCfg()}else NB.signed=false}catch(e){}nbDraw();if(CAL.ym)calDraw()}
+async function nbLoad(){try{const r=await pfetch('nb','/api/me/newsblock',{headers:authHdr()});if(r.ok){const j=await r.json();Object.assign(NB,{on:j.on,scope:j.scope,signed:true,reason:j.reason,blockedNow:j.blockedNow,owner:j.owner,paid:j.paid});CFG.nsScope=j.scope;saveCfg()}else NB.signed=false}catch(e){}nbDraw();if(CAL.ym)calDraw()}
 async function nbSet(v){if(!NB.signed||!NB.paid){nbDraw();return}try{const r=await fetch('/api/me/newsblock',{method:'POST',headers:{'Content-Type':'application/json',...authHdr()},body:JSON.stringify({on:'on' in v?v.on:NB.on,scope:v.scope||NB.scope})});if(r.ok){const j=await r.json();Object.assign(NB,{on:j.on,scope:j.scope,reason:j.reason,blockedNow:j.blockedNow,owner:j.owner});CFG.nsScope=j.scope;saveCfg()}}catch(e){}nbDraw();if(CAL.ym)calDraw()}
 function nbDraw(){const sw=$('nbSw');if(!sw)return;sw.classList.toggle('on',!!NB.on);sw.setAttribute('aria-checked',!!NB.on);const lock=!NB.signed||!NB.paid;sw.disabled=lock;$('nbCard').style.opacity=lock?'.6':'';
  $('nbScope').innerHTML=[['us','US news only'],['all','Any country']].map(([k,l])=>`<span class="chip ${NB.scope===k?'on':''}" onclick="nbSet({scope:'${k}'})">${l}</span>`).join('');
@@ -1356,7 +1361,7 @@ function chLine(cv,pts,o){ // pts: [[t,v],...]; o: {from,to,target,fmt,min,max,f
  if(o.fill!==false){x.lineTo(X(Math.min(v[v.length-1][0],o.to)),T+ph);x.lineTo(X(Math.min(v[0][0],o.to)),T+ph);x.closePath();const gr=x.createLinearGradient(0,T,0,T+ph);gr.addColorStop(0,c+'55');gr.addColorStop(1,c+'00');x.fillStyle=gr;x.fill()}
  const lp=v[v.length-1];x.beginPath();x.arc(X(Math.min(lp[0],o.to)),Y(lp[1]),3.5,0,7);x.fillStyle=c;x.fill()}
 function chCard(c){return `<button class="card chc" onclick="openChart('${c}')" aria-label="${CHN[c][0]} market"><div class="r1"><span class="nm">${CHN[c][1]} ${c} 15 min</span><span class="small" id="chcl_${c}">–</span></div><div class="r1" style="margin-top:2px"><span class="px" id="chpx_${c}">–</span><span class="small" id="chdl_${c}"></span></div><div class="s2"><span id="chtg_${c}">target –</span><span id="chst_${c}"></span></div><canvas id="chsp_${c}"></canvas><div class="yn"><span class="y" id="chy_${c}">YES –</span><span class="n" id="chn_${c}">NO –</span></div></button>`}
-async function chListLoad(){try{const j=await (await fetch('/api/charts')).json();CH.off=j.now-Date.now();CH.list=j;chListDraw()}catch(e){}}
+async function chListLoad(){try{const j=await (await pfetch('charts','/api/charts')).json();CH.off=j.now-Date.now();CH.list=j;chListDraw()}catch(e){}}
 function chListDraw(){const j=CH.list;if(!j)return;const el=$('chList');if(!el.firstChild)el.innerHTML=['BTC','ETH','SOL'].map(chCard).join('');
  for(const c of ['BTC','ETH','SOL']){const d=j.coins[c],m=d.market,t=chLeft(d),$$=id=>$(id+'_'+c);
   $$('chpx').textContent=chPx(d.spot);$$('chcl').textContent=m?(m.settling?'settling':chClock(t)+' left'):'No open market';
@@ -1439,11 +1444,11 @@ function cmToast(m){const t=$('toasts');if(!t)return;const d=document.createElem
 const CM={room:null,after:0,msgs:[],me:'',prof:null,t:null,busy:false};
 const cmBl=()=>{try{return JSON.parse(localStorage.getItem('kc_blocked')||'[]')}catch(e){return[]}};
 const cmMember=t=>{if(!t)return'';const d=Math.floor((Date.now()-t)/864e5);if(d<1)return'New member';if(d<30)return'Member '+d+' day'+(d===1?'':'s');const m=Math.floor(d/30);if(m<12)return'Member '+m+' mo';const y=Math.floor(d/365);return'Member '+y+' yr'+(y===1?'':'s')};
-async function cmApi(path,body){try{const r=await fetch('/api/chat/'+path,{method:body?'POST':'GET',headers:{...authHdr(),'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined});return{ok:r.ok,j:await r.json().catch(()=>({}))}}catch(e){return{ok:false,j:{error:'No connection.'}}}}
+async function cmApi(path,body){try{const r=await ((path==='rooms'&&!body)?pfetch('chat','/api/chat/rooms',{headers:{...authHdr(),'Content-Type':'application/json'}}):fetch('/api/chat/'+path,{method:body?'POST':'GET',headers:{...authHdr(),'Content-Type':'application/json'},body:body?JSON.stringify(body):undefined}));return{ok:r.ok,j:await r.json().catch(()=>({}))}}catch(e){return{ok:false,j:{error:'No connection.'}}}}
 let LB={per:'week'};
 async function openLb(){if(!kcTok()){cmToast('Sign in to see the Leaderboard.');return}$('lbsheet').classList.add('on');document.body.style.overflow='hidden';$('lbsheet').scrollTop=0;$('lbBody').innerHTML='<div class="hint">Loading…</div>';await lbLoad()}
 function closeLb(){$('lbsheet').classList.remove('on');document.body.style.overflow=''}
-async function lbLoad(){let j=null;try{const r=await fetch('/api/leaderboard',{headers:authHdr()});j=r.ok?await r.json():null}catch(e){}LB.j=j;lbDraw()}
+async function lbLoad(){let j=null;try{const r=await pfetch('lb','/api/leaderboard',{headers:authHdr()});j=r.ok?await r.json():null}catch(e){}LB.j=j;lbDraw()}
 function lbDraw(){const el=$('lbBody'),j=LB.j;if(!el)return;if(!j){el.innerHTML='<div class="card"><div class="hint">Could not load the Leaderboard. Try again in a moment.</div></div>';return}
  const k=LB.per,rows=[...j.rows].sort((a,b)=>(b[k]||0)-(a[k]||0)),me=j.me||{},medal=i=>i===0?'🥇':i===1?'🥈':i===2?'🥉':(i+1)+'.';
  const per=[['week','7 days'],['month','30 days'],['all','All time']].map(([q,l])=>`<span class="chip ${k===q?'on':''}" onclick="LB.per='${q}';lbDraw()">${l}</span>`).join('');
@@ -1475,4 +1480,4 @@ async function cmDel(id){const r=await cmApi('delete',{room:CM.room,id});if(r.ok
 function outlineApply(){const v=CFG.outline==null?50:Math.max(0,Math.min(100,+CFG.outline)),f=x=>Math.round(v<50?x*(v/50):x+(255-x)*((v-50)/50));document.querySelectorAll('#drawer .mi[data-oc]').forEach(e=>{e.style.setProperty('--oc',e.dataset.oc.split(',').map(x=>f(+x)).join(','))});const pv=$('olPrev');if(pv)pv.style.setProperty('--oc','255,59,48'.split(',').map(x=>f(+x)).join(','));const sl=$('olSl');if(sl){sl.value=v;$('olVal').textContent=v+'%'}}
 
 function sKeep(){document.querySelectorAll('details[data-sk]').forEach(d=>{d.open=rOpen(d.dataset.sk);d.addEventListener('toggle',()=>rOpenSet(d.dataset.sk,d.open))})}
-</script></body></html>
+</script><script>if('serviceWorker' in navigator)addEventListener('load',()=>{navigator.serviceWorker.register('/sw.js').catch(()=>{})})</script></body></html>
