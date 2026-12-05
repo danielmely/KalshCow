@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Tarpon Apps LLC</title>
+<meta name="description" content="Tarpon Apps LLC builds practical apps for tradespeople and everyday users, including KashCow, CodeStamp, CartridgePro and Cloud Reader.">
+<style>
+:root{--bg:#0b1b2b;--card:#112a40;--bd:#1f4160;--tx:#eaf3fb;--mut:#9bb4c9;--ac:#2ec4b6;--ac2:#ffbf47}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+a{color:var(--ac)}
+.w{max-width:880px;margin:0 auto;padding:0 20px}
+header{padding:calc(env(safe-area-inset-top) + 18px) 0 8px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;letter-spacing:.2px}
+.dot{width:34px;height:34px;border-radius:10px;background:linear-gradient(135deg,var(--ac),#1b7f9e);display:grid;place-items:center;font-size:19px}
+.hero{padding:42px 0 26px}
+h1{font-size:clamp(30px,6vw,46px);line-height:1.1;margin:0 0 14px}
+.hero p{color:var(--mut);font-size:18px;max-width:640px;margin:0}
+h2{font-size:22px;margin:38px 0 14px}
+.grid{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(250px,1fr))}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:18px;display:flex;flex-direction:column}
+.card h3{margin:0 0 6px;font-size:19px}
+.card p{margin:0 0 14px;color:var(--mut);font-size:15px;flex:1}
+.btn{display:inline-block;text-align:center;background:var(--ac);color:#06222a;font-weight:700;text-decoration:none;padding:11px 16px;border-radius:12px}
+.tag{font-size:12px;color:var(--ac2);font-weight:700;text-transform:uppercase;letter-spacing:.6px;margin-bottom:6px}
+.box{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:18px;color:var(--mut);font-size:15px}
+.box b{color:var(--tx)}
+footer{margin:44px 0 0;padding:22px 0 calc(env(safe-area-inset-bottom) + 26px);border-top:1px solid var(--bd);color:var(--mut);font-size:14px}
+footer a{margin-right:14px}
+</style>
+</head>
+<body>
+<div class="w">
+<header><div class="brand"><span class="dot">🐟</span>Tarpon Apps LLC</div></header>
+
+<section class="hero">
+<h1>Practical apps, built by people who work for a living.</h1>
+<p>Tarpon Apps LLC is an independent app studio based in Florida. We make focused tools for tradespeople and everyday users, built and supported by a small team.</p>
+</section>
+
+<h2>Our apps</h2>
+<div class="grid">
+<div class="card"><div class="tag">Trading tools</div><h3>KashCow</h3><p>Automated tools for Kalshi 15-minute crypto markets: paper-trading bots, back-testing, and an optional live bot you control. Subscription: $4.99 per month, cancel any time.</p><a class="btn" href="https://kashsniper-beta.up.railway.app/">Open KashCow</a></div>
+<div class="card"><div class="tag">Plumbing</div><h3>CodeStamp</h3><p>State plumbing codes in your pocket: pipe materials, water heater and pressure references, a bilingual glossary, a unit converter and a winterization checklist.</p><a class="btn" href="https://codestamp-production.up.railway.app">Open CodeStamp</a></div>
+<div class="card"><div class="tag">Plumbing</div><h3>CartridgePro</h3><p>Identify a shower cartridge from a photo, browse brands, diagnose problems and find the right replacement.</p><a class="btn" href="https://plumbbuddy-server-production-441a.up.railway.app">Open CartridgePro</a></div>
+<div class="card"><div class="tag">Weather</div><h3>Cloud Reader</h3><p>Photograph the sky to identify the cloud type and get a short, plain-language weather read.</p><a class="btn" href="https://cloud-reader-server-production.up.railway.app">Open Cloud Reader</a></div>
+</div>
+
+<h2>KashCow subscription details</h2>
+<div class="box">
+<p style="margin-top:0"><b>What you get:</b> the KashCow Live subscription unlocks the optional live trading bot, which places orders on your own Kalshi account using an API key you provide. The price is <b>$4.99 per month</b>, billed monthly through Stripe.</p>
+<p><b>Cancel any time</b> from the Live page in the app (Manage subscription). Access continues until the end of the period you paid for. If you were charged in error, contact us and we will review it promptly.</p>
+<p style="margin-bottom:0"><b>Important:</b> KashCow is independent software and is not affiliated with or endorsed by Kalshi. Trading involves risk and you can lose money. Nothing here is financial advice, and past results do not predict future results.</p>
+</div>
+
+<h2>Contact</h2>
+<div class="box">Questions, support or billing help: <a href="mailto:policy_amen.3c@icloud.com">policy_amen.3c@icloud.com</a>. You can also message us from inside KashCow (Menu, Support).</div>
+
+<footer>
+<a href="https://kashsniper-beta.up.railway.app/terms">Terms</a><a href="https://kashsniper-beta.up.railway.app/privacy">Privacy</a>
+<div style="margin-top:10px">&copy; <span id="y">2026</span> Tarpon Apps LLC. All rights reserved.</div>
+</footer>
+</div>
+<script>document.getElementById('y').textContent=new Date().getFullYear()</script>
+</body>
+</html>
