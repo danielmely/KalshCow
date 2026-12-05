@@ -2,7 +2,7 @@
 import fs from "fs";
 import path from "path";
 import crypto from "crypto";
-export const ROOMS = [["na", "North America", "🌎"], ["eu", "Europe", "🌍"], ["as", "Asia", "🌏"]];
+export const ROOMS = [["help", "Help & Questions", "🙋"], ["na", "North America", "🌎"], ["eu", "Europe", "🌍"], ["as", "Asia", "🌏"]];
 const KEEP = 200, MAXLEN = 300;
 const dir = () => process.env.DATA_DIR || "./data";
 const rooms = Object.fromEntries(ROOMS.map((r) => [r[0], []]));
