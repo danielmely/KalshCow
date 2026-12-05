@@ -226,6 +226,11 @@ export function createLive({ api, tell = () => {}, getKeySet, botTickers = null,
     const o = { armed: S.armed, botId: S.botId, botIds: S.botIds, endAfter: !!S.endAfter, stopNote: S.stopNote || null, perBetCap: S.perBetCap, slip: clamp(S.slip, 1, 5, 2), missStats: S.mstat || null, dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, hard: HARD, keySet: !!getKeySet(), orders: S.orders.slice(0, 20), openTrades: S.orders.filter((x) => x.filled > 0 && x.close && x.close > now() - 20000).slice(0, 6).map((x) => ({ ticker: x.ticker, side: x.side, bot: x.bot, filled: x.filled, cost: x.cost, close: x.close })), events: S.events.slice(0, 60), balance: null, openCost: null, todayPnl: null };
     if (o.keySet) try { const { snap, stale } = await cachedSnapshot(); if (stale) o.stale = true; o.balance = snap.balance / 100; o.openCost = snap.open / 100; if (S.day && S.day.key === dayKey(now())) o.todayPnl = (snap.equity - S.day.equity0) / 100; } catch (e) { o.error = String(e.message || e).slice(0, 140); }
     if (o.keySet && !o.error) { try { const p = await pnl(); if (p && Number.isFinite(p.day)) o.todayPnl = p.day; } catch {} } // Today = what settled today, the same number the menu shows
+    if (o.keySet && !o.error && rowsCache) { // the five most recent bets that finished today (US Eastern day), newest first
+      const D = 86400000, n0 = now(), d0 = Math.floor((n0 - 5 * 3600000) / D) * D + 5 * 3600000, f = (x) => { const v = Number(x); return Number.isFinite(v) ? v : 0; };
+      o.recent = rowsCache.map((r) => ({ t: Date.parse(r.last_updated_ts || r.settled_time), r })).filter((x) => Number.isFinite(x.t) && x.t >= d0 && f(x.r.market_exposure_dollars) === 0)
+        .sort((a, b) => b.t - a.t).slice(0, 5).map(({ t, r }) => ({ t, coin: ((/^KX([A-Z]+?)15M/.exec(String(r.ticker || "")) || [])[1] || "?"), pnl: Math.round((f(r.realized_pnl_dollars) - f(r.fees_paid_dollars)) * 100) / 100 }));
+    }
     return o;
   }
   let pnlCache = null; // {t, v}: settled-market results for the whole account, cached so the menu can poll without hammering Kalshi
