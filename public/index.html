@@ -1060,6 +1060,7 @@ function lvTick(){document.querySelectorAll('.lvt').forEach(e=>{const s=Math.max
 setInterval(lvTick,1000);
 async function drawReal(msg,force){const el=$('real');if(!el)return;const a=document.activeElement;if(!force&&!msg&&((a&&(a.tagName==='INPUT'||a.tagName==='SELECT'||a.tagName==='TEXTAREA'))||$('kPem')||$('auPw_r')))return;
  const {ok,status,j}=await realApi('');
+ {const b=document.activeElement;if(!force&&!msg&&((b&&(b.tagName==='INPUT'||b.tagName==='SELECT'||b.tagName==='TEXTAREA'))||($('rConf')&&$('rConf').value)))return} // the answer can arrive after you tapped a box; never rebuild the page under your keyboard
  if(status===401){el.innerHTML=authHtml(msg);return}
  if(!ok){el.innerHTML='<div class="card"><div class="small">Could not load.</div></div>';return}
  updStamp('updR');
