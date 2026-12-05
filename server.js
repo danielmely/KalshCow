@@ -854,7 +854,7 @@ async function lbRows() {
   if (!lbCache.busy) lbCache.busy = (async () => {
     const rows = [];
     for (const m of users.lbUsers().slice(0, 60)) {
-      try { const p = await liveFor(m.uid).pnl(300000); if (p) rows.push({ name: m.name, week: p.week, month: p.month, all: p.all, n: p.n, winRate: p.n ? p.wins / p.n : null }); } catch {}
+      try { const p = await liveFor(m.uid).pnl(300000); if (p) rows.push({ name: m.name, day: p.day, cweek: p.cweek, week: p.week, month: p.month, all: p.all, n: p.n, winRate: p.n ? p.wins / p.n : null }); } catch {}
     }
     lbCache = { t: Date.now(), rows, busy: null };
   })().catch(() => { lbCache.busy = null; });

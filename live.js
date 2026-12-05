@@ -12,7 +12,8 @@ const fresh = () => ({ v: 1, armed: false, botId: null, botIds: [], perBetCap: 2
 // Periods run to now, in US Eastern (standard-time) days: Day = today, 7D/30D/Year = rolling windows.
 export function sumPnl(positions, nowMs) {
   const D = 86400000, start = Math.floor((nowMs - 5 * 3600000) / D) * D + 5 * 3600000; // today 00:00 Eastern
-  const out = { day: 0, week: 0, month: 0, year: 0, all: 0, n: 0, wins: 0, losses: 0 };
+  const wd = (Math.floor((nowMs - 5 * 3600000) / D) + 4) % 7, wkStart = start - ((wd + 6) % 7) * D; // this Monday 00:00 Eastern: the calendar week resets each Monday
+  const out = { day: 0, cweek: 0, week: 0, month: 0, year: 0, all: 0, n: 0, wins: 0, losses: 0 };
   const num = (x) => { const n = Number(x); return Number.isFinite(n) ? n : 0; };
   for (const r of positions) {
     const t = Date.parse(r.last_updated_ts || r.settled_time); if (!Number.isFinite(t)) continue;
@@ -22,8 +23,9 @@ export function sumPnl(positions, nowMs) {
     if (t >= start - 29 * D) out.month += p;
     if (t >= start - 6 * D) out.week += p;
     if (t >= start) out.day += p;
+    if (t >= wkStart) out.cweek += p;
   }
-  for (const k of ["day", "week", "month", "year", "all"]) out[k] = Math.round(out[k] * 100) / 100;
+  for (const k of ["day", "cweek", "week", "month", "year", "all"]) out[k] = Math.round(out[k] * 100) / 100;
   return out;
 }
 export function loadLive(file = FILE()) { try { return { ...fresh(), ...JSON.parse(fs.readFileSync(file, "utf8")) }; } catch { return fresh(); } }
