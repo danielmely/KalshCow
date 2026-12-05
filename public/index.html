@@ -86,7 +86,6 @@ table.ses{width:100%;border-collapse:collapse;margin-top:8px;font-size:14px}tabl
 .kchart{position:relative;margin-top:6px}.cv.k1{touch-action:pan-y;margin-top:4px;cursor:crosshair}.kpnl{position:absolute;left:2px;bottom:12px;font-weight:800;font-size:16px;pointer-events:none}
 .kfoot{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:6px}.kpast{display:flex;align-items:center;gap:8px;border:1.5px solid var(--bd);border-radius:999px;padding:8px 14px;font-weight:700;font-size:15px}.kpast i{font-style:normal;margin-right:5px;font-size:15px}.kpast i:last-child{margin-right:0}.pa.up{color:var(--g)}.pa.dn{color:var(--r)}
 .ktabs{display:flex;gap:2px}.kt{border:0;background:transparent;color:var(--mut);font:inherit;font-size:13px;font-weight:800;letter-spacing:1.4px;padding:0 8px;min-height:44px;cursor:pointer}.kt.on{color:var(--tx)}
-.tvbox{height:300px;border-radius:12px;overflow:hidden;position:relative;margin-top:4px;background:var(--card)}.tvbox .tvfail{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;text-align:center;padding:20px;z-index:0}.tvbox .tradingview-widget-container{position:relative;z-index:1}.ktabs[hidden]{display:none}
 .pacebox{margin-top:10px;padding:10px 12px;border-radius:12px;background:var(--soft);font-size:13.5px;line-height:1.45}
 .cmprow{display:flex;align-items:center;gap:8px;margin:4px 0;font-size:13.5px;flex-wrap:wrap}.cmprow i{width:12px;height:4px;border-radius:2px;flex:none}
 .cmpgo{margin-top:10px}.pbar{height:6px;border-radius:3px;background:var(--soft);overflow:hidden;margin-bottom:8px}.pbar i{display:block;height:100%;width:0;background:#f0932b;transition:width .4s linear}
@@ -341,7 +340,6 @@ window.__pre={};window.pfetch=function(k,u,o){var p=window.__pre[k];if(p){window
 <div class="card" data-g="s"><div class="q label" style="font-weight:650">Language</div><select id="langSel" onchange="CFG.lang=this.value;saveCfg();setLang(this.value)" aria-label="Language" style="width:100%;min-height:44px;margin-top:8px"></select></div>
 <div class="card" data-g="s"><div class="q label" style="font-weight:650">Appearance</div><div class="nrow"><span>Light mode</span><button type="button" class="sw" id="segTheme" role="switch" aria-checked="false" aria-label="Light mode" onclick="CFG.theme=isDark()?'light':'dark';saveCfg();applyTheme();segs()"></button></div></div>
 <details class="card tcol" data-g="s" id="tgCard" data-sk="sTg"><summary><span>Alerts</span></summary><div class="hint">Pop-ups while KashCow is open:</div><div id="ntRows"></div><div class="lab" style="margin-top:10px"><span class="small">Alert me for</span></div><div class="seg" id="ntScope" style="grid-template-columns:1fr 1fr"></div><div id="tgWrap" style="display:none;margin-top:16px"><div class="q label" style="font-weight:650">Telegram ✈️</div><div class="hint">Get a message on your phone when the real bot buys, when a trade ends, and if it stops. Works even when KashCow is closed.</div><div id="tgBody" style="margin-top:8px"></div></div></details>
-<div class="card" data-g="s"><div class="q label" style="font-weight:650">Price chart</div><div class="seg" id="segChart" style="grid-template-columns:repeat(2,1fr)"></div><div class="hint">TradingView loads its own live chart from tradingview.com (Coinbase BTC/USD, 1-minute). It does not draw the target line, so the target and distance stay in the numbers above it.</div></div>
 <div class="card" data-g="s" style="display:none" hidden><div class="q label" style="font-weight:650">Defaults</div><div class="hint">Used when the app opens.</div>
 <div class="lab" style="margin-top:10px"><span class="small">Account Balance</span></div><div class="money"><span>$</span><input id="defMoney" type="number" inputmode="decimal" min="1" aria-label="Default amount"></div>
 <div class="lab" style="margin-top:10px"><span class="small">Quick amounts (the four buttons)</span></div><div class="grid4" id="defChips"></div>
@@ -441,14 +439,13 @@ function drawLive(){ // builds the card when the market changes and refreshes th
  <div class="kstats"><div><div class="kl" id="lvTL">target</div><div class="kbig" id="lvTarget">…</div></div><div class="kdiv"></div>
  <div><div class="kl"><span>Now</span><button class="info" id="lvInfo" aria-label="About this price">ⓘ</button><span id="lvDelta"></span></div><div class="kbig" id="lvSpot">…</div></div></div>
  <div class="ktip" id="lvTip" hidden></div>
- <div class="kchart">${CFG.chart==='tv'?tvHtml():'<canvas id="cv1" class="cv k1" style="height:270px"></canvas>'}<span id="lvPnl" class="kpnl"></span></div>
- <div class="kfoot"><div class="kpast"><span>Past</span><span id="lvPast"></span></div><div class="ktabs" ${CFG.chart==='tv'?'hidden':''}>${['LIVE','5M','15M','1H'].map(v=>`<button class="kt ${S.view===v?'on':''}" data-v="${v}">${v}</button>`).join('')}</div></div>
+ <div class="kchart"><canvas id="cv1" class="cv k1" style="height:270px"></canvas><span id="lvPnl" class="kpnl"></span></div>
+ <div class="kfoot"><div class="kpast"><span>Past</span><span id="lvPast"></span></div><div class="ktabs">${['LIVE','5M','15M','1H'].map(v=>`<button class="kt ${S.view===v?'on':''}" data-v="${v}">${v}</button>`).join('')}</div></div>
  <div class="prices"><span class="buy yes" id="lvYes"></span><span class="buy no" id="lvNo"></span><span class="small" id="lvFair"></span></div><div id="lvAvg"></div>
  <details class="ydet" id="cmpDet"><summary>Feed speed test (Coinbase vs Kalshi index)</summary><div id="cmp" class="small">Loading…</div><canvas id="cv3" class="cv" style="height:120px"></canvas><div class="cmpgo"><div class="pbar"><i id="cmpBar"></i></div><button class="btn" id="cmpBtn" disabled onclick="openResults()">Collecting… 0 / 30 s</button></div></details>
  <details class="ydet"><summary>YES price chart</summary><canvas id="cv2" class="cv" style="height:84px"></canvas></details>
  <div class="hint">Settles on the average Bitcoin price over the final 60 seconds. ${esc(m.ticker)}</div></div>`;
   if(S.openDet)document.querySelectorAll('#live details').forEach((d,i)=>{if(S.openDet[i])d.open=true});S.openDet=null;
-  if(CFG.chart==='tv')tvMount();
   $('cmpDet').addEventListener('toggle',()=>{if($('cmpDet').open){S.cmpT0=Date.now();cmpPoll()}else clearTimeout(cmpTimer)});
   const cv=$('cv1');if(cv){const mv=e=>{const r=cv.getBoundingClientRect();S.scrub=Math.max(0,Math.min(r.width-70,e.clientX-r.left))};
   cv.addEventListener('pointerdown',e=>{mv(e);try{cv.setPointerCapture(e.pointerId)}catch(_){}});cv.addEventListener('pointermove',e=>{if(S.scrub!=null)mv(e)});
@@ -984,15 +981,11 @@ function acctSync(){const a=S.acct;if(CFG.balSync&&a&&a.on&&a.balance>=1&&Math.a
 async function acctPoll(){try{S.acct=await (await pfetch('acct','/api/account')).json();acctSync();acctDraw(S.acct)}catch(e){}setTimeout(acctPoll,15000)}
 function toggleBot(){CFG.botOpen=!CFG.botOpen;saveCfg();drawBot()}
 
-function applyTheme(){const d=isDark();if(CFG.chart==='tv'&&S.built){S.built=null;setTimeout(()=>drawLive(),0)}document.documentElement.dataset.theme=d?'dark':'light';colors();document.querySelector('meta[name=theme-color]').setAttribute('content',d?'#0f1113':'#fafaf7');drawLive();if(S.lastOut)draw(S.lastOut)}
-function setChart(k){CFG.chart=k;saveCfg();segs();S.built=null;if(typeof drawLive==='function')drawLive()}
-function tvHtml(){return '<div class="tvbox" id="tvbox"><div class="tradingview-widget-container" style="height:100%;width:100%"><div class="tradingview-widget-container__widget" style="height:100%;width:100%"></div></div></div>'}
-function tvMount(){const b=$('tvbox');if(!b)return;const c=b.firstChild,s=document.createElement('script');s.src='https://s3.tradingview.com/external-embedding/embed-widget-advanced-chart.js';s.async=true;s.text=JSON.stringify({autosize:true,symbol:'COINBASE:BTCUSD',interval:'1',timezone:'America/New_York',theme:isDark()?'dark':'light',style:'3',locale:'en',backgroundColor:isDark()?'#0b0d10':'#ffffff',hide_top_toolbar:true,hide_side_toolbar:true,hide_legend:true,allow_symbol_change:false,save_image:false,calendar:false,support_host:'https://www.tradingview.com'});c.appendChild(s);const f=document.createElement('div');f.className='small tvfail';f.textContent='Waiting for TradingView… if nothing appears, your network or an ad blocker may be blocking tradingview.com. Switch back in Settings.';b.appendChild(f)}
+function applyTheme(){const d=isDark();document.documentElement.dataset.theme=d?'dark':'light';colors();document.querySelector('meta[name=theme-color]').setAttribute('content',d?'#0f1113':'#fafaf7');drawLive();if(S.lastOut)draw(S.lastOut)}
 function toggleTheme(){CFG.theme=isDark()?'light':'dark';saveCfg();applyTheme();segs()}
 function chipInputs(){$('defChips').innerHTML=CFG.chips.map((v,i)=>`<input type="number" inputmode="decimal" min="1" value="${v}" aria-label="Quick amount ${i+1}" oninput="setChip(${i},this.value)">`).join('')}
 function setChip(i,v){v=parseFloat(v);if(v>=1){CFG.chips[i]=v;saveCfg();chips()}}
 function segs(){
- $('segChart').innerHTML=[['kalshi','Kalshi style'],['tv','TradingView']].map(([k,l])=>`<span class="chip ${(CFG.chart||'kalshi')===k?'on':''}" onclick="setChart('${k}')">${l}</span>`).join('');
  {const t=$('segTheme');t.setAttribute('aria-checked',String(!isDark()));t.classList.toggle('on',!isDark())};
  $('defTime').innerHTML=TIMES.map(([h,l])=>`<span class="chip ${CFG.min===h?'on':''}" onclick="CFG.min=${h};saveCfg();segs()">${l}</span>`).join('')}
 const kcTok=()=>{try{return localStorage.getItem('kc_session')||''}catch(e){return ''}};
