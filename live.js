@@ -122,11 +122,18 @@ export function createLive({ api, tell = () => {}, getKeySet, botTickers = null,
             const mk = ((await api.get("/markets/" + encodeURIComponent(e.ticker))) || {}).market || {}, nowAsk = cn(e.side === "yes" ? mk.yes_ask_dollars : mk.no_ask_dollars);
             miss.now = nowAsk; miss.why = nowAsk == null ? "no offers at all" : nowAsk > limit ? `price moved up ${nowAsk - miss.saw}¢ (over the ${slip}¢ allowance)` : "price was fine, the offer vanished or was too small";
             const sz = Number(e.side === "yes" ? (mk.yes_ask_size_fp ?? mk.yes_ask_size) : (mk.no_ask_size_fp ?? mk.no_ask_size)); if (Number.isFinite(sz)) miss.size = sz;
-            if (nowAsk != null && nowAsk <= limit && e.close > now() + 10000 && S.armed && !S.endAfter) {
-              const r2 = (await api.post("/portfolio/events/orders", { ...body, client_order_id: (body.client_order_id.slice(0, 62) + "_r") })) || {}, f2 = Number(r2.fill_count) || 0, a2 = Number(r2.average_fill_price);
-              miss.retry = f2 > 0 ? `filled ${f2}` : "no fill";
-              if (f2 > 0) { rec.filled = f2; rec.status = f2 < count ? "partial" : "filled"; rec.cost = Number.isFinite(a2) ? Math.round(f2 * (e.side === "yes" ? a2 : 1 - a2) * 100) : 0; rec.retried = true; }
+            const key = nowAsk == null ? "none" : nowAsk > limit ? "moved" : "vanished"; const ms = (S.mstat ||= { since: now(), total: 0, moved: 0, vanished: 0, none: 0, rescued: 0 }); ms.total++; ms[key]++;
+            let na = nowAsk, nsz = Number.isFinite(sz) ? sz : null; const tries = [];
+            for (let n = 1; n <= 2; n++) { // up to two retries at the fresh price, sized to what is actually offered
+              if (na == null || na > limit || !(e.close > now() + 10000) || !S.armed || S.endAfter) break;
+              const need = count - (rec.filled || 0), cnt = nsz != null && nsz >= 1 ? Math.min(need, Math.floor(nsz)) : need; if (cnt < 1) break;
+              const rN = (await api.post("/portfolio/events/orders", { ...body, count: String(cnt), client_order_id: (body.client_order_id.slice(0, 60) + "_r" + n) })) || {}, fN = Number(rN.fill_count) || 0, aN = Number(rN.average_fill_price);
+              tries.push(fN > 0 ? `filled ${fN}/${cnt}` : "no fill");
+              if (fN > 0) { rec.filled = (rec.filled || 0) + fN; rec.status = rec.filled < count ? "partial" : "filled"; rec.cost = (rec.cost || 0) + (Number.isFinite(aN) ? Math.round(fN * (e.side === "yes" ? aN : 1 - aN) * 100) : 0); rec.retried = true; }
+              if ((rec.filled || 0) >= count) break;
+              if (n < 2) { try { const m2 = ((await api.get("/markets/" + encodeURIComponent(e.ticker))) || {}).market || {}; na = cn(e.side === "yes" ? m2.yes_ask_dollars : m2.no_ask_dollars); const z = Number(e.side === "yes" ? (m2.yes_ask_size_fp ?? m2.yes_ask_size) : (m2.no_ask_size_fp ?? m2.no_ask_size)); nsz = Number.isFinite(z) ? z : null; } catch { break; } }
             }
+            if (tries.length) miss.retry = tries.join(", then "); if (rec.filled > 0) ms.rescued++;
           } catch (er) { miss.err = String(er.message || er).slice(0, 80); }
           rec.miss = miss; if (!rec.filled) { try { tell("miss", `⏭️ Missed ${e.side.toUpperCase()}: ` + (miss.now == null ? "no offers" : miss.now > limit ? `price moved +${miss.now - miss.saw}¢` : "offer too small")); } catch {} }
           ev(`Missed ${e.ticker}: saw ${miss.saw}¢, now ${miss.now ?? "none"}¢, limit ${limit}¢ · ${miss.why || miss.err || "unknown"}${miss.size != null ? ", size " + miss.size : ""}${miss.retry ? " · retry " + miss.retry : ""}.`);
@@ -214,7 +221,7 @@ export function createLive({ api, tell = () => {}, getKeySet, botTickers = null,
     if (snap.open <= 0) disarm("session ended after the open trade finished");
   }
   async function view() {
-    const o = { armed: S.armed, botId: S.botId, botIds: S.botIds, endAfter: !!S.endAfter, stopNote: S.stopNote || null, perBetCap: S.perBetCap, slip: clamp(S.slip, 1, 5, 2), dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, hard: HARD, keySet: !!getKeySet(), orders: S.orders.slice(0, 20), openTrades: S.orders.filter((x) => x.filled > 0 && x.close && x.close > now() - 20000).slice(0, 6).map((x) => ({ ticker: x.ticker, side: x.side, bot: x.bot, filled: x.filled, cost: x.cost, close: x.close })), events: S.events.slice(0, 60), balance: null, openCost: null, todayPnl: null };
+    const o = { armed: S.armed, botId: S.botId, botIds: S.botIds, endAfter: !!S.endAfter, stopNote: S.stopNote || null, perBetCap: S.perBetCap, slip: clamp(S.slip, 1, 5, 2), missStats: S.mstat || null, dailyLossLimit: S.dailyLossLimit, maxOpen: S.maxOpen, hard: HARD, keySet: !!getKeySet(), orders: S.orders.slice(0, 20), openTrades: S.orders.filter((x) => x.filled > 0 && x.close && x.close > now() - 20000).slice(0, 6).map((x) => ({ ticker: x.ticker, side: x.side, bot: x.bot, filled: x.filled, cost: x.cost, close: x.close })), events: S.events.slice(0, 60), balance: null, openCost: null, todayPnl: null };
     if (o.keySet) try { const { snap, stale } = await cachedSnapshot(); if (stale) o.stale = true; o.balance = snap.balance / 100; o.openCost = snap.open / 100; if (S.day && S.day.key === dayKey(now())) o.todayPnl = (snap.equity - S.day.equity0) / 100; } catch (e) { o.error = String(e.message || e).slice(0, 140); }
     if (o.keySet && !o.error) { try { const p = await pnl(); if (p && Number.isFinite(p.day)) o.todayPnl = p.day; } catch {} } // Today = what settled today, the same number the menu shows
     return o;
