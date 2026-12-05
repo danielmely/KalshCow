@@ -1294,7 +1294,7 @@ async function auBan(on){const u=AU.uid;if(!u)return;AU.ban=false;hap('warn');tr
 async function adDoDel(uid){AD.del=null;AU.del=false;const r=await fetch('/api/admin/delete',{method:'POST',headers:{...authHdr(),'Content-Type':'application/json'},body:JSON.stringify({uid})});if(!r.ok){const j=await r.json().catch(()=>({}));alert(j.error||'Could not delete.')}else if(AU.uid===uid)closeAdUser();adLoad()}
 async function adNick(uid){const i=$('adIn'),n=i?i.value:'';AD.edit=null;await fetch('/api/admin/nick',{method:'POST',headers:{...authHdr(),'Content-Type':'application/json'},body:JSON.stringify({uid,nick:n})});adLoad()}
 setInterval(()=>{if(kcTok()&&!document.hidden)fetch('/api/me/ping',{method:'POST',headers:authHdr()}).catch(()=>{})},60000);
-function liveCt(){const e=$('liveCt');if(!e)return;fetch('/api/stats/live',{headers:authHdr()}).then(r=>r.ok?r.json():null).then(j=>{if(j&&Number.isFinite(j.n))e.innerHTML='Live accounts: <b style="color:var(--tx)">'+j.n+'</b>'}).catch(()=>{})}
+function liveCt(){const e=$('liveCt');if(!e)return;fetch('/api/stats/live',{headers:authHdr()}).then(r=>r.ok?r.json():null).then(j=>{if(j&&Number.isFinite(j.n))e.innerHTML='Currently Live: <b style="color:var(--tx)">'+j.n+'</b>'}).catch(()=>{})}
 function openMenu(){balPoll();liveCt();$('drawer').classList.add('on');document.body.style.overflow='hidden'}
 function closeMenu(){$('drawer').classList.remove('on');document.body.style.overflow=''}
 function closeSettings(){$('sheet').classList.remove('on');document.body.style.overflow=''}
