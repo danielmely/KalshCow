@@ -686,8 +686,8 @@ async function speedFor(uid, n = 3, maxAge = 55000) {
   const c = speedCache.get(uid); if (c && Date.now() - c.t < maxAge) return c.v;
   const v = { t: Date.now(), connected: users.hasKalshiKey(uid) }, S = liveFor(uid).state, lo = (S.orders || []).find((o) => o.orderMs != null);
   if (lo) v.lastOrder = { t: lo.t, prepMs: lo.prepMs, orderMs: lo.orderMs, cached: !!lo.cached };
-  if (v.connected) { const key = users.getKalshiKey(uid); const r = key ? await pingKalshi(key, n) : { ms: [], error: "no key" }; if (r.ms.length) { v.rttMs = median(r.ms); v.minMs = Math.min(...r.ms); } if (r.error) v.error = r.error; }
-  speedCache.set(uid, { t: Date.now(), v }); return v;
+  if (v.connected) { const key = users.getKalshiKey(uid); const r = key ? await pingKalshi(key, n) : { ms: [], error: "no key" }; if (r.ms.length) { v.rttMs = median(r.ms); v.minMs = Math.min(...r.ms); } if (r.error && /HTTP 429/.test(r.error)) { v.busy = true; const p = c && c.v; if (p && p.rttMs != null) { v.rttMs = p.rttMs; v.minMs = p.minMs; } } else if (r.error) v.error = r.error; }
+  speedCache.set(uid, { t: Date.now() + (v.busy ? 120000 : 0), v }); return v; // rate-limited: keep the last good reading and look again in ~3 minutes instead of hammering Kalshi
 }
 // Admin alerts: once a minute every connected, active account is checked (the same measurement as the Speed card) and problems are listed for the admin.
 const alertsNow = new Map(), slowStreak = new Map(), keyStreak = new Map();
