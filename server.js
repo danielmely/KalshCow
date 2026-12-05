@@ -783,6 +783,11 @@ async function tgDaily() {
 }
 const tgDailyTimer = () => { const D = 86400000, n = Date.now(), nxt = Math.ceil((n - 5 * 3600000) / D) * D + 5 * 3600000 + 90000; const tm = setTimeout(() => { tgDaily().catch(() => {}); tgDailyTimer(); }, nxt - n); if (tm.unref) tm.unref(); };
 app.get("/api/me/mail", users.requireUser, (req, res) => { const a = dm.unread(req.uid), b = feed.unread(req.uid); res.json({ inbox: a, app: b, unread: a + b }); });
+let liveCtCache = { t: 0, n: 0 };
+app.get("/api/stats/live", users.requireUser, (_req, res) => { // how many accounts have Kalshi connected for live trading (the real count)
+  if (Date.now() - liveCtCache.t > 60000) liveCtCache = { t: Date.now(), n: users.userList().filter((u) => u.hasKey && !u.banned).length };
+  res.json({ n: liveCtCache.n });
+});
 app.get("/api/me/feed", users.requireUser, (req, res) => res.json({ unread: feed.unread(req.uid), msgs: feed.list(req.uid, 100) }));
 app.post("/api/me/feed/read", users.requireUser, (req, res) => res.json({ ok: true, marked: feed.markRead(req.uid) }));
 // Daily Summary: today / last 7 days / last 30 days (US Eastern days, the same as the P/L tiles) for the signed-in user's bots, paper and live.

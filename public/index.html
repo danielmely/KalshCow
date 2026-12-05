@@ -218,7 +218,7 @@ window.__pre={};window.pfetch=function(k,u,o){var p=window.__pre[k];if(p){window
 <button class="mi gap" onclick="closeMenu();openHelp()" data-oc="175,82,222"><span class="mie">📖</span><span>How To: Set Up</span></button>
 <button class="mi" onclick="closeMenu();openLegal('terms')" data-oc="255,105,180"><span class="mie">⚖️</span><span>Terms &amp; Privacy</span></button>
 <div id="refCode" role="button" tabindex="0" onclick="copyRef(this)" style="text-align:center;font-size:13px;color:var(--mut);padding:10px 0 4px;cursor:pointer">Free $25 referral code: <b style="color:var(--tx);letter-spacing:.5px">gp0qnskj</b> · tap to copy</div>
-<div class="dfoot" aria-hidden="true"><span class="brand mini"><span class="lk">Ka<span class="sd">$</span>h</span><img class="lgi" src="/logo.png?v=2" alt="" width="28" height="28"><span class="lc">Cow</span></span></div>
+<div class="dfoot" aria-hidden="true"><span class="brand mini"><span class="lk">Ka<span class="sd">$</span>h</span><img class="lgi" src="/logo.png?v=2" alt="" width="28" height="28"><span class="lc">Cow</span></span><div id="liveCt" style="text-align:center;font-size:13px;color:var(--mut);padding:6px 0 0"></div></div>
 </nav></div>
 <div class="sheet" id="hsheet"><div class="pane" role="dialog" aria-label="How to set up the live bot">
 <div class="hd"><button class="backb" onclick="closeHelp()" aria-label="Back"><i>‹</i>Back</button><b>How to set up 📖</b></div>
@@ -1294,7 +1294,8 @@ async function auBan(on){const u=AU.uid;if(!u)return;AU.ban=false;hap('warn');tr
 async function adDoDel(uid){AD.del=null;AU.del=false;const r=await fetch('/api/admin/delete',{method:'POST',headers:{...authHdr(),'Content-Type':'application/json'},body:JSON.stringify({uid})});if(!r.ok){const j=await r.json().catch(()=>({}));alert(j.error||'Could not delete.')}else if(AU.uid===uid)closeAdUser();adLoad()}
 async function adNick(uid){const i=$('adIn'),n=i?i.value:'';AD.edit=null;await fetch('/api/admin/nick',{method:'POST',headers:{...authHdr(),'Content-Type':'application/json'},body:JSON.stringify({uid,nick:n})});adLoad()}
 setInterval(()=>{if(kcTok()&&!document.hidden)fetch('/api/me/ping',{method:'POST',headers:authHdr()}).catch(()=>{})},60000);
-function openMenu(){balPoll();$('drawer').classList.add('on');document.body.style.overflow='hidden'}
+function liveCt(){const e=$('liveCt');if(!e)return;fetch('/api/stats/live',{headers:authHdr()}).then(r=>r.ok?r.json():null).then(j=>{if(j&&Number.isFinite(j.n))e.innerHTML='Live accounts: <b style="color:var(--tx)">'+j.n+'</b>'}).catch(()=>{})}
+function openMenu(){balPoll();liveCt();$('drawer').classList.add('on');document.body.style.overflow='hidden'}
 function closeMenu(){$('drawer').classList.remove('on');document.body.style.overflow=''}
 function closeSettings(){$('sheet').classList.remove('on');document.body.style.overflow=''}
 function resetSettings(){try{localStorage.removeItem('kalshcow')}catch(e){}CFG.theme='dark';CFG.money=5;CFG.min=0;CFG.chips=DEF_CHIPS.slice();$('defMoney').value=5;$('money').value=5;updBal();chipInputs();S.min=0;saveCfg();applyTheme();segs();chips();go()}
